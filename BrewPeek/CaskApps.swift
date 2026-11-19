@@ -1,8 +1,31 @@
 import Darwin
 import Foundation
 
-/// Resolve Homebrew app artifacts once for display, size measurement and operation guards.
 enum CaskApps {
+  /// Map Launch Services categories into the inventory's shared filter labels.
+  static func category(for identifier: String?) -> String? {
+    let prefix = "public.app-category."
+    guard let identifier, identifier.hasPrefix(prefix) else { return nil }
+    let kind = identifier.dropFirst(prefix.count)
+    switch kind {
+    case "developer-tools": return "Development"
+    case "utilities": return "Utility"
+    case "video", "music", "photography": return "Media"
+    case "graphics-design": return "Graphics & Design"
+    case "healthcare-fitness": return "Health & Fitness"
+    case "social-networking": return "Social Networking"
+    case "games", "action-games", "adventure-games", "arcade-games", "board-games", "card-games",
+      "casino-games", "dice-games", "educational-games", "family-games", "kids-games",
+      "music-games", "puzzle-games", "racing-games", "role-playing-games", "simulation-games",
+      "sports-games", "strategy-games", "trivia-games", "word-games":
+      return "Games"
+    case "books", "business", "education", "entertainment", "finance", "lifestyle", "medical",
+      "news", "productivity", "reference", "sports", "travel", "weather":
+      return kind.capitalized
+    default: return nil
+    }
+  }
+
   private static func target(_ artifact: Record) -> String? {
     guard let arguments = artifact["app"] as? [Any], let source = arguments.first as? String,
       !source.isEmpty

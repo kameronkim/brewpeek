@@ -341,6 +341,7 @@ final class Inventory {
           path: caskroom + "/" + name, metadata: installation,
           force: invalidatingSizes.contains(id)))
       var apps: [Record] = []
+      var appCategories = Set<String>()
       var expected = false
       for path in CaskApps.paths(cask, caskroom: caskroom) {
         expected = true
@@ -348,6 +349,9 @@ final class Inventory {
           let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil))
             as? Record
         {
+          if let category = CaskApps.category(for: plist["LSApplicationCategoryType"] as? String) {
+            appCategories.insert(category)
+          }
           var watchedPaths = ["Contents/Info.plist"]
           if let executable = plist["CFBundleExecutable"] as? String,
             !executable.isEmpty, executable != ".", executable != "..",
@@ -372,13 +376,14 @@ final class Inventory {
       }
       let version = item.versions.joined(separator: ", ")
       let names = cask["name"] as? [String] ?? [name]
+      let category = appCategories.count > 1 ? "Other" : (appCategories.first ?? "Other")
       applications.append([
         "id": id,
         "name": name, "displayName": names.joined(separator: " / "), "version": version,
         "availableVersion": nullable(updates.casks[name]),
         "deprecated": cask["deprecated"] as? Bool ?? false,
         "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
-        "category": "Other", "leaf": false, "direct": null, "homepage": cask["homepage"] ?? null,
+        "category": category, "leaf": false, "direct": null, "homepage": cask["homepage"] ?? null,
         "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
         "paths": [caskroom + "/" + name], "size": null,
         "apps": apps, "appExpected": expected,
