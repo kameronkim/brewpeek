@@ -128,9 +128,35 @@ function securityDetail(p) {
   }
   return content ? field('SECURITY · HOMEBREW', content, true) : '';
 }
+const deprecationReasons = new Map([
+  ['deprecated_upstream', 'Deprecated by the upstream project.'],
+  ['unsupported', 'No longer supported upstream.'],
+  ['unmaintained', 'No longer maintained upstream.'],
+  ['does_not_build', 'The package no longer builds.'],
+  ['no_license', 'No license is available.'],
+  ['repo_archived', 'The upstream repository has been archived.'],
+  ['repo_removed', 'The upstream repository has been removed.'],
+  ['unreachable', 'The upstream project is no longer reliably reachable.'],
+  ['versioned_formula', 'This is a versioned Formula.'],
+  ['checksum_mismatch', 'The upstream source checksum has changed.'],
+  ['discontinued', 'Discontinued by the upstream project.'],
+  ['moved_to_mas', 'Now distributed exclusively through the Mac App Store.'],
+  ['no_longer_available', 'No longer available upstream.'],
+  ['no_longer_meets_criteria', 'No longer meets Homebrew’s Cask criteria.'],
+  ['fails_gatekeeper_check', 'Does not pass the macOS Gatekeeper check.']
+]);
+function deprecationDetail(p) {
+  if (p.deprecated !== true) return '';
+  const replacements = [];
+  if (p.replacementFormula) replacements.push(esc(p.replacementFormula) + ' · Formula');
+  if (p.replacementCask) replacements.push(esc(p.replacementCask) + ' · Cask');
+  const reason = deprecationReasons.get(p.deprecationReason) || p.deprecationReason;
+  return (reason ? field('DEPRECATION', esc(reason), replacements.length ? true : 'full') : '') +
+    (replacements.length ? field('REPLACEMENT', replacements.join('<br>')) : '');
+}
 function detail(p) {
   let fields =
-    field('CATEGORY', esc(p.category)) +
+    deprecationDetail(p) + field('CATEGORY', esc(p.category)) +
     field(
       'INSTALL ORIGIN',
       p.type === 'cask'

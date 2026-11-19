@@ -266,6 +266,24 @@ final class Inventory {
     return InstalledPackageInfo(formulae: validatedFormulae, casks: validatedCasks)
   }
 
+  private func withDeprecation(_ package: Record, from metadata: Record) -> Record {
+    var result = package
+    let deprecated = metadata["deprecated"] as? Bool == true
+    result["deprecated"] = deprecated
+    if deprecated {
+      for (field, source) in [
+        ("deprecationReason", "deprecation_reason"),
+        ("replacementFormula", "deprecation_replacement_formula"),
+        ("replacementCask", "deprecation_replacement_cask"),
+      ] {
+        if let value = metadata[source] as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          result[field] = value
+        }
+      }
+    }
+    return result
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
     installedInfo: Record? = nil, includeSecurity: Bool = false
@@ -311,12 +329,11 @@ final class Inventory {
         InventorySizeRequest(
           path: cellar + "/" + name, metadata: ["installed": receipts],
           force: invalidatingSizes.contains(id)))
-      formulas.append([
+      formulas.append(withDeprecation([
         "id": id,
         "name": name, "displayName": name, "version": versions.joined(separator: ", "),
         "installedVersions": versions,
         "availableVersion": nullable(updates.formulae[formula["full_name"] as? String ?? name]),
-        "deprecated": formula["deprecated"] as? Bool ?? false,
         "type": "formula", "description": formula["desc"] ?? null, "tap": formula["tap"] ?? null,
         "category": category(name, formula["desc"] as? String ?? ""),
         "leaf": leaves.contains(HomebrewPackageName.formulaIdentity(item.fullName)),
@@ -325,7 +342,7 @@ final class Inventory {
         "usedBy": Array(reverse[HomebrewPackageName.formulaIdentity(item.fullName)] ?? []).sorted(),
         "paths": versions.map { cellar + "/" + name + "/" + $0 },
         "size": null, "apps": [Record](),
-      ])
+      ], from: formula))
     }
     var applications: [Record] = []
     for item in casks {
@@ -372,17 +389,16 @@ final class Inventory {
       }
       let version = item.versions.joined(separator: ", ")
       let names = cask["name"] as? [String] ?? [name]
-      applications.append([
+      applications.append(withDeprecation([
         "id": id,
         "name": name, "displayName": names.joined(separator: " / "), "version": version,
         "availableVersion": nullable(updates.casks[name]),
-        "deprecated": cask["deprecated"] as? Bool ?? false,
         "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
         "category": "Other", "leaf": false, "direct": null, "homepage": cask["homepage"] ?? null,
         "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
         "paths": [caskroom + "/" + name], "size": null,
         "apps": apps, "appExpected": expected,
-      ])
+      ], from: cask))
     }
     sizeRequests += [
       InventorySizeRequest(path: cellar, metadata: [:]),

@@ -35,6 +35,32 @@ private final class UpdateFixture {
 
 /// Migrated from UpdateChecks, with a fresh command fixture for each independent scenario.
 final class UpdateCollectionTests: XCTestCase {
+  func testDeprecationMetadataSurvivesCollectionAndSnapshotStorage() throws {
+    let f = try UpdateFixture()
+    let info: Record = [
+      "formulae": [
+        ["name":"old", "installed":[["version":"1"]], "deprecated":true,
+          "deprecation_reason":"unsupported", "deprecation_replacement_cask":"new-app"],
+        ["name":"current", "installed":[["version":"2"]], "deprecated":false,
+          "deprecation_reason":"unmaintained", "deprecation_replacement_formula":"future"],
+      ],
+      "casks": [["token":"old-app", "installed":"1", "deprecated":true,
+        "deprecation_reason":"Moved to another project", "deprecation_replacement_formula":"vendor/tools/new"]],
+    ]
+    let output = f.workspace.url("inventory.json")
+    try InventoryStore.save(f.inventory.collect(installedInfo: info), to: output)
+    let saved = try InventoryStore.load(output)
+    let formulae = try XCTUnwrap(saved["formulae"] as? [Record])
+    XCTAssertEqual(formulae[0]["deprecationReason"] as? String, "unsupported")
+    XCTAssertEqual(formulae[0]["replacementCask"] as? String, "new-app")
+    XCTAssertNil(formulae[0]["replacementFormula"])
+    XCTAssertNil(formulae[1]["deprecationReason"])
+    XCTAssertNil(formulae[1]["replacementFormula"])
+    let cask = try XCTUnwrap((saved["casks"] as? [Record])?.first)
+    XCTAssertEqual(cask["deprecationReason"] as? String, "Moved to another project")
+    XCTAssertEqual(cask["replacementFormula"] as? String, "vendor/tools/new")
+  }
+
   func testHomebrewDecisionsKeepTapIdentitiesRevisionsAndCaskExclusions() throws {
     let f = try UpdateFixture(), snapshot = try f.inventory.collect()
     let formulas = try XCTUnwrap(snapshot["formulae"] as? [Record])
