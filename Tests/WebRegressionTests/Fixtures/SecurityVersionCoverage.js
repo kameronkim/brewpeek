@@ -1,6 +1,6 @@
 return (() => {
   const assert=(ok,message)=>{if(!ok)throw Error(message)};
-  const pkg=versions=>({id:'formula:demo',name:'demo',type:'formula',version:versions.join(', '),installedVersions:versions,description:'fixture',category:'Other',paths:[],dependencies:[],usedBy:[],apps:[]});
+  const pkg=versions=>({id:'formula:demo',name:'demo',type:'formula',direct:true,version:versions.join(', '),installedVersions:versions,description:'fixture',category:'Other',paths:[],dependencies:[],usedBy:[],apps:[]});
   const vulnerability={id:'CVE-fixture',severity:'HIGH',summary:'fixture only',aliases:[],fixed_versions:[]};
   for(const versions of [['1.0'],['1.0','2.0']]) for(const status of ['succeeded','incomplete','failed']) for(const found of [false,true]) {
     const p=pkg(versions),multi=versions.length>1,visible=found&&status!=='failed';

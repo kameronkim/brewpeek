@@ -39,6 +39,7 @@ Enter a package name or description in **Search packages...**. Use **All categor
 
 | Filter | Shows |
 |---|---|
+| Direct | Default view. Formulae and casks recorded as explicitly requested |
 | All | All installed packages |
 | Updates | Packages with an available update; shown with a count only when updates are available |
 | Security review | Formulae with open vulnerability findings reported by Homebrew |
@@ -46,11 +47,10 @@ Enter a package name or description in **Search packages...**. Use **All categor
 | Cask | Cask packages |
 | Leaf | Formulae marked as leaves |
 | Dependency | Formulae not marked as leaves |
-| Direct | Formulae recorded as explicitly requested |
 
-The Updates filter includes both formulae and casks. If a refresh finds no available updates, it disappears and the selected Updates filter returns to All.
+Updates and Security review cover the full inventory, including dependencies. When either filter empties, the list returns to the last selected Direct or All view. All also includes packages with no install-origin record.
 
-**Direct** describes how a formula was installed; **Leaf** describes its dependency status. A formula can have both labels.
+**Direct** describes how a package was installed; **Leaf** describes its dependency status. A formula can have both labels.
 
 ## Inspecting a package
 
@@ -67,7 +67,7 @@ Click a package row to expand the following details. Click it again to collapse 
 
 | Field | Description |
 |---|---|
-| Category / Install origin | The package category and whether a formula was explicitly requested |
+| Category / Install origin | The package category and whether a package was explicitly requested |
 | Homepage / Source tap | The project's website and the repository that provides the package |
 | Dependencies | Packages required by the installed package |
 | Used by · Installed formulae | Installed formulae that depend on this package |

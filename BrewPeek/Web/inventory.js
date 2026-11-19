@@ -8,12 +8,13 @@ new ResizeObserver(() =>
 let brewData;
 const state = {
   query: '',
-  filter: 'all',
+  filter: 'direct',
   category: 'all',
   sort: 'name',
   direction: 'asc',
   expanded: new Set()
 };
+let browseScope = 'direct';
 let allPackages = [];
 let securityFindings = new Map();
 let securityReviewCount = 0;
@@ -76,7 +77,7 @@ function matches(p, query) {
       state.filter === p.type ||
       (state.filter === 'leaf' && p.type === 'formula' && p.leaf) ||
       (state.filter === 'dependency' && p.type === 'formula' && !p.leaf) ||
-      (state.filter === 'direct' && p.type === 'formula' && p.direct))
+      (state.filter === 'direct' && p.direct === true))
   );
 }
 function compare(a, b) {
@@ -105,7 +106,7 @@ function updateSecurityFindings(check) {
   const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
   securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
   securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security') state.filter = 'all';
+  if (!securityReviewCount && state.filter === 'security') state.filter = browseScope;
 }
 function securityDetail(p) {
   if (p.type !== 'formula') return '';
@@ -133,11 +134,7 @@ function detail(p) {
     field('CATEGORY', esc(p.category)) +
     field(
       'INSTALL ORIGIN',
-      p.type === 'cask'
-        ? 'Cask record'
-        : p.direct
-          ? 'Explicitly requested'
-          : 'Not marked as explicitly requested'
+      p.direct ? 'Explicitly requested' : 'No direct installation recorded'
     ) +
     field('HOMEPAGE', safeLink(p.homepage), true) +
     field('SOURCE TAP', esc(p.tap)) +
@@ -212,7 +209,7 @@ function renderPackageList() {
   const visibleTypes =
     state.filter === 'cask'
       ? ['cask']
-      : ['formula', 'security', 'leaf', 'dependency', 'direct'].includes(state.filter)
+      : ['formula', 'security', 'leaf', 'dependency'].includes(state.filter)
         ? ['formula']
         : ['formula', 'cask'];
   $('packages').innerHTML = visibleTypes
@@ -283,6 +280,7 @@ document.querySelector('.segments').addEventListener('click', (event) => {
   const b = event.target.closest('[data-filter]');
   if (b) {
     state.filter = b.dataset.filter;
+    if (state.filter === 'direct' || state.filter === 'all') browseScope = state.filter;
     render();
   }
 });
@@ -326,7 +324,7 @@ window.setInventory = function (data, { preserveView = true } = {}) {
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
   updates.hidden = updateCount === 0;
   updates.textContent = `Updates ${updateCount}`;
-  if (!updateCount && state.filter === 'updates') state.filter = 'all';
+  if (!updateCount && state.filter === 'updates') state.filter = browseScope;
 
   const category = $('category');
   category.innerHTML = '<option value="all">All categories</option>';

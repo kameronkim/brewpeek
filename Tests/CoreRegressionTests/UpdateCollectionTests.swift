@@ -58,6 +58,21 @@ final class UpdateCollectionTests: XCTestCase {
     XCTAssertEqual(Array(f.workspace.commands.prefix(3)), ["update --quiet", "outdated --json=v2", "info --json=v2 --installed"])
   }
 
+  func testDirectCaskRequiresAnExplicitInstallationReceipt() throws {
+    let fixture = try UpdateFixture()
+    let metadata = fixture.workspace.url("missing/sample/.metadata")
+    try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+    let receipt = metadata.appendingPathComponent("INSTALL_RECEIPT.json")
+    for (contents, expected) in [("{}", false), ("invalid", false), (#"{"installed_on_request":1}"#, false),
+                                 (#"{"installed_on_request":false}"#, false), (#"{"installed_on_request":true}"#, true)] {
+      try contents.write(to: receipt, atomically: true, encoding: .utf8)
+      XCTAssertEqual(Inventory.directlyRequestedCask("sample", caskroom: fixture.workspace.url("missing").path), expected)
+    }
+    let casks = try XCTUnwrap(fixture.inventory.collect()["casks"] as? [Record])
+    XCTAssertEqual(casks.first { $0["name"] as? String == "sample" }?["direct"] as? Bool, true)
+    XCTAssertEqual(casks.first { $0["name"] as? String == "self-updating" }?["direct"] as? Bool, false)
+  }
+
   func testSuccessfulEmptyCheckClearsPreviouslySavedAvailability() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     try InventoryStore.save(f.inventory.collect(), to: output)

@@ -57,7 +57,8 @@
         </div>
         <div class="filter-line">
           <div class="segments" role="group" aria-label="Package filters">
-            <button data-filter="all" aria-pressed="true">All</button
+            <button data-filter="direct" aria-pressed="true">Direct</button
+            ><button data-filter="all" aria-pressed="false">All</button
             ><button id="updates-filter" data-filter="updates" aria-pressed="false" hidden>
               Updates</button
             ><button id="security-filter" data-filter="security" aria-pressed="false" hidden>
@@ -65,8 +66,7 @@
             ><button data-filter="formula" aria-pressed="false">Formula</button
             ><button data-filter="cask" aria-pressed="false">Cask</button
             ><button data-filter="leaf" aria-pressed="false">Leaf</button
-            ><button data-filter="dependency" aria-pressed="false">Dependency</button
-            ><button data-filter="direct" aria-pressed="false">Direct</button>
+            ><button data-filter="dependency" aria-pressed="false">Dependency</button>
           </div>
           <div class="filter-actions">
             <span id="results" role="status" aria-live="polite"></span

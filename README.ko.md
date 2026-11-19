@@ -39,6 +39,7 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 
 | 필터 | 표시하는 항목 |
 |---|---|
+| Direct | 기본 보기. Homebrew에 직접 설치 요청한 것으로 기록된 Formula와 Cask |
 | All | 설치된 전체 패키지 |
 | Updates | 새 버전이 있는 패키지. 대상이 있을 때만 개수와 함께 표시 |
 | Security review | Homebrew가 보고한 미해결 취약점 항목이 있는 Formula |
@@ -46,9 +47,8 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 | Cask | Cask 패키지 |
 | Leaf | Leaf로 분류된 Formula |
 | Dependency | Leaf로 분류되지 않은 Formula |
-| Direct | 직접 설치 요청한 것으로 기록된 Formula |
 
-Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데이트 대상이 없어지면 필터가 사라지고, Updates를 선택 중이었다면 All로 돌아갑니다.
+Updates와 Security review는 의존성을 포함한 전체 설치 목록을 대상으로 합니다. 선택한 필터의 대상이 없어지면 마지막으로 선택한 Direct 또는 All로 돌아갑니다. 설치 요청 기록을 확인할 수 없는 패키지도 All에서 볼 수 있습니다.
 
 **Direct**는 설치 요청 여부, **Leaf**는 의존 관계에 따른 상태입니다. 하나의 Formula에 두 표시가 함께 나타날 수 있습니다.
 
@@ -67,7 +67,7 @@ Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데
 
 | 항목 | 내용 |
 |---|---|
-| Category / Install origin | 패키지 카테고리와 Formula의 직접 설치 요청 여부 |
+| Category / Install origin | 패키지 카테고리와 직접 설치 요청 여부 |
 | Homepage / Source tap | 프로젝트 홈페이지와 패키지를 제공하는 저장소 |
 | Dependencies | 해당 패키지가 사용하는 의존 패키지 |
 | Used by · Installed formulae | 해당 패키지를 사용하는 설치된 Formula |

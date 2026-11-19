@@ -32,7 +32,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
   }
 
   private let setup = #"""
-    const pkg = name => ({id:'formula:'+name,name,type:'formula',category:'Tools',version:'1',description:'fixture',paths:[],dependencies:[],usedBy:[],apps:[]});
+    const pkg = name => ({id:'formula:'+name,name,type:'formula',direct:true,category:'Tools',version:'1',description:'fixture',paths:[],dependencies:[],usedBy:[],apps:[]});
     window.fixtureReport = (status, name) => ({scope:'formulae',status,report:{complete:status==='succeeded',checked:1,skipped_formulae:[],outdated_without_sbom:[],unscanned_formulae:{},findings:name?[{formula:name,version:'1',vulnerabilities:[{id:'CVE-fixture',severity:'HIGH'}],patched:[]}]:[]}});
     window.fixtureSnapshot = id => ({snapshotID:id,formulae:Array.from({length:55},(_,i)=>pkg('fixture-'+String(i).padStart(2,'0'))),casks:[],taps:[],environment:{},securityCheck:fixtureReport('checking')});
     setInventory(fixtureSnapshot('same-snapshot'));

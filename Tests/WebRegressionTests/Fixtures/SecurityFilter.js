@@ -7,7 +7,7 @@ const check=(findings,status='succeeded')=>({scope:'formulae',status,complete:st
 const data={snapshotID:'fixture',formulae:[alpha,beta,gamma],casks:[delta],taps:[],environment:{},securityCheck:check([finding('homebrew/core/alpha'),finding('beta',false),finding('delta')])};
 const rows=()=>[...document.querySelectorAll('.package-row')].map(r=>r.dataset.key).join(',');
 const select=filter=>document.querySelector(`[data-filter="${filter}"]`).click();
-setInventory(data);select('security');
+setInventory(data);select('all');select('security');
 assert(rows()==='formula:alpha','Only unresolved Formula, even without update');
 assert(!needsSecurityReview({...alpha,id:'formula:other/tools/alpha'}),'An unrelated Tap sharing a short name is excluded');
 const originalNeedsReview=needsSecurityReview;
