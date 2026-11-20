@@ -456,6 +456,10 @@ td:first-child {
   border-bottom: 1px solid var(--border);
   color: var(--secondary);
 }
+.scope-empty {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
 .taps-list {
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);

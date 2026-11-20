@@ -67,17 +67,17 @@ function highlighted(value) {
   }
   return result + esc(text.slice(offset));
 }
-function matches(p, query) {
+function matches(p, query, filter = state.filter) {
   return (
     (!query || packageSearch.get(p).includes(query)) &&
     (state.category === 'all' || p.category === state.category) &&
-    (state.filter === 'all' ||
-      (state.filter === 'updates' && Boolean(p.availableVersion)) ||
-      (state.filter === 'security' && needsSecurityReview(p)) ||
-      state.filter === p.type ||
-      (state.filter === 'leaf' && p.type === 'formula' && p.leaf) ||
-      (state.filter === 'dependency' && p.type === 'formula' && !p.leaf) ||
-      (state.filter === 'direct' && p.direct === true))
+    (filter === 'all' ||
+      (filter === 'updates' && Boolean(p.availableVersion)) ||
+      (filter === 'security' && needsSecurityReview(p)) ||
+      filter === p.type ||
+      (filter === 'leaf' && p.type === 'formula' && p.leaf) ||
+      (filter === 'dependency' && p.type === 'formula' && !p.leaf) ||
+      (filter === 'direct' && p.direct === true))
   );
 }
 function compare(a, b) {
@@ -206,20 +206,19 @@ function renderPackageList() {
   }
   const query = state.query.trim().toLowerCase();
   const filtered = sortedPackages.items.filter((p) => matches(p, query));
+  const allMatchCount = state.filter === 'direct' && query && !filtered.length
+    ? allPackages.filter((p) => matches(p, query, 'all')).length
+    : 0;
   const visibleTypes =
     state.filter === 'cask'
       ? ['cask']
       : ['formula', 'security', 'leaf', 'dependency'].includes(state.filter)
         ? ['formula']
         : ['formula', 'cask'];
-  $('packages').innerHTML = visibleTypes
-    .map((t) =>
-      section(
-        t,
-        filtered.filter((p) => p.type === t)
-      )
-    )
-    .join('');
+  $('packages').innerHTML = allMatchCount
+    ? `<p class="empty scope-empty">No matching packages in Direct.
+         <button type="button" class="subtle-btn" id="show-all-matches">Show ${allMatchCount} ${allMatchCount === 1 ? 'match' : 'matches'} in All</button></p>`
+    : visibleTypes.map((t) => section(t, filtered.filter((p) => p.type === t))).join('');
   $('results').textContent =
     filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
@@ -285,6 +284,12 @@ document.querySelector('.segments').addEventListener('click', (event) => {
   }
 });
 $('packages').addEventListener('click', (event) => {
+  if (event.target.closest('#show-all-matches')) {
+    const all = document.querySelector('.segments [data-filter="all"]');
+    all.click();
+    all.focus({ preventScroll: true });
+    return;
+  }
   const sorting = event.target.closest('[data-sort]');
   if (sorting) {
     sortBy(sorting.dataset.sort, sorting);

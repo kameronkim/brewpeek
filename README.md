@@ -50,6 +50,8 @@ Enter a package name or description in **Search packages...**. Use **All categor
 
 Updates and Security review cover the full inventory, including dependencies. When either filter empties, the list returns to the last selected Direct or All view. All also includes packages with no install-origin record.
 
+If a search in **Direct** has no results, you can switch to matching packages in **All** with the same search and category.
+
 **Direct** describes how a package was installed; **Leaf** describes its dependency status. A formula can have both labels.
 
 ## Inspecting a package
