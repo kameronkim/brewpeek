@@ -1,4 +1,8 @@
 // Native menus, dialogs, and inventory errors.
+"Check for Updates…" = "Check for Updates…";
+"BrewPeek %@ is available." = "BrewPeek %@ is available.";
+"No newer version of BrewPeek is available for this Mac." = "No newer version of BrewPeek is available for this Mac.";
+"Couldn’t check for BrewPeek updates. Try again later." = "Couldn’t check for BrewPeek updates. Try again later.";
 "Refresh" = "Refresh";
 "Loading Homebrew information…" = "Loading Homebrew information…";
 "Remove BrewPeek…" = "Remove BrewPeek…";

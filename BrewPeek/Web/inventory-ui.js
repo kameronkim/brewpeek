@@ -1,5 +1,11 @@
 // Preserve the reading position while replacing a snapshot, including removed rows.
 let inventoryRefreshState = 'refreshing';
+
+window.setAppUpdateVersion = function (version) {
+  const label = $('app-update-version');
+  label.textContent = version ? version + ' available' : '';
+  label.hidden = !version;
+};
 function captureInventoryFocus(element = document.activeElement) {
   if (!element || element === document.body) return null;
   const row = element.closest('.package-row') || element.closest('.detail-row')?.previousElementSibling;

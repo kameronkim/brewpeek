@@ -9,8 +9,9 @@ minimum_os="$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$resour
 staging="$(mktemp -d .build/app-bundle.XXXXXX)"
 trap 'rm -rf "$staging"' EXIT
 app="$staging/BrewPeek.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 
+ditto "$bin_path/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$bin_path/BrewPeek" "$bin_path/BrewPeekAskpass" "$app/Contents/MacOS/"
 cp "$resources/Info.plist" "$app/Contents/Info.plist"
 xcrun actool "$resources/Assets.xcassets" \

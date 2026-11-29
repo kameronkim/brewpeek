@@ -60,6 +60,10 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
+  lazy var appUpdates = AppUpdateCheck(
+    preferences: preferences,
+    installedBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+    probe: SparkleVersionProbe().check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
     self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -138,6 +142,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       // Keep legacy files intact if migration fails; fresh collection can still proceed.
     }
     refresh()
+    checkAppVersion(manual: false)
   }
   func installMenu() {
     let menu = NSMenu()
@@ -145,6 +150,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     menu.addItem(appItem)
     let appMenu = NSMenu()
     appItem.submenu = appMenu
+    let check = appMenu.addItem(
+      withTitle: NSLocalizedString("Check for Updates…", comment: ""),
+      action: #selector(checkForAppUpdates), keyEquivalent: "")
+    check.target = self
+    appMenu.addItem(.separator())
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
       keyEquivalent: "")
@@ -263,6 +273,33 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       arguments: ["state": inventoryRefreshState], in: nil, in: .page
     ) { _ in }
   }
+  @objc func checkForAppUpdates() { checkAppVersion(manual: true) }
+
+  private func checkAppVersion(manual: Bool) {
+    appUpdates.check(manual: manual) { [weak self] result, notify in
+      guard let self, !self.terminating else { return }
+      self.sendAppVersion()
+      guard notify else { return }
+      let alert = NSAlert()
+      switch result {
+      case .available(let version):
+        alert.messageText = String(format: NSLocalizedString("BrewPeek %@ is available.", comment: ""), version)
+      case .current:
+        alert.messageText = NSLocalizedString("No newer version of BrewPeek is available for this Mac.", comment: "")
+      case .unavailable:
+        alert.messageText = NSLocalizedString("Couldn’t check for BrewPeek updates. Try again later.", comment: "")
+      }
+      alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
+      alert.beginSheetModal(for: self.window)
+    }
+  }
+
+  private func sendAppVersion() {
+    guard pageReady else { return }
+    web.callAsyncJavaScript("window.setAppUpdateVersion(version)",
+      arguments: ["version": appUpdates.availableVersion as Any? ?? NSNull()], in: nil, in: .page
+    ) { _ in }
+  }
   @objc func focusSearch() {
     guard hasDisplayedData else { return }
     web.evaluateJavaScript("window.focusPackageSearch()", completionHandler: nil)
@@ -355,6 +392,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     pageReady = true
+    sendAppVersion()
     loadReport()
     sendRefreshState()
   }
