@@ -32,9 +32,10 @@ function syncPackageActions() {
   syncActionAvailability();
 }
 function syncActionAvailability() {
-  const unavailable = updateBusy() || inventoryRefreshState !== 'idle';
+  const unavailable = installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
   bulk.disabled = unavailable;
-  $('refresh').disabled = updateBusy() || inventoryRefreshState === 'refreshing';
+  $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
   document
     .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-retry], [data-reopen], #retry-check, #retry-plan, #retry-cleanup, #discard-cleanup')
     .forEach((b) => (b.disabled = unavailable));

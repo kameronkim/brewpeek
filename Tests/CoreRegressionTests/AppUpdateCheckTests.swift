@@ -18,19 +18,19 @@ final class AppUpdateCheckTests: XCTestCase {
     first.check(manual: false, completed: finished)
     first.check(manual: true, completed: finished)
     XCTAssertEqual(requests, 1)
-    reply?(.available("0.6.1"))
+    reply?(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     XCTAssertEqual(notifications, [true])
-    XCTAssertEqual(first.availableVersion, "0.6.1")
+    XCTAssertEqual(first.release?.version, "0.6.1")
 
     let reopened = AppUpdateCheck(preferences: defaults, installedBuild: "11", probe: probe)
     reopened.check(manual: false, completed: finished)
-    XCTAssertEqual(reopened.availableVersion, "0.6.1")
+    XCTAssertEqual(reopened.release, AppRelease(version: "0.6.1", build: "12", downloadable: true))
     XCTAssertEqual(notifications.last, false)
     XCTAssertEqual(requests, 1)
     reopened.check(manual: true, completed: finished)
     XCTAssertEqual(requests, 2)
     reply?(.current)
-    XCTAssertNil(reopened.availableVersion)
+    XCTAssertNil(reopened.release?.version)
     reopened.check(manual: false, completed: finished)
     XCTAssertEqual(results.last, .current)
     XCTAssertEqual(requests, 2)
@@ -41,7 +41,7 @@ final class AppUpdateCheckTests: XCTestCase {
     reply?(.unavailable)
     upgraded.check(manual: false, completed: finished)
     XCTAssertEqual(requests, 4)
-    reply?(.available("0.6.2"))
+    reply?(.available(AppRelease(version: "0.6.2", build: "13", downloadable: true)))
 
     var cached = try XCTUnwrap(defaults.dictionary(forKey: "appVersionCheck"))
     cached["checked"] = Date().addingTimeInterval(-86401)
@@ -49,9 +49,28 @@ final class AppUpdateCheckTests: XCTestCase {
     upgraded.check(manual: false, completed: finished)
     XCTAssertEqual(requests, 5)
     reply?(.unavailable)
-    XCTAssertNil(upgraded.availableVersion)
+    XCTAssertNil(upgraded.release?.version)
     XCTAssertEqual(results.last, .unavailable)
     XCTAssertEqual(notifications.last, false)
+  }
+
+  @MainActor func testCachedDisplayNameNeedsAFreshBuildBeforeInstallation() throws {
+    let id = "BrewPeek.CacheMigration." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+    defer { defaults.removePersistentDomain(forName: id) }
+    defaults.set(["checked": Date(), "installedBuild": "11", "availableVersion": "0.6.1"],
+      forKey: "appVersionCheck")
+    var probes = 0
+    let info = AppRelease(version: "0.6.1", build: "12", downloadable: false)
+    let check = AppUpdateCheck(preferences: defaults, installedBuild: "11") { completed in
+      probes += 1
+      completed(.available(info))
+    }
+    for _ in 0..<2 {
+      check.check(manual: false) { result, _ in XCTAssertEqual(result, .available(info)) }
+    }
+    XCTAssertEqual(probes, 1)
+    XCTAssertEqual(check.release?.downloadable, false)
   }
 
   @MainActor func testSparkleChecksLocalAppcastAndSelectsNewerBuild() throws {
@@ -96,7 +115,7 @@ final class AppUpdateCheckTests: XCTestCase {
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
       .write(to: contents.appendingPathComponent("Info.plist"))
-    let probe = SparkleVersionProbe(bundle: try XCTUnwrap(Bundle(url: appURL)))
+    let probe = SparkleAppUpdater(bundle: try XCTUnwrap(Bundle(url: appURL)))
     func assertProbe(_ expected: AppUpdateResult, line: UInt = #line) {
       let done = expectation(description: "Sparkle finished reading the feed")
       probe.check { result in
@@ -115,7 +134,7 @@ final class AppUpdateCheckTests: XCTestCase {
         """)
     }
     try writeFeed("12", "0.6.1")
-    assertProbe(.available("0.6.1"))
+    assertProbe(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     try writeFeed("11", "0.5.4")
     assertProbe(.current)
     try writeFeed("9", "0.5.2")

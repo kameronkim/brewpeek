@@ -24,6 +24,11 @@ extension DesktopApp {
   }
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
+    if action == "installAppUpdate" {
+      if let build = request["build"] as? String { installAppUpdate(build: build) }
+      return
+    }
+    guard !installingAppUpdate else { return }
     if action == "dismissResults" {
       guard !busy, !operation.hasPlan else { return }
       webRecovery.lastResult = nil

@@ -76,6 +76,15 @@ header {
   color: var(--accent);
   letter-spacing: normal;
 }
+#app-update-install {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  letter-spacing: normal;
+}
+#app-update-install:disabled { opacity: 0.5; cursor: default; }
 .local {
   display: flex;
   align-items: center;

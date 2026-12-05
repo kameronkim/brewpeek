@@ -1,10 +1,25 @@
 // Preserve the reading position while replacing a snapshot, including removed rows.
 let inventoryRefreshState = 'refreshing';
 
-window.setAppUpdateVersion = function (version) {
+let installingAppUpdate = false;
+let nativeAppInstallEnabled = false;
+const appInstallButton = $('app-update-install');
+appInstallButton.addEventListener('click', () => {
+  if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', build: appInstallButton.dataset.build});
+});
+window.setAppUpdateVersion = function (version, build, enabled, installing = false) {
   const label = $('app-update-version');
   label.textContent = version ? version + ' available' : '';
   label.hidden = !version;
+  appInstallButton.hidden = !version || !build;
+  appInstallButton.dataset.build = build || '';
+  nativeAppInstallEnabled = Boolean(enabled);
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
+  appInstallButton.textContent = installing ? 'Updating…' : 'Update & Restart';
+  if (installingAppUpdate !== installing) {
+    installingAppUpdate = installing;
+    syncActionAvailability();
+  }
 };
 function captureInventoryFocus(element = document.activeElement) {
   if (!element || element === document.body) return null;

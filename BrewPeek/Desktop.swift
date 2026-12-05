@@ -43,7 +43,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var securityInventory: Inventory?
+  var securityInventory: Inventory? { didSet { syncAppUpdateControls() } }
   var securityContext: SecuritySnapshotContext?
   var securityGeneration: UUID?
   var interruptedSecurityContext: SecuritySnapshotContext?
@@ -52,18 +52,22 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   let securitySupportCache = FormulaSecurity.SupportCache()
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
-  var auxiliaryBusy = false
-  var operation = PackageOperationState()
-  var openingApps = Set<String>()
-  var webRecovery = WebRecoveryState()
-  var busy: Bool { auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
+  var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
+  var operation = PackageOperationState() { didSet { syncAppUpdateControls() } }
+  var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
+  var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
+  var busy: Bool { installingAppUpdate || auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
+  lazy var sparkle = SparkleAppUpdater()
+  var installingAppUpdate = false { didSet { syncAppUpdateControls() } }
+  weak var appInstallButton: NSButton?
+  var lastAppUpdateControls: AppUpdateControls?
   lazy var appUpdates = AppUpdateCheck(
     preferences: preferences,
     installedBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-    probe: SparkleVersionProbe().check)
+    probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
     self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -273,33 +277,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       arguments: ["state": inventoryRefreshState], in: nil, in: .page
     ) { _ in }
   }
-  @objc func checkForAppUpdates() { checkAppVersion(manual: true) }
-
-  private func checkAppVersion(manual: Bool) {
-    appUpdates.check(manual: manual) { [weak self] result, notify in
-      guard let self, !self.terminating else { return }
-      self.sendAppVersion()
-      guard notify else { return }
-      let alert = NSAlert()
-      switch result {
-      case .available(let version):
-        alert.messageText = String(format: NSLocalizedString("BrewPeek %@ is available.", comment: ""), version)
-      case .current:
-        alert.messageText = NSLocalizedString("No newer version of BrewPeek is available for this Mac.", comment: "")
-      case .unavailable:
-        alert.messageText = NSLocalizedString("Couldn’t check for BrewPeek updates. Try again later.", comment: "")
-      }
-      alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
-      alert.beginSheetModal(for: self.window)
-    }
-  }
-
-  private func sendAppVersion() {
-    guard pageReady else { return }
-    web.callAsyncJavaScript("window.setAppUpdateVersion(version)",
-      arguments: ["version": appUpdates.availableVersion as Any? ?? NSNull()], in: nil, in: .page
-    ) { _ in }
-  }
   @objc func focusSearch() {
     guard hasDisplayedData else { return }
     web.evaluateJavaScript("window.focusPackageSearch()", completionHandler: nil)
@@ -392,11 +369,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     pageReady = true
-    sendAppVersion()
+    syncAppUpdateControls(force: true)
     loadReport()
     sendRefreshState()
   }
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {

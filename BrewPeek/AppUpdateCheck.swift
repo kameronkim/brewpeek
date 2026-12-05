@@ -1,13 +1,18 @@
 import Foundation
-import Sparkle
+
+struct AppRelease: Equatable, Codable {
+  let version: String
+  let build: String
+  let downloadable: Bool
+}
 
 enum AppUpdateResult: Equatable {
-  case available(String)
+  case available(AppRelease)
   case current
   case unavailable
 
-  var availableVersion: String? {
-    if case .available(let version) = self { return version }
+  var release: AppRelease? {
+    if case .available(let release) = self { return release }
     return nil
   }
 }
@@ -19,8 +24,8 @@ final class AppUpdateCheck {
   private let installedBuild: String
   private let probe: Probe
   private let cacheKey = "appVersionCheck"
-  private(set) var availableVersion: String?
-  private var checking = false
+  private(set) var release: AppRelease?
+  private(set) var checking = false
   private var manualRequested = false
 
   init(preferences: UserDefaults, installedBuild: String, probe: @escaping Probe) {
@@ -39,9 +44,18 @@ final class AppUpdateCheck {
       let checked = cached["checked"] as? Date,
       (0..<86400).contains(Date().timeIntervalSince(checked))
     {
-      availableVersion = cached["availableVersion"] as? String
-      completed(availableVersion.map(AppUpdateResult.available) ?? .current, false)
-      return
+      if let data = cached["release"] as? Data,
+        let cachedRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data) {
+        release = cachedRelease
+        completed(.available(cachedRelease), false)
+        return
+      }
+      // Older positive entries have no build identity. Resolve them again before offering installation.
+      if cached["release"] == nil && cached["availableVersion"] == nil {
+        release = nil
+        completed(.current, false)
+        return
+      }
     }
     checking = true
     manualRequested = manual
@@ -50,64 +64,17 @@ final class AppUpdateCheck {
       let notify = self.manualRequested
       self.checking = false
       self.manualRequested = false
-      self.availableVersion = result.availableVersion
+      self.release = result.release
       if result == .unavailable {
         self.preferences.removeObject(forKey: self.cacheKey)
       } else {
         var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
-        saved["availableVersion"] = result.availableVersion
+        if let release = result.release {
+          saved["release"] = try? PropertyListEncoder().encode(release)
+        }
         self.preferences.set(saved, forKey: self.cacheKey)
       }
       completed(result, notify)
-    }
-  }
-}
-
-/// Sparkle selects the newest applicable build from the same appcast used for installation.
-@MainActor
-final class SparkleVersionProbe: NSObject, SPUUpdaterDelegate {
-  private let bundle: Bundle
-  private lazy var updater = SPUUpdater(
-    hostBundle: bundle, applicationBundle: bundle,
-    userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: nil), delegate: self)
-  private var started = false
-  private var completion: ((AppUpdateResult) -> Void)?
-  private var candidate: String?
-
-  init(bundle: Bundle = .main) { self.bundle = bundle }
-
-  func check(_ completion: @escaping (AppUpdateResult) -> Void) {
-    do {
-      if !started {
-        try updater.start()
-        started = true
-      }
-    } catch {
-      completion(.unavailable)
-      return
-    }
-    self.completion = completion
-    candidate = nil
-    updater.checkForUpdateInformation()
-  }
-
-  func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-    guard updateCheck == .updateInformation else { throw CocoaError(.userCancelled) }
-  }
-
-  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-    candidate = item.displayVersionString
-  }
-
-  func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-    guard updateCheck == .updateInformation else { return }
-    let callback = completion
-    completion = nil
-    if let error = error as NSError? {
-      callback?(error.domain == SUSparkleErrorDomain && error.code == SUError.noUpdateError.rawValue
-        ? .current : .unavailable)
-    } else {
-      callback?(candidate.map(AppUpdateResult.available) ?? .unavailable)
     }
   }
 }
