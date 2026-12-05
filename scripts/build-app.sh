@@ -14,6 +14,14 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Framewor
 ditto "$bin_path/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$bin_path/BrewPeek" "$bin_path/BrewPeekAskpass" "$app/Contents/MacOS/"
 cp "$resources/Info.plist" "$app/Contents/Info.plist"
+# Isolated update tests can substitute their own public key.
+if [[ -n "${BREWPEEK_UPDATE_PUBLIC_KEY:-}" ]]; then
+  if ! [[ "$BREWPEEK_UPDATE_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+    echo "Expected a base64-encoded 32-byte Sparkle public key." >&2
+    exit 1
+  fi
+  plutil -replace SUPublicEDKey -string "$BREWPEEK_UPDATE_PUBLIC_KEY" "$app/Contents/Info.plist"
+fi
 xcrun actool "$resources/Assets.xcassets" \
   --compile "$app/Contents/Resources" --platform macosx \
   --minimum-deployment-target "$minimum_os" --app-icon AppIcon \
