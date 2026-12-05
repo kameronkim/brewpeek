@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>BrewPeek</title>
+    <item>
+      <title>BrewPeek 0.5.4</title>
+      <link>https://github.com/kameronkim/brewpeek/releases/tag/v0.5.4</link>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>0.5.4</sparkle:shortVersionString>
+      <sparkle:informationalUpdate></sparkle:informationalUpdate>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: zeoVN6HKGQn1FSGfnyHWen+JNJD1U9d2VVBtg500kcssx29JYJk9aLG4b+diIxiDdPsybE6hk1DgkqiQgkWPDg==
+length: 754
+-->

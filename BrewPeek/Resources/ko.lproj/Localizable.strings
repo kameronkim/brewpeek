@@ -1,4 +1,8 @@
 // Native menus, dialogs, and inventory errors.
+"Check for Updates…" = "업데이트 확인…";
+"BrewPeek %@ is available." = "BrewPeek %@ 버전을 사용할 수 있습니다.";
+"No newer version of BrewPeek is available for this Mac." = "이 Mac에서 사용할 수 있는 새 BrewPeek 버전이 없습니다.";
+"Couldn’t check for BrewPeek updates. Try again later." = "BrewPeek 업데이트를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
 "Refresh" = "새로고침";
 "Loading Homebrew information…" = "Homebrew 정보를 불러오는 중입니다…";
 "Remove BrewPeek…" = "BrewPeek 제거…";
@@ -53,3 +57,7 @@
 
 "Waiting for Homebrew to finish…" = "Homebrew 작업이 끝나기를 기다리는 중…";
 "Restoring BrewPeek…" = "BrewPeek 복원 중…";
+
+"Update & Restart" = "업데이트 및 재시작";
+"The available update changed. Check for updates again." = "업데이트 대상이 변경되었습니다. 업데이트를 다시 확인해 주세요.";
+"The update feed signature could not be verified." = "업데이트 목록의 서명을 확인할 수 없습니다.";

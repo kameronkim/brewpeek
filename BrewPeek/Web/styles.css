@@ -61,8 +61,8 @@ header {
 }
 .mast {
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: baseline;
+  gap: 14px;
   font: 11px var(--mono);
   letter-spacing: 0.14em;
   color: var(--secondary);
@@ -72,11 +72,19 @@ header {
   color: var(--text);
   font-weight: 600;
 }
-.brand span {
-  color: var(--secondary);
-  margin-left: 14px;
-  font-weight: 400;
+#app-update-version {
+  color: var(--accent);
+  letter-spacing: normal;
 }
+#app-update-install {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  letter-spacing: normal;
+}
+#app-update-install:disabled { opacity: 0.5; cursor: default; }
 .local {
   display: flex;
   align-items: center;
@@ -559,10 +567,6 @@ mark {
   .mast {
     font-size: 9px;
     margin-bottom: 23px;
-  }
-  .brand span {
-    display: block;
-    margin: 6px 0 0;
   }
   .heading {
     display: block;

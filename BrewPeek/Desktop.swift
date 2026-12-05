@@ -43,7 +43,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var securityInventory: Inventory?
+  var securityInventory: Inventory? { didSet { syncAppUpdateControls() } }
   var securityContext: SecuritySnapshotContext?
   var securityGeneration: UUID?
   var interruptedSecurityContext: SecuritySnapshotContext?
@@ -52,14 +52,22 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   let securitySupportCache = FormulaSecurity.SupportCache()
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
-  var auxiliaryBusy = false
-  var operation = PackageOperationState()
-  var openingApps = Set<String>()
-  var webRecovery = WebRecoveryState()
-  var busy: Bool { auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
+  var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
+  var operation = PackageOperationState() { didSet { syncAppUpdateControls() } }
+  var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
+  var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
+  var busy: Bool { installingAppUpdate || auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
+  lazy var sparkle = SparkleAppUpdater()
+  var installingAppUpdate = false { didSet { syncAppUpdateControls() } }
+  weak var appInstallButton: NSButton?
+  var lastAppUpdateControls: AppUpdateControls?
+  lazy var appUpdates = AppUpdateCheck(
+    preferences: preferences,
+    installedBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+    probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
     self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -138,6 +146,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       // Keep legacy files intact if migration fails; fresh collection can still proceed.
     }
     refresh()
+    checkAppVersion(manual: false)
   }
   func installMenu() {
     let menu = NSMenu()
@@ -145,6 +154,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     menu.addItem(appItem)
     let appMenu = NSMenu()
     appItem.submenu = appMenu
+    let check = appMenu.addItem(
+      withTitle: NSLocalizedString("Check for Updates…", comment: ""),
+      action: #selector(checkForAppUpdates), keyEquivalent: "")
+    check.target = self
+    appMenu.addItem(.separator())
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
       keyEquivalent: "")
@@ -355,10 +369,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     pageReady = true
+    syncAppUpdateControls(force: true)
     loadReport()
     sendRefreshState()
   }
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {

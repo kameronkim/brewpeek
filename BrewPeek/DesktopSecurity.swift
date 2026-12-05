@@ -68,7 +68,7 @@ extension DesktopApp {
 
   /// Reports live only in this app session; scans never write to the inventory file.
   func startSecurityRefresh(_ snapshot: Record, using suppliedInventory: Inventory? = nil) {
-    guard !terminating, operation.phase != .running, inventoryRefreshState != "refreshing",
+    guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
       let snapshotID = snapshot["snapshotID"] as? String,
       securityContext?.id == snapshotID else { return }
     if let latest = latestSecurityReport, latest.snapshotID == snapshotID {

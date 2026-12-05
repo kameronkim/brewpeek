@@ -8,12 +8,17 @@ let package = Package(
     .executable(name: "BrewPeek", targets: ["BrewPeek"]),
     .executable(name: "BrewPeekAskpass", targets: ["BrewPeekAskpass"]),
   ],
+  dependencies: [
+    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+  ],
   targets: [
     .executableTarget(
       name: "BrewPeek",
+      dependencies: [.product(name: "Sparkle", package: "Sparkle")],
       path: "BrewPeek",
       exclude: ["Askpass", "Resources", "Web"],
-      swiftSettings: [.unsafeFlags(["-Osize"], .when(configuration: .release))]
+      swiftSettings: [.unsafeFlags(["-Osize"], .when(configuration: .release))],
+      linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
     ),
     .testTarget(
       name: "CoreRegressionTests",
