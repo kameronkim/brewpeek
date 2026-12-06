@@ -79,7 +79,7 @@ Click a package row to expand the following details. Click it again to collapse 
 | Used by · Installed formulae | Installed formulae that depend on this package, with any personal note shown below the corresponding name |
 | Disk usage / Installed path | The size and location of the Homebrew installation |
 | Actual app | For casks with an app bundle, the detected app's version, location, and size |
-| Security · Homebrew | The reported version, vulnerability IDs, severity, descriptions, and reported fixes. Findings resolved by Formula patches are listed separately. |
+| Security · Homebrew | Reported version, linked vulnerability IDs, and severity for open findings. |
 
 For casks, the Homebrew installation and the actual app bundle are shown separately, so you can inspect both the Caskroom record and the app itself.
 

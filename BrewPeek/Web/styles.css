@@ -438,6 +438,12 @@ td:first-child {
 .security-entry { margin-top: 14px; }
 .security-entry strong { color: var(--text); font-weight: 500; }
 
+.security-entry [data-severity] { color: var(--secondary); }
+.security-entry [data-severity="LOW" i] { color: #9dbfe0; }
+.security-entry [data-severity="MEDIUM" i] { color: #e4cd85; }
+.security-entry [data-severity="HIGH" i] { color: #edaa79; }
+.security-entry [data-severity="CRITICAL" i] { color: #f28e95; }
+
 .deprecated-label {
   flex: none;
   padding: 2px 5px;

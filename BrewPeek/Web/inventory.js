@@ -125,7 +125,7 @@ function securityDetail(p) {
   if (!check) return '';
   const report = check.report;
   const finding = securityFor(p);
-  if (!finding) return '';
+  if (!finding?.vulnerabilities?.length) return '';
   const id = formulaIdentity(key(p).slice(8));
   const includes = names => (names || []).some(name => formulaIdentity(name) === id);
   const notes = [];
@@ -133,12 +133,11 @@ function securityDetail(p) {
   if (includes(report?.outdated_without_sbom)) notes.push('Installed source unknown: no SBOM for this old version. Findings may reflect the current Formula recipe.');
   let content = notes.map(esc).join('<br>');
   content += `${content ? '<br><br>' : ''}Reported version: ${esc(finding.version)}`;
-  for (const [label, items] of [['Open finding', finding.vulnerabilities], ['Resolved by Formula patch', finding.patched]]) {
-    for (const item of items || []) {
-      content += `<div class="security-entry"><strong>${esc(label)} · ${esc(item.id)} · ${esc(item.severity)}</strong>${item.summary ? '<br>' + esc(item.summary) : ''}${item.fixed_versions?.length ? '<br>Reported fixes: ' + esc(item.fixed_versions.join(', ')) : ''}</div>`;
-    }
+  for (const item of finding.vulnerabilities) {
+    const url = 'https://osv.dev/vulnerability/' + encodeURIComponent(item.id);
+    content += `<div class="security-entry"><strong><a href="${esc(url)}">${esc(item.id)}</a> · <span data-severity="${esc(item.severity)}">${esc(item.severity)}</span></strong></div>`;
   }
-  return content ? field('SECURITY · HOMEBREW', content, true) : '';
+  return field('SECURITY · HOMEBREW', content, true);
 }
 const deprecationReasons = new Map([
   ['deprecated_upstream', 'Deprecated by the upstream project.'],

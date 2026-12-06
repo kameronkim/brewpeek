@@ -79,7 +79,7 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 | Used by · Installed formulae | 해당 패키지를 사용하는 설치된 Formula. 메모를 작성한 Formula는 이름 아래에 메모가 표시됩니다. |
 | Disk usage / Installed path | Homebrew 설치 파일의 용량과 경로 |
 | Actual app | 앱 번들이 있는 Cask에서 확인한 실제 앱의 버전·경로·용량 |
-| Security · Homebrew | 보고된 버전과 취약점 식별자·심각도·설명·수정 정보. Formula 패치로 해결된 항목은 따로 표시 |
+| Security · Homebrew | 미해결 항목의 보고된 버전, 취약점 번호 링크와 심각도 |
 
 Cask는 Homebrew 설치 정보와 실제 앱 번들 정보를 나누어 표시합니다. 따라서 Caskroom의 설치 기록과 앱 자체의 상태를 각각 확인할 수 있습니다.
 
