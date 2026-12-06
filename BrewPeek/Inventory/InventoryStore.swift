@@ -170,8 +170,7 @@ enum InventoryStore {
     var snapshot = value
     snapshot["schemaVersion"] = 1
     let normalized = try normalize(snapshot)
-    let data = try JSONSerialization.data(
-      withJSONObject: normalized, options: [.sortedKeys, .prettyPrinted])
+    let data = try JSONSerialization.data(withJSONObject: normalized)
     try data.write(to: url, options: .atomic)
   }
   static func load(_ url: URL) throws -> [String: Any] {
