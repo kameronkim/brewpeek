@@ -12,10 +12,7 @@ BrewPeek is a macOS app for viewing and managing your installed Homebrew package
 
 Requires an Apple Silicon Mac with Homebrew installed. Download BrewPeek from [GitHub Releases](https://github.com/kameronkim/brewpeek/releases), extract the archive, and open `BrewPeek.app`. On first launch, the package list appears after BrewPeek collects your installation information.
 
-1. Check the overview for a summary of your installation.
-2. Search or filter the list to find a package.
-3. Click a package row to expand its details.
-4. After making changes outside BrewPeek, click **Refresh**.
+When a new version of BrewPeek is available, its version number appears beside **BREWPEEK** at the top left. Click **Update** there to install it and relaunch BrewPeek.
 
 The app menus, loading messages, and native dialogs use English or Korean according to your macOS language settings, including any language preference set specifically for BrewPeek. The package inventory page is in English.
 
@@ -54,8 +51,6 @@ Use the menu beside **All categories** to choose which installations to show.
 | Leaf | Formulae marked as leaves by Homebrew |
 | Dependency | Formulae not marked as leaves |
 
-**Cask** offers All and Direct. If a search in Direct has matches in All, the suggested button switches scope and keeps your tab, search and category.
-
 **Updates** and **Security review** appear when they have items. Both include dependencies and hide the scope menu. Your scope is restored when you return to browsing.
 
 ## Inspecting a package
@@ -79,19 +74,15 @@ Click a package row to expand the following details. Click it again to collapse 
 | Used by · Installed formulae | Installed formulae that depend on this package, with any personal note shown below the corresponding name |
 | Disk usage / Installed path | The size and location of the Homebrew installation |
 | Actual app | For casks with an app bundle, the detected app's version, location, and size |
-| Security · Homebrew | The reported version, vulnerability IDs, severity, descriptions, and reported fixes. Findings resolved by Formula patches are listed separately. |
+| Security · Homebrew | Reported version, linked vulnerability IDs, and severity for open findings. |
 
-For casks, the Homebrew installation and the actual app bundle are shown separately, so you can inspect both the Caskroom record and the app itself.
+## Package notes
 
-Use **Add note** in package details to jot down why you use a package. The list shows the note below the package name, and you can search for its text. Expand the package to see the full note and original description. Use **Edit note** to change it, or save an empty note to remove it. Update and uninstall confirmations show saved notes below each affected package, including dependencies. Notes stay on this Mac when the inventory refreshes or a package is removed and reinstalled.
-
-Open **Report → Package Notes…** to search all saved notes by package name or note text. Removed packages are marked **Not installed**. Use **Delete note** to remove an individual note.
-
-When Homebrew confirms a rename within the same tap, package details also show notes saved under the former name. In **Package Notes**, you can find these notes by either name. You can also search their text and keep a separate note under the current name.
+In package details, click **Add note** to record why you use a package. The note appears below its name in the list, and you can find the package by searching for the note text. Click **Edit note** to change it, or clear the text and save to delete it.
 
 ## Updating packages
 
-Click **Update** beside a package version, or **Update all** to update all available packages. Update all appears next to Refresh whenever updates are available, even if you are viewing a different filter.
+Click **Update** beside a package version, or **Update all** to update all available packages. Update all appears to the left of Refresh whenever updates are available, even if you are viewing a different filter.
 
 BrewPeek asks Homebrew to check the changes first. The confirmation table shows each package's **Current** and **New** versions, including related dependencies. Where the relationship is known, **Required by** or **Uses** explains why a related package is included. New dependencies are marked **Not installed**. Review the list and click **Update** to begin.
 
@@ -99,7 +90,7 @@ Homebrew manages the downloads and installation order. Keep BrewPeek open until 
 
 If an app is running, choose **Quit app**, then **Retry** after it closes. Once its update succeeds, open **View results** and choose **Reopen** beside that app.
 
-To leave during an update, close the window or press ⌘Q and choose **Quit when finished**. BrewPeek quits after all updates succeed and the inventory is saved. If BrewPeek closed any apps for the update, you can have it reopen them first. This option starts checked and remembers your choice on this Mac. **Cancel** in the progress panel keeps BrewPeek open while the update continues.
+During an update, close the window or press ⌘Q and choose **Quit when finished**. BrewPeek quits once all updates succeed and the inventory is saved. You can have it reopen any apps it closed before it quits. **Cancel** in the progress panel cancels the scheduled quit only. The package update continues.
 
 If Homebrew requires administrator permission during an update or uninstall, BrewPeek asks for your macOS account password in a secure input window. The password is not saved.
 
@@ -124,8 +115,6 @@ The latest inventory is saved locally at:
 ```text
 ~/Library/Application Support/BrewPeek/inventory.json
 ```
-
-Each refresh replaces the saved inventory with the latest snapshot.
 
 ## Removing BrewPeek
 

@@ -26,7 +26,7 @@ body {
 main {
   max-width: 1440px;
   margin: auto;
-  padding: 30px 48px 50px;
+  padding: 20px 48px 50px;
 }
 button,
 input,
@@ -57,16 +57,17 @@ summary:focus-visible {
   outline-offset: 3px;
 }
 header {
-  padding-bottom: 28px;
+  padding-bottom: 18px;
 }
 .mast {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
-  font: 11px var(--mono);
+  font: 11px/1.25 var(--mono);
+  min-height: calc(1.25em + 8px);
   letter-spacing: 0.14em;
   color: var(--secondary);
-  margin-bottom: 28px;
+  margin-bottom: 14px;
 }
 .brand {
   color: var(--text);
@@ -103,8 +104,8 @@ header {
   gap: 25px;
 }
 h1 {
-  font-size: clamp(38px, 5.4vw, 76px);
-  line-height: 0.97;
+  font-size: clamp(36px, 4.3vw, 60px);
+  line-height: 0.98;
   letter-spacing: -0.055em;
   font-weight: 550;
   margin: 0;
@@ -128,14 +129,14 @@ h1 span {
 .overview {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr 1fr;
-  grid-template-rows: 85px 85px;
+  grid-template-rows: repeat(2, 58px);
   gap: 1px;
   background: var(--border);
   border: 1px solid var(--border);
 }
 .metric {
   background: var(--surface);
-  padding: 18px 24px;
+  padding: 12px clamp(12px, 1.6vw, 22px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -160,7 +161,7 @@ h1 span {
   grid-column: span 2;
 }
 .metric-main strong {
-  font-size: 86px;
+  font-size: 64px;
 }
 .metric-main small {
   font: 10px/1.6 var(--mono);
@@ -171,25 +172,25 @@ h1 span {
   grid-row: span 2;
 }
 .formula-metric strong {
-  font-size: 66px;
+  font-size: 48px;
 }
 .metric-leaf {
   grid-row: span 2;
 }
 .metric-leaf strong {
-  font-size: 66px;
+  font-size: 48px;
 }
 .metric-inline {
   flex-direction: row;
   align-items: center;
 }
 .metric-inline strong {
-  font-size: 34px;
+  font-size: 27px;
 }
 .note {
   font-size: 12px;
   color: var(--secondary);
-  margin: 13px 0 23px;
+  margin: 9px 0 14px;
 }
 .toolbar {
   position: sticky;
@@ -437,6 +438,12 @@ td:first-child {
 .security-entry { margin-top: 14px; }
 .security-entry strong { color: var(--text); font-weight: 500; }
 
+.security-entry [data-severity] { color: var(--secondary); }
+.security-entry [data-severity="LOW" i] { color: #9dbfe0; }
+.security-entry [data-severity="MEDIUM" i] { color: #e4cd85; }
+.security-entry [data-severity="HIGH" i] { color: #edaa79; }
+.security-entry [data-severity="CRITICAL" i] { color: #f28e95; }
+
 .deprecated-label {
   flex: none;
   padding: 2px 5px;
@@ -579,14 +586,9 @@ mark {
   color: var(--accent);
   padding: 0 1px;
 }
-@media (min-width: 1500px) {
-  main {
-    padding-top: 40px;
-  }
-}
 @media (max-width: 900px) {
   main {
-    padding: 25px;
+    padding: 20px 25px 25px;
   }
   .heading {
     align-items: start;
@@ -595,18 +597,8 @@ mark {
     min-width: 180px;
     font-size: 10px;
   }
-  .metric {
-    padding: 17px;
-  }
-  .metric-main strong {
-    font-size: 70px;
-  }
   .metric-main small {
     display: none;
-  }
-  .formula-metric strong,
-  .metric-leaf strong {
-    font-size: 50px;
   }
   .env div {
     grid-template-columns: 1fr;
@@ -618,17 +610,17 @@ mark {
 }
 @media (max-width: 620px) {
   main {
-    padding: 20px 16px;
+    padding: 14px 16px 20px;
   }
   .mast {
     font-size: 9px;
-    margin-bottom: 23px;
+    margin-bottom: 10px;
   }
   .heading {
     display: block;
   }
   h1 {
-    font-size: 46px;
+    font-size: 38px;
   }
   .metadata {
     margin-top: 18px;
@@ -643,38 +635,39 @@ mark {
     display: block;
   }
   header {
-    padding-bottom: 20px;
+    padding-bottom: 15px;
   }
   .overview {
-    grid-template-columns: 1.3fr 1fr;
-    grid-template-rows: 90px 75px 75px;
-  }
-  .metric-main {
-    grid-row: span 2;
-  }
-  .formula-metric,
-  .metric-leaf {
-    grid-row: auto;
-  }
-  .formula-metric strong,
-  .metric-leaf strong {
-    font-size: 34px;
-  }
-  .metric-leaf {
-    grid-column: 1;
-    grid-row: 3;
-    flex-direction: row;
-    align-items: center;
-  }
-  .metric-inline {
-    grid-column: 2;
+    grid-template-columns: 1.06fr 1fr 1fr;
+    grid-template-rows: repeat(2, auto);
   }
   .metric {
-    padding: 15px;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .metric-main {
+    display: flex;
+    align-items: flex-start;
+  }
+  .metric-main strong {
+    font-size: 38px;
   }
   .formula-metric {
-    flex-direction: row;
+    grid-area: 1 / 2;
+  }
+  .metric-leaf {
+    grid-area: 2 / 2;
+  }
+  .metric-inline {
+    grid-column: 3;
+  }
+  .metric:not(.metric-main) {
+    flex-flow: row wrap;
     align-items: center;
+    gap: 2px 5px;
+  }
+  .metric:not(.metric-main) strong {
+    font-size: 22px;
   }
   .search-line {
     flex-wrap: wrap;

@@ -39,7 +39,7 @@ extension DesktopApp {
         self.showLoadingFailure()
         self.showError(error.localizedDescription)
       } else {
-        self.webRecovery.finishRecovery()
+        self.webRecovery.finishRecovery(retainingErrorFor: self.operation.requestID)
         self.restorePendingRemoval()
         self.restoreSecurityReport()
       }

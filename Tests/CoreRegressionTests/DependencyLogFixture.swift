@@ -44,7 +44,7 @@ final class DependencyLogFixture {
     try workspace.json("before.json",["formulae":before,"casks":[["token":"ffmpeg","installed":"1"]]])
     try workspace.json("after.json",["formulae":after,"casks":[["token":"ffmpeg","installed":"1"]]])
     try workspace.write("activity",lines.joined(separator:"\n")+"\n"); try workspace.write("status",status)
-    let engine = Upgrade(brew:brew), installed = try engine.installed()
+    let engine = Upgrade(brew:brew), installed = try engine.homebrew.installed()
     var selected = try XCTUnwrap(installed.first { $0.id == "formula:"+parent })
     selected.reason = "Selected"
     if selected.fullName.contains("/") { selected.upgradePath = workspace.url("tap/Formula/ffmpeg.rb").path }

@@ -1,34 +1,6 @@
 import Cocoa
 import WebKit
 
-enum PackageOperationPhase {
-  case idle
-  case preparing
-  case rechecking
-  case running
-
-  var isPreparing: Bool { self == .preparing || self == .rechecking }
-  var isExecuting: Bool { self == .rechecking || self == .running }
-}
-
-enum PackageOperationPlan {
-  case update(UpgradePlan)
-  case trust(UpgradeTrustPlan)
-  case uninstall(PackageRemovalPlan)
-  case cleanup(CleanupPlan)
-  case versions(VersionCleanupPlan)
-
-  var record: Record {
-    switch self {
-    case .update(let plan): return plan.record
-    case .trust(let plan): return plan.record
-    case .uninstall(let plan): return plan.record
-    case .cleanup(let plan): return plan.record
-    case .versions(let plan): return plan.record
-    }
-  }
-}
-
 final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   NSMenuItemValidation, WKScriptMessageHandler, NSWindowDelegate
 {
@@ -43,13 +15,10 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var securityInventory: Inventory? { didSet { syncAppUpdateControls() } }
-  var securityContext: SecuritySnapshotContext?
-  var securityGeneration: UUID?
-  var interruptedSecurityContext: SecuritySnapshotContext?
-  var latestSecurityReport: (snapshotID: String, report: Record)?
+  var security = SecurityScanState() {
+    didSet { if oldValue.inventory !== security.inventory { syncAppUpdateControls() } }
+  }
   var securityDeliverySequence = 0
-  let securitySupportCache = FormulaSecurity.SupportCache()
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
@@ -67,7 +36,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   lazy var appUpdates = AppUpdateCheck(
     preferences: preferences,
     installedBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-    probe: sparkle.check)
+    cacheKey: { [sparkle] in sparkle.cacheKey }, probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
     self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -214,7 +183,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   @objc func refresh() {
     guard !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
-    cancelSecurityRefresh()
+    security.reset(context: security.context)
     reportLoadID = nil
     recoveryChecked = false
     auxiliaryBusy = true
@@ -377,6 +346,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
+    if menuItem.action == #selector(removeApp), appUpdates.checking { return false }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
       return !busy && !operation.hasPlan
         && operation.requestID == nil
@@ -384,9 +354,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     return true
   }
   @objc func removeApp() {
-    guard !busy, !operation.hasPlan, operation.requestID == nil
+    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
-    cancelSecurityRefresh()
     auxiliaryBusy = true
     refreshButton.isEnabled = false
     let app = Bundle.main.bundleURL
@@ -407,7 +376,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         return
       }
       do {
-        try DesktopRemoval.remove(app: app, reports: reports)
+        try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
         self.auxiliaryBusy = false
         NSApp.terminate(nil)
       } catch {
@@ -474,7 +443,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   func applicationWillTerminate(_ notification: Notification) {
     terminating = true
-    cancelSecurityRefresh()
+    security.reset(context: security.context)
     reportLoadID = nil
     collectingInventory?.cancel()
     operation.control?.cancelAndWait()

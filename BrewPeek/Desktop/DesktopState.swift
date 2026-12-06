@@ -1,5 +1,33 @@
 import Cocoa
 
+enum PackageOperationPhase {
+  case idle
+  case preparing
+  case rechecking
+  case running
+
+  var isPreparing: Bool { self == .preparing || self == .rechecking }
+  var isExecuting: Bool { self == .rechecking || self == .running }
+}
+
+enum PackageOperationPlan {
+  case update(UpgradePlan)
+  case trust(UpgradeTrustPlan)
+  case uninstall(PackageRemovalPlan)
+  case cleanup(CleanupPlan)
+  case versions(VersionCleanupPlan)
+
+  var record: Record {
+    switch self {
+    case .update(let plan): return plan.record
+    case .trust(let plan): return plan.record
+    case .uninstall(let plan): return plan.record
+    case .cleanup(let plan): return plan.record
+    case .versions(let plan): return plan.record
+    }
+  }
+}
+
 /// Main-queue state owned by the native package worker, including its cancellation gate.
 struct PackageOperationState {
   enum PreparationCompletion { case obsolete, cancelled, ready }
@@ -116,11 +144,14 @@ struct WebRecoveryState {
     isLoading = false
   }
 
-  /// Keep retained result/retry context; only the recovery attempt has finished.
-  mutating func finishRecovery() {
+  /// Keep a displayed preparation error while its request still awaits Retry or Cancel.
+  mutating func finishRecovery(retainingErrorFor requestID: String? = nil) {
     isRestoring = false
     isRecovering = false
     isLoading = false
-    pendingEvent = nil
+    if requestID == nil || pendingEvent?["kind"] as? String != "error"
+      || pendingEvent?["requestID"] as? String != requestID {
+      pendingEvent = nil
+    }
   }
 }

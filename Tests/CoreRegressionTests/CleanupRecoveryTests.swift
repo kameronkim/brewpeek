@@ -13,7 +13,7 @@ private final class RecoveryFixture {
   init() throws {
     let w = try CoreWorkspace(); workspace = w
     let info:Record = ["formulae":[Self.formula("root"),Self.formula("parent"),Self.formula("child")],"casks":[]]
-    let installed = Upgrade.packages(try Inventory.validateInstalledInfo(info))
+    let installed = HomebrewPackages.packages(try Inventory.validateInstalledInfo(info))
     task = RemovalTask(PackageRemovalPlan(package:try XCTUnwrap(installed.first),dependencies:Array(installed.dropFirst())))
     try RemovalTaskStore.save(task,at:w.url("inventory.json"))
     try w.json("info.json",["formulae":[Self.formula("parent"),Self.formula("child")],"casks":[]])

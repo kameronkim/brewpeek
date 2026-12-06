@@ -18,7 +18,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let cleanup = VersionCleanup(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try cleanup.prepare(key: plan.key, control: control)
           let shouldStart = DispatchQueue.main.sync { () -> Bool in
             guard self.acceptRecheckedPlan(
@@ -37,7 +37,7 @@ extension DesktopApp {
             event["requestID"] = requestID
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: cleanup.engine.inventory, destination: destination,
             invalidatingSizes: [fresh.key], installedInfo: cleanup.engine.latestInstalledInfo)
           result["requestID"] = requestID

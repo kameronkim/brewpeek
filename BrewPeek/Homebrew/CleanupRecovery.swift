@@ -230,8 +230,7 @@ extension PackageRemoval {
   }
   func executeCleanup(_ plan: CleanupPlan, event: @escaping (Record) -> Void) throws -> Record {
     var log = UpdateLogBuffer()
-    var activity = UpdateLogBuffer()
-    var lastEvent = Date.distantPast
+    var activity = PackageActivityBuffer()
     let exit: Int32
     if plan.packages.isEmpty {
       exit = 0
@@ -249,14 +248,11 @@ extension PackageRemoval {
         environmentOverrides: ["HOMEBREW_NO_AUTOREMOVE": "1"]
       ) { line in
         log.append(line + "\n")
-        activity.append(line + "\n")
-        if Date().timeIntervalSince(lastEvent) >= 0.1 {
-          event(["kind": "activity", "line": activity.text])
-          activity.removeAll()
-          lastEvent = Date()
+        if let batch = activity.append(line + "\n") {
+          event(["kind": "activity", "line": batch])
         }
       }
-      if !activity.text.isEmpty { event(["kind": "activity", "line": activity.text]) }
+      if let batch = activity.flush() { event(["kind": "activity", "line": batch]) }
       exit = command.0
     }
     event(["kind": "verifying"])

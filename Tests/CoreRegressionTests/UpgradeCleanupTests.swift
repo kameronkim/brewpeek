@@ -20,7 +20,7 @@ final class UpgradeCleanupTests: XCTestCase {
     ] {
       let w = try CoreWorkspace(), engine = try setup(w,heading:false)
       try w.json("after.json",["formulae":[formula("target",[("3",3)]),formula("related",retained)],"casks":[]])
-      let target = try XCTUnwrap(engine.installed().first { $0.name == "target" })
+      let target = try XCTUnwrap(engine.homebrew.installed().first { $0.name == "target" })
       let rows = try XCTUnwrap(engine.execute(UpgradePlan(selected:[target],packages:[target],excluded:[])) { _ in }["packages"] as? [Record])
       XCTAssertEqual(rows.count,count,label)
       XCTAssertTrue(rows.allSatisfy { $0["outcome"] as? String == "updated" },label)
@@ -31,7 +31,7 @@ final class UpgradeCleanupTests: XCTestCase {
     for (retained,count) in [([("2",2)],1),([("2",3)],2)] {
       let w = try CoreWorkspace(), engine = try setup(w,heading:true)
       try w.json("after.json",["formulae":[formula("target",[("3",3)]),formula("related",retained)],"casks":[]])
-      let target = try XCTUnwrap(engine.installed().first { $0.name == "target" })
+      let target = try XCTUnwrap(engine.homebrew.installed().first { $0.name == "target" })
       let rows = try XCTUnwrap(engine.execute(UpgradePlan(selected:[target],packages:[target],excluded:[])) { _ in }["packages"] as? [Record])
       XCTAssertEqual(rows.count,count)
       XCTAssertTrue(rows.allSatisfy { $0["outcome"] as? String == "updated" })
@@ -41,7 +41,7 @@ final class UpgradeCleanupTests: XCTestCase {
   func testPlannedCleanupOnlyPackageNeedsAttentionInsteadOfUpdated() throws {
     let w = try CoreWorkspace(), engine = try setup(w,heading:true)
     try w.json("after.json",["formulae":[formula("target",[("3",3)]),formula("related",[("2",2)])],"casks":[]])
-    let installed = try engine.installed()
+    let installed = try engine.homebrew.installed()
     let target = try XCTUnwrap(installed.first { $0.name == "target" }), old = try XCTUnwrap(installed.first { $0.name == "related" })
     let related = UpgradePackage(name:old.name,fullName:old.fullName,type:old.type,current:old.current,next:"2",receipt:old.receipt,apps:[],reason:"Dependency",installationReceipts:old.installationReceipts)
     let rows = try XCTUnwrap(engine.execute(UpgradePlan(selected:[target],packages:[target,related],excluded:[])) { _ in }["packages"] as? [Record])

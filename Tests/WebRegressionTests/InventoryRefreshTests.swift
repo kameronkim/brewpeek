@@ -2,13 +2,27 @@ import XCTest
 @testable import BrewPeek
 
 final class InventoryRefreshTests: XCTestCase {
+  func testAdditionalTapsVisibilityTracksInventory() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const data = {formulae:[], casks:[], taps:[], environment:{}};
+      const section = $('environment-taps');
+      for (const taps of [[], ['vendor/tools'], []]) {
+        setInventory({...data, taps});
+        assert((section.getClientRects().length > 0) === (taps.length > 0), 'Show the section only when populated');
+        assert($('taps-list').textContent === taps.join(''), 'Replace the displayed taps');
+      }
+      return true;
+      """)
+  }
+
   @MainActor func testCompletedVersionCheckIsDeliveredWhenPageLoadsAgain() throws {
     let suite = "BrewPeek.AppUpdateWebTests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let app = DesktopApp(output: FileManager.default.temporaryDirectory.appendingPathComponent(suite),
       preferences: defaults)
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11") { $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true))) }
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }) { $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true))) }
     app.appUpdates.check(manual: false) { _, _ in }
     for _ in 0..<2 {
       let page = try WebTestPage()
@@ -35,10 +49,32 @@ final class InventoryRefreshTests: XCTestCase {
       assert($('updates-filter').hidden && document.activeElement === $('search'), 'Independent of package filters and focus');
       setInventory({...data,formulae:[{...pkg,availableVersion:'2'}]});
       assert(!label.hidden && $('updates-filter').textContent === 'Updates 1', 'Survives inventory replacement');
+      setAppUpdateVersion('0.6.1', '13', true);
+      const install = $('app-update-install');
+      assert(!install.hidden && install.textContent === 'Update' && install.getAttribute('aria-label') === 'Update BrewPeek',
+        'Name the app update separately from package updates');
       setAppUpdateVersion(null);
       assert(label.hidden && label.textContent === '' && !$('updates-filter').hidden, 'Clears only the app version');
       return true;
       """)
+  }
+
+  func testAppUpdateStatesKeepTheHeaderInPlace() throws {
+    for width in [480, 768, 1100] {
+      let page = try WebTestPage(width: CGFloat(width))
+      let positions = try XCTUnwrap(try page.run("""
+        const tops = () => ['.brand', 'h1', '#overview', '.toolbar'].map(
+          selector => document.querySelector(selector).getBoundingClientRect().top);
+        const states = [
+          [null], ['0.6.1'], ['0.6.1', '13', true],
+          ['0.6.1', '13', false], ['0.6.1', '13', false, true], [null]
+        ];
+        return states.map(args => { setAppUpdateVersion(...args); return tops(); });
+        """) as? [[Double]])
+      for position in positions.dropFirst() {
+        XCTAssertEqual(position, positions[0], "Header layout at width \(width)")
+      }
+    }
   }
 
   @MainActor func testAppInstallActionTracksNativeWorkAndRejectsStaleClicks() throws {
@@ -56,7 +92,8 @@ final class InventoryRefreshTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: id) }
     let app = DesktopApp(output: directory.appendingPathComponent("inventory.json"), preferences: defaults)
     app.sparkle = SparkleAppUpdater(bundle: try XCTUnwrap(Bundle(url: contents.deletingLastPathComponent())))
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11") {
+    var feed = "production"
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { feed }) {
       $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     }
     app.appUpdates.check(manual: false) { _, _ in }
@@ -64,6 +101,8 @@ final class InventoryRefreshTests: XCTestCase {
     app.web = page.web
     app.pageReady = true
     let nativeButton = NSButton()
+    let originalID = try XCTUnwrap(app.appUpdateControls.offerID)
+    nativeButton.identifier = NSUserInterfaceItemIdentifier(originalID)
     app.appInstallButton = nativeButton
     func verifyBlocked(_ blocked: Bool, line: UInt = #line) throws {
       XCTAssertEqual(app.appUpdateControls.canInstall, !blocked, line: line)
@@ -74,7 +113,7 @@ final class InventoryRefreshTests: XCTestCase {
     try verifyBlocked(false)
     app.auxiliaryBusy = true
     try verifyBlocked(true)
-    app.installAppUpdate(build: "12")
+    app.installAppUpdate(offerID: originalID)
     XCTAssertFalse(app.installingAppUpdate)
     app.auxiliaryBusy = false
     app.operation.phase = .preparing
@@ -85,9 +124,9 @@ final class InventoryRefreshTests: XCTestCase {
     app.operation.phase = .running
     try verifyBlocked(true)
     app.operation = PackageOperationState()
-    app.securityInventory = Inventory(brew: "/usr/bin/false")
+    app.security.inventory = Inventory(brew: "/usr/bin/false")
     try verifyBlocked(true)
-    app.securityInventory = nil
+    app.security.inventory = nil
     app.openingApps.insert("cask:demo")
     try verifyBlocked(true)
     app.openingApps.removeAll()
@@ -95,11 +134,11 @@ final class InventoryRefreshTests: XCTestCase {
     try verifyBlocked(true)
     app.webRecovery.finishRecovery()
     try verifyBlocked(false)
-    app.installAppUpdate(build: "stale")
+    app.installAppUpdate(offerID: "stale")
     XCTAssertFalse(app.installingAppUpdate)
     try page.run("$('app-update-install').click(); return true;")
     try page.wait { !page.messages.values.isEmpty }
-    XCTAssertEqual(page.messages.values.first as? [String: String], ["action": "installAppUpdate", "build": "12"])
+    XCTAssertEqual(page.messages.values.first as? [String: String], ["action": "installAppUpdate", "offerID": originalID])
 
     app.installingAppUpdate = true
     try verifyBlocked(true)
@@ -112,6 +151,20 @@ final class InventoryRefreshTests: XCTestCase {
     XCTAssertEqual(page.messages.values.count, 1)
     app.installingAppUpdate = false
     try verifyBlocked(false)
+
+    // Both feeds offer the same release. Only the newly displayed offer can be approved.
+    feed = "testing"
+    app.appUpdates.check(manual: false) { _, _ in }
+    app.syncAppUpdateControls()
+    let replacementID = try XCTUnwrap(app.appUpdateControls.offerID)
+    XCTAssertNotEqual(originalID, replacementID)
+    XCTAssertFalse(nativeButton.isEnabled)
+    XCTAssertTrue(app.appUpdateControls.canInstall)
+    try app.handleUpdate(XCTUnwrap(page.messages.values.first))
+    XCTAssertFalse(app.installingAppUpdate)
+    try page.run("$('app-update-install').click(); return true;")
+    try page.wait { page.messages.values.count == 2 }
+    XCTAssertEqual(page.messages.values.last as? [String: String], ["action": "installAppUpdate", "offerID": replacementID])
   }
 
   func testRefreshSearchSortAndSecurityPatchPreserveInventoryState() throws {

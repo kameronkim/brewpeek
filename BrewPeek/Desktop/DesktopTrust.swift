@@ -6,11 +6,13 @@ extension DesktopApp {
     let control = beginPackagePreparation(requestID: requestID, operation: "trust")
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
-      var securityToRefresh: SecuritySnapshotContext?
+      let revision = UUID().uuidString
+      var displayed: SecuritySnapshotContext?
+      var storedID: String?
       do {
         let process = BrewProcess(brew: plan.brew)
         var trusted = false
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try UpgradeTrust.inspect(plan.keys, process: process, control: control)
           let blocked = fresh.filter { $0.state == "untrusted" }
           let approved = Set(plan.targets.map(\.fingerprint))
@@ -22,13 +24,14 @@ extension DesktopApp {
           }
           let allowed = DispatchQueue.main.sync { () -> Bool in
             guard self.isCurrentPreparation(requestID) else { _ = self.finishPreparation(requestID); return false }
-            securityToRefresh = self.invalidateSecurityForTrustChange()
+            displayed = self.invalidateSecurityForTrustChange(revision: revision)
             self.operation.phase = .running
             self.operation.control = nil
             self.sendUpdate(["kind": "trusting", "requestID": requestID])
             return true
           }
           guard allowed else { return }
+          storedID = try InventoryStore.beginSecurityRecheck(revision: revision, at: destination)
           for target in blocked {
             let result = try process.command(["trust", "--" + target.type, target.name])
             guard result.0 == 0 else {
@@ -41,13 +44,13 @@ extension DesktopApp {
         DispatchQueue.main.async {
           guard self.operation.requestID == requestID else { return }
           self.operation.phase = .idle
-          self.refreshSecurityAfterTrustChange(securityToRefresh, brew: plan.brew)
           self.prepareUpdate(keys: plan.keys, requestID: requestID, brew: plan.brew)
+          self.refreshSecurityAfterTrustChange(displayed, storedID: storedID, revision: revision, brew: plan.brew)
         }
       } catch {
         DispatchQueue.main.async {
           guard self.finishPackageOperation(["kind":"error", "message":error.localizedDescription], requestID: requestID) else { return }
-          self.refreshSecurityAfterTrustChange(securityToRefresh, brew: plan.brew)
+          self.refreshSecurityAfterTrustChange(displayed, storedID: storedID, revision: revision, brew: plan.brew)
         }
       }
     }

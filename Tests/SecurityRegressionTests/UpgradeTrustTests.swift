@@ -10,14 +10,43 @@ final class UpgradeTrustTests: XCTestCase {
       let before = try Data(contentsOf:f.workspace.root.appendingPathComponent("states"))
       let plan = try Upgrade(brew:f.brew).prepare(keys:f.keys)
       XCTAssertEqual(plan.selected.count,2)
+      XCTAssertTrue(f.commands.contains(["info", "--json=v2", "--cask", "vendor/tools/app"]))
       XCTAssertTrue(plan.selected.allSatisfy { $0.upgradeArgument.hasPrefix(f.workspace.root.path) })
       XCTAssertEqual(try Data(contentsOf:f.workspace.root.appendingPathComponent("states")),before)
       XCTAssertFalse(FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("implicit-write").path))
       let commands = try UpgradeTrust.commands(plan.selected,preview:true)
       XCTAssertEqual(commands.count,2)
-      XCTAssertTrue(try XCTUnwrap(commands.first).contains("--formula"))
-      XCTAssertTrue(try XCTUnwrap(commands.last).contains("--cask"))
-      XCTAssertTrue(try UpgradeTrust.commands(plan.selected,preview:false).allSatisfy { !$0.contains("--dry-run") })
+      XCTAssertTrue(try XCTUnwrap(commands.first).arguments.contains("--formula"))
+      XCTAssertTrue(try XCTUnwrap(commands.last).arguments.contains("--cask"))
+      XCTAssertTrue(try UpgradeTrust.commands(plan.selected,preview:false).allSatisfy { !$0.arguments.contains("--dry-run") })
+    }
+  }
+
+  func testOnePreviewRowCannotAdmitBothSameNameFormulae() throws {
+    let f = try TrustTestFixture(state: "package")
+    try f.workspace.write("packages", #"[{"type":"formula","name":"alpha","full":"alpha"},{"type":"formula","name":"alpha","full":"vendor/tools/alpha"}]"#)
+    try f.workspace.write("preview-output", "==> Would upgrade 1 outdated package:\nalpha 1 -> 2")
+    let plan = try Upgrade(brew: f.brew).prepare(keys: ["formula:alpha", "formula:vendor/tools/alpha"])
+    XCTAssertEqual(plan.packages.map(\.id), ["formula:alpha"])
+    XCTAssertEqual(plan.selected.map(\.id), ["formula:alpha"])
+    XCTAssertEqual(plan.excluded, ["vendor/tools/alpha (formula)"])
+    XCTAssertTrue(f.commands.contains(["info", "--json=v2", "homebrew/core/alpha"]))
+    XCTAssertThrowsError(try Upgrade(brew: f.brew).prepare(keys: ["formula:vendor/tools/alpha"])) { error in
+      XCTAssertTrue(error.localizedDescription.contains("excluded the selected packages"))
+    }
+  }
+
+  func testSameTapAndNameKeepTheirFormulaAndCaskPreviewBatches() throws {
+    let f = try TrustTestFixture(state: "package")
+    try f.workspace.write("packages", #"[{"type":"formula","name":"alpha","full":"vendor/tools/alpha"},{"type":"cask","name":"alpha","full":"vendor/tools/alpha"}]"#)
+    try f.workspace.write("states", #"{"formula:vendor/tools/alpha":"package","cask:vendor/tools/alpha":"package"}"#)
+    let keys = ["formula:vendor/tools/alpha", "cask:vendor/tools/alpha"]
+    let plan = try Upgrade(brew: f.brew).prepare(keys: keys)
+    XCTAssertEqual(plan.selected.map(\.id), keys)
+    let caskOnly = try Upgrade(brew: f.brew).prepare(keys: [keys[1]])
+    XCTAssertEqual(caskOnly.packages.map(\.id), [keys[1]])
+    for flag in ["--formula", "--cask"] {
+      XCTAssertTrue(f.commands.contains(["info", "--json=v2", flag, "vendor/tools/alpha"]))
     }
   }
 

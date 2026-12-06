@@ -19,7 +19,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let removal = PackageRemoval(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           if let task = try RemovalTaskStore.load(at: destination),
             task.root.package.id != plan.package.id
           {
@@ -53,7 +53,7 @@ extension DesktopApp {
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
           RemovalTaskStore.finishPreservingResult(task, result: &result, at: destination)
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["retryKeys"] = [fresh.package.id]
@@ -103,7 +103,7 @@ extension DesktopApp {
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result<Record?, Error> {
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           guard let task = try RemovalTaskStore.load(at: destination) else { return nil }
           let removal = PackageRemoval(brew: try Inventory.locateBrew())
           var result = try removal.recoveryResult(task, control: control)
@@ -142,7 +142,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let removal = PackageRemoval(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           guard let task = try RemovalTaskStore.load(at: destination), task.id == plan.task.id
           else {
             throw InventoryError(message: "The saved cleanup task changed. Review it again.")
@@ -163,7 +163,7 @@ extension DesktopApp {
           }
           RemovalTaskStore.finishPreservingResult(
             task, result: &result, at: destination, cleanup: true)
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["requestID"] = requestID
@@ -191,7 +191,7 @@ extension DesktopApp {
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           try RemovalTaskStore.clear(at: destination, id: id)
         }
         DispatchQueue.main.async {

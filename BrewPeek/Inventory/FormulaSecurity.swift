@@ -3,6 +3,8 @@ import Foundation
 
 /// Homebrew 7.0.10's vulns JSON is authoritative. No CVE matching or version inference lives here.
 enum FormulaSecurity {
+  static let supportCache = SupportCache()
+
   final class SupportCache {
     private struct Key: Hashable { let brew: String; let version: String }
     private var values: [Key: Bool] = [:]

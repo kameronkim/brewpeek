@@ -35,7 +35,7 @@
         <div class="mast">
           <div class="brand">BREWPEEK</div>
           <span id="app-update-version" role="status" hidden></span>
-          <button type="button" id="app-update-install" hidden disabled>Update &amp; Restart</button>
+          <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
         </div>
         <div class="heading">
           <h1>Installed packages.<br /><span>At a glance.</span></h1>
@@ -105,7 +105,7 @@
       <section class="section environment-panel" id="environment">
         <h2>Environment</h2>
         <dl class="env" id="env"></dl>
-        <div class="environment-taps">
+        <div class="environment-taps" id="environment-taps" hidden>
           <h3>Additional taps <span class="count" id="tap-count"></span></h3>
           <div id="taps-list"></div>
         </div>
@@ -192,6 +192,7 @@
       </div>
     </dialog>
     <script src="inventory-ui.js"></script>
+    <script src="operation-progress.js"></script>
     <script src="updates.js"></script>
     <script src="notes-library.js"></script>
     <script src="package-notes.js"></script>

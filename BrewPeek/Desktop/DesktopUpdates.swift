@@ -25,7 +25,7 @@ extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
     if action == "installAppUpdate" {
-      if let build = request["build"] as? String { installAppUpdate(build: build) }
+      if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
       return
     }
     guard !installingAppUpdate else { return }
@@ -124,35 +124,6 @@ extension DesktopApp {
     }
   }
 
-  private func cancelUpdatePreparation() {
-    if operation.isPreparing || !busy { operation.quitRequests.removeAll() }
-    operation.blockedUpdateToken = nil
-    if operation.isPreparing {
-      // Keep ownership until the worker acknowledges cancellation; do not admit another task yet.
-      operation.cancelledRequestID = operation.requestID
-      operation.plan = nil
-      operation.control?.cancel()
-    } else if !busy {
-      operation.requestID = nil
-      operation.plan = nil
-      sendUpdate(["kind": "cancelled"])
-    }
-  }
-
-  /// Register read-only work before notifying the web UI, on the main queue.
-  func beginPackagePreparation(
-    requestID: String, rechecking: Bool = false,
-    operation: String? = nil, message: String? = nil
-  ) -> UpgradePreparation {
-    reportLoadID = nil
-    let control = self.operation.beginPreparation(requestID: requestID, rechecking: rechecking)
-    var event: Record = ["kind": "checking", "requestID": requestID]
-    if let operation { event["operation"] = operation }
-    if let message { event["message"] = message }
-    sendUpdate(event)
-    return control
-  }
-
   func prepareUpdate(keys: [String], requestID: String, brew: String? = nil) {
     preparePackagePlan(requestID: requestID, operation: "update") { control, _ in
       .update(try Upgrade(brew: brew ?? Inventory.locateBrew()).prepare(keys: keys, control: control))
@@ -172,7 +143,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let engine = Upgrade(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
           let closedApps: Set<QuitCaskApp>? = DispatchQueue.main.sync {
             guard self.acceptRecheckedPlan(
@@ -188,12 +159,12 @@ extension DesktopApp {
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
           // Keep results even if inventory collection fails after an otherwise completed upgrade.
-          OperationInventory.append(
-            to: &result, inventory: engine.inventory, destination: destination,
-            invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.latestInstalledInfo)
+          self.refreshInventoryAfterOperation(requestID: requestID,
+            to: &result, inventory: engine.homebrew.inventory, destination: destination,
+            invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.homebrew.latestInstalledInfo)
           result["retryKeys"] = fresh.selected.map(\.id)
-          result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { arguments in
-            ([engine.inventory.brew] + arguments).map {
+          result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { batch in
+            ([engine.homebrew.inventory.brew] + batch.arguments).map {
               "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
             }.joined(separator: " ")
           }.joined(separator: " && ")
@@ -246,33 +217,6 @@ extension DesktopApp {
       "message": "Close these apps before updating, then retry: " + names.joined(separator: ", "),
       "requestID": requestID,
     ])
-  }
-
-  /// Runs on the main queue, including the final cancellation gate before mutation.
-  func isCurrentPreparation(_ requestID: String) -> Bool {
-    operation.ownsPreparation(requestID)
-  }
-
-  func finishPreparation(_ requestID: String) -> Bool {
-    switch operation.finishPreparation(requestID) {
-    case .obsolete: return false
-    case .cancelled:
-      sendUpdate(["kind": "cancelled", "requestID": requestID])
-      return false
-    case .ready: return true
-    }
-  }
-  /// Complete only the operation that still owns the native state, on the main queue.
-  @discardableResult
-  func finishPackageOperation(_ event: Record, requestID: String) -> Bool {
-    guard operation.requestID == requestID else { return false }
-    if operation.isPreparing, !finishPreparation(requestID) { return false }
-    guard operation.complete(requestID) else { return false }
-    var completed = event
-    completed["requestID"] = requestID
-    sendUpdate(completed)
-    finishInterruptedSecurity(hasFreshSnapshot: completed["snapshot"] is Record)
-    return true
   }
 
   private func matchingRunningApps(for packages: [UpgradePackage]) -> [(app: NSRunningApplication, packageID: String, path: String)] {

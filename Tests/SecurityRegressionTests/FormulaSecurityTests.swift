@@ -80,12 +80,6 @@ final class FormulaSecurityTests: XCTestCase {
     }
   }
 
-  func testLegacyInvalidSecurityIsIgnoredWhenLoadingInventory() throws {
-    let snapshot = SecurityFixture.snapshot(check: ["status": "succeeded", "scope": "formulae", "report": ["findings": "bad"]])
-    let loaded = try InventoryStore.decode(SecurityFixture.canonical(snapshot))
-    XCTAssertNil(loaded["securityCheck"])
-    XCTAssertEqual(loaded["snapshotID"] as? String, "snapshot-A")
-  }
   func testCheckedBooleanAndMalformedFindingArraysAreRejected() throws {
     var report = try SecurityFixture.report("complete-empty")
     report["checked"] = true

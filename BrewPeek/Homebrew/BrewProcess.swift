@@ -3,6 +3,7 @@ import Foundation
 
 /// Execute Homebrew commands with separate preparation and mutation policies.
 final class BrewProcess {
+  static let authenticationCancelledLine = "Administrator authentication cancelled. Retry when ready."
   let brew: String
   init(brew: String) { self.brew = brew }
   private func commandEnvironment() -> [String: String] {
@@ -93,13 +94,20 @@ final class BrewProcess {
       control.stop(task)
       throw error
     }
-    let output = try String(contentsOf: outURL, encoding: .utf8)
     guard task.terminationStatus == 0 else {
-      let detail = combinedOutput ? output : try String(contentsOf: errURL, encoding: .utf8)
+      let file = try FileHandle(forReadingFrom: combinedOutput ? outURL : errURL)
+      defer { try? file.close() }
+      let limit = 64 * 1024
+      let length = try file.seekToEnd()
+      let truncated = length > UInt64(limit)
+      try file.seek(toOffset: truncated ? length - UInt64(limit) : 0)
+      let bytes = try file.read(upToCount: limit) ?? Data()
+      let tail = truncated ? bytes.drop(while: { $0 & 0xc0 == 0x80 }) : bytes[...]
+      let detail = (truncated ? "…\n" : "") + String(decoding: tail, as: UTF8.self)
       throw InventoryError(
         message: detail.isEmpty ? "Homebrew could not check the update plan." : detail)
     }
-    return output
+    return try String(contentsOf: outURL, encoding: .utf8)
   }
   func command(
     _ arguments: [String], environmentOverrides: [String: String] = [:],
@@ -183,7 +191,7 @@ final class BrewProcess {
     if let directory = authenticationDirectory,
       FileManager.default.fileExists(atPath: directory.appendingPathComponent("cancelled").path)
     {
-      output.append("\nAdministrator authentication cancelled. Retry when ready.\n")
+      output.append("\n" + Self.authenticationCancelledLine + "\n")
     }
     try? pipe.fileHandleForReading.close()
     return (task.terminationStatus, output.text)

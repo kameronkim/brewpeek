@@ -1,6 +1,28 @@
 import XCTest
 
 final class UpdateActionTests: XCTestCase {
+  func testResultRetryTracksCurrentInventoryAndRequestsOnlyItsRow() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const a = {id:'formula:a',name:'a',type:'formula',version:'1',availableVersion:'2',direct:true};
+      const b = {...a,id:'formula:b',name:'b',availableVersion:null};
+      const snapshot = {formulae:[a,b],casks:[],environment:{},taps:[]};
+      setInventory(snapshot);
+      setRefreshState('idle');
+      receiveUpdate({kind:'result',verified:true,retryKeys:[a.id,b.id],
+        packages:[a,b].map(p=>({...p,outcome:'failed',message:'Failed',actualVersion:'1'}))});
+      const retry = id => document.querySelector('[data-retry="'+id+'"]');
+      assert(!retry(a.id).hidden && retry(b.id).hidden,'Only the outdated package offers Retry');
+      setInventory({...snapshot,formulae:[{...b,availableVersion:'3'}]});
+      assert(retry(a.id).hidden && !retry(b.id).hidden,'Refresh updates existing buttons');
+      retry(b.id).click();
+      return true;
+      """)
+    try page.wait { page.messages.values.count == 1 }
+    XCTAssertEqual(page.messages.values.first?["keys"] as? [String], ["formula:b"])
+    XCTAssertEqual(page.messages.values.first?["action"] as? String, "prepare")
+  }
+
   func testQuitOfferPreferenceCancellationAndUpdateEndingWithOpenDialog() throws {
     let page = try WebTestPage(width: 480)
     try page.run("""
@@ -130,6 +152,11 @@ final class UpdateActionTests: XCTestCase {
       assert($('operation-copy').hidden && !$('operation-copy').textContent,'No implementation explanation during updates');
       receiveUpdate({kind:'verifying'});
       assert(!$('operation-copy').hidden && $('operation-copy').textContent.includes('Confirming actual versions'),'Verification stage remains visible');
+      receiveUpdate({kind:'refreshingInventory'});
+      assert($('operation-title').textContent === 'Refreshing inventory…' && $('progress-items').hidden,
+        'Finished commands no longer appear to be running during inventory collection');
+      $('operation-view').click();
+      assert($('progress-log').open && updateBusy(), 'Activity remains available and duplicate operations are blocked');
       return true;
       """)
     XCTAssertTrue(page.messages.values.isEmpty)
