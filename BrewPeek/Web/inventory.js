@@ -292,10 +292,9 @@ function renderOverview() {
     option.textContent = cat;
     $('category').append(option);
   }
+  $('environment-taps').hidden = brewData.taps.length === 0;
   $('tap-count').textContent = String(brewData.taps.length);
-  $('taps-list').innerHTML = brewData.taps.length
-    ? brewData.taps.map((t) => `<p>${esc(t)}</p>`).join('')
-    : '<p>No additional taps</p>';
+  $('taps-list').innerHTML = brewData.taps.map((t) => `<p>${esc(t)}</p>`).join('');
   $('env').innerHTML = [
     ['Homebrew Prefix', env.prefix],
     ['Homebrew Version', env.brewVersion],

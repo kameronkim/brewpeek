@@ -2,6 +2,20 @@ import XCTest
 @testable import BrewPeek
 
 final class InventoryRefreshTests: XCTestCase {
+  func testAdditionalTapsVisibilityTracksInventory() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const data = {formulae:[], casks:[], taps:[], environment:{}};
+      const section = $('environment-taps');
+      for (const taps of [[], ['vendor/tools'], []]) {
+        setInventory({...data, taps});
+        assert((section.getClientRects().length > 0) === (taps.length > 0), 'Show the section only when populated');
+        assert($('taps-list').textContent === taps.join(''), 'Replace the displayed taps');
+      }
+      return true;
+      """)
+  }
+
   @MainActor func testCompletedVersionCheckIsDeliveredWhenPageLoadsAgain() throws {
     let suite = "BrewPeek.AppUpdateWebTests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
