@@ -57,6 +57,7 @@ final class UpgradeProgress {
     }
     let heading = HomebrewDependencyHeading.parse(line)
     if let heading {
+      var relationshipsChanged = false
       let names = heading.names
       for name in names {
         let dependencyID = HomebrewPackages.relationshipID(name, type: "formula")
@@ -71,7 +72,7 @@ final class UpgradeProgress {
             reason: "Detected during execution", dependencies: old?.dependencies ?? [],
             installationReceipts: old?.installationReceipts)
           items.append(item)
-          packagesChanged = true
+          relationshipsChanged = true
           states[item.id] = "Waiting for Homebrew"
         }
       }
@@ -85,11 +86,14 @@ final class UpgradeProgress {
           let dependency = HomebrewPackages.relationshipID(name, type: "formula")
           if !items[parent].dependencies.contains(dependency) {
             items[parent].dependencies.append(dependency)
-            packagesChanged = true
+            relationshipsChanged = true
           }
         }
       }
-      items = Upgrade.explainRelationships(items)
+      if relationshipsChanged {
+        items = Upgrade.explainRelationships(items)
+        packagesChanged = true
+      }
     }
     // Output is activity, not proof of success. Percentages are intentionally not inferred.
     if let phase {
