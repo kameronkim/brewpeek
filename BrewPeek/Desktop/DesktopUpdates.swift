@@ -172,7 +172,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let engine = Upgrade(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
           let closedApps: Set<QuitCaskApp>? = DispatchQueue.main.sync {
             guard self.acceptRecheckedPlan(
@@ -189,11 +189,11 @@ extension DesktopApp {
           }
           // Keep results even if inventory collection fails after an otherwise completed upgrade.
           OperationInventory.append(
-            to: &result, inventory: engine.inventory, destination: destination,
-            invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.latestInstalledInfo)
+            to: &result, inventory: engine.homebrew.inventory, destination: destination,
+            invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.homebrew.latestInstalledInfo)
           result["retryKeys"] = fresh.selected.map(\.id)
           result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { arguments in
-            ([engine.inventory.brew] + arguments).map {
+            ([engine.homebrew.inventory.brew] + arguments).map {
               "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
             }.joined(separator: " ")
           }.joined(separator: " && ")

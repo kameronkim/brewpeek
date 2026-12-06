@@ -15,7 +15,7 @@ final class UpgradeRelationshipTests: XCTestCase {
       var metadata = info
       metadata["formulae"] = metadata["formulae"] ?? [Record]()
       metadata["casks"] = metadata["casks"] ?? [Record]()
-      let packages = Upgrade.packages(try Inventory.validateInstalledInfo(metadata)).map { package -> UpgradePackage in
+      let packages = HomebrewPackages.packages(try Inventory.validateInstalledInfo(metadata)).map { package -> UpgradePackage in
         var package = package
         package.reason = selected.contains(package.id) ? "Selected" : "Related package"
         return package

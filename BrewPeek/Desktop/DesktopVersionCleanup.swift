@@ -18,7 +18,7 @@ extension DesktopApp {
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let cleanup = VersionCleanup(brew: try Inventory.locateBrew())
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try cleanup.prepare(key: plan.key, control: control)
           let shouldStart = DispatchQueue.main.sync { () -> Bool in
             guard self.acceptRecheckedPlan(

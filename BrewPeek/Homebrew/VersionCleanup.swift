@@ -31,8 +31,8 @@ struct VersionCleanupPlan {
 
 /// Use Homebrew's keg eligibility and cleanup routines, without touching caches or other packages.
 struct VersionCleanup {
-  let engine: Upgrade
-  init(brew: String) { engine = Upgrade(brew: brew) }
+  let engine: HomebrewPackages
+  init(brew: String) { engine = HomebrewPackages(brew: brew) }
   static let script = #"""
     require "json"
     require "digest"

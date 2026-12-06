@@ -9,7 +9,7 @@ extension DesktopApp {
     let control = beginPackagePreparation(requestID: requestID, operation: operation)
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
-      let result = Result { try Upgrade.withLock(at: destination) { try prepare(control, destination) } }
+      let result = Result { try HomebrewOperationLock.withLock(at: destination) { try prepare(control, destination) } }
       DispatchQueue.main.async {
         switch result {
         case .success(let plan):

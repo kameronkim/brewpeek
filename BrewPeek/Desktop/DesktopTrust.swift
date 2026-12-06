@@ -10,7 +10,7 @@ extension DesktopApp {
       do {
         let process = BrewProcess(brew: plan.brew)
         var trusted = false
-        try Upgrade.withLock(at: destination) {
+        try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try UpgradeTrust.inspect(plan.keys, process: process, control: control)
           let blocked = fresh.filter { $0.state == "untrusted" }
           let approved = Set(plan.targets.map(\.fingerprint))

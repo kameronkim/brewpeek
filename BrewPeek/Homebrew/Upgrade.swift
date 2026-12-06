@@ -58,106 +58,15 @@ struct UpgradePlan {
 
 /// All commands run off the main thread. Arguments come from Homebrew metadata, never shell text.
 final class Upgrade {
-  let inventory: Inventory
-  private var caskroom: String?
-  private let process: BrewProcess
-  private(set) var latestInstalledInfo: Record?
-  init(brew: String) {
-    inventory = Inventory(brew: brew)
-    process = BrewProcess(brew: brew)
-  }
-  func readOnly(
-    _ arguments: [String], control: UpgradePreparation, combinedOutput: Bool = false,
-    environmentOverrides: [String: String] = [:]
-  ) throws -> String {
-    try process.readOnly(arguments, control: control, combinedOutput: combinedOutput,
-      environmentOverrides: environmentOverrides)
-  }
-  func dependencyProjection(_ script: String, control: UpgradePreparation) throws -> String {
-    try process.dependencyProjection(script, control: control)
-  }
-  func command(
-    _ arguments: [String], environmentOverrides: [String: String] = [:],
-    streaming: ((String) -> Void)? = nil
-  ) throws -> (Int32, String) {
-    latestInstalledInfo = nil
-    return try process.command(
-      arguments, environmentOverrides: environmentOverrides, streaming: streaming)
-  }
-  private func readJSON(_ arguments: [String], control: UpgradePreparation?) throws -> Record {
-    let text =
-      try control.map { try readOnly(arguments, control: $0) }
-      ?? inventory.run(inventory.brew, arguments)
-    guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
-      throw InventoryError(message: "Homebrew returned invalid package information.")
-    }
-    return object
-  }
-  /// Validate once, retaining the raw snapshot for inventory and typed fields for operations.
-  func installedMetadata(control: UpgradePreparation? = nil) throws
-    -> InstalledPackageInfo
-  {
-    latestInstalledInfo = nil
-    let raw = try readJSON(["info", "--json=v2", "--installed"], control: control)
-    let installed = try Inventory.validateInstalledInfo(raw)
-    latestInstalledInfo = raw
-    return installed
-  }
-  static func packages(_ info: InstalledPackageInfo, caskroom: String? = nil) -> [UpgradePackage] {
-    var result: [UpgradePackage] = []
-    for item in info.formulae {
-      let f = item.raw
-      let installed = item.receipts
-      let revision = f["revision"] as? Int ?? 0
-      let stable = (f["versions"] as? Record)?["stable"] as? String ?? ""
-      let dependencies =
-        f["dependencies"] as? [String]
-        ?? installed.flatMap {
-          ($0["runtime_dependencies"] as? [Record] ?? []).filter {
-            $0["declared_directly"] as? Bool == true
-          }.compactMap { $0["full_name"] as? String }
-        }
-      result.append(
-        UpgradePackage(
-          name: item.name, fullName: item.fullName, type: "formula",
-          current: item.versions,
-          next: stable + (revision > 0 ? "_\(revision)" : ""),
-          receipt: installed.map { String(describing: $0["time"] ?? "") }.joined(separator: ","),
-          apps: [], reason: "Dependency",
-          dependencies: dependencies.map { relationshipID($0, type: "formula") },
-          installationReceipts: zip(item.versions, installed).map { version, receipt in
-            InstallationReceipt(version: version,
-              installedAt: String(describing: receipt["time"] ?? ""))
-          }))
-    }
-    for item in info.casks {
-      let c = item.raw
-      let apps = CaskApps.paths(c, caskroom: caskroom)
-      let dependencies = c["depends_on"] as? Record ?? [:]
-      let dependencyIDs = ["formula", "cask"].flatMap { type in
-        (dependencies[type] as? [String] ?? []).map { relationshipID($0, type: type) }
-      }
-      result.append(
-        UpgradePackage(
-          name: item.name, fullName: item.fullName, type: "cask", current: item.versions,
-          next: c["version"] as? String ?? "",
-          receipt: String(describing: c["installed_time"] ?? ""), apps: apps, reason: "Dependency",
-          dependencies: dependencyIDs,
-          installationReceipts: item.versions.map {
-            InstallationReceipt(version: $0, installedAt: String(describing: c["installed_time"] ?? ""))
-          }))
-    }
-    return result
-  }
-  private static func relationshipID(_ name: String, type: String) -> String {
-    let prefix = type == "cask" ? "homebrew/cask/" : "homebrew/core/"
-    return type + ":" + (name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name)
-  }
+  let homebrew: HomebrewPackages
+
+  init(brew: String) { homebrew = HomebrewPackages(brew: brew) }
+
   /// Explain only known, direct edges between packages Homebrew already put in the plan.
   /// Keep origin (Selected / Detected during execution) separate from the display explanation.
   static func explainRelationships(_ packages: [UpgradePackage]) -> [UpgradePackage] {
     func id(_ package: UpgradePackage) -> String {
-      relationshipID(package.fullName, type: package.type)
+      HomebrewPackages.relationshipID(package.fullName, type: package.type)
     }
     func names(_ related: [UpgradePackage]) -> String {
       related.map { package in
@@ -185,43 +94,6 @@ final class Upgrade {
       }
       return package
     }
-  }
-  /// Share app path resolution without reparsing validated installed fields.
-  private func resolveCaskroom(_ casks: [Record], control: UpgradePreparation?) throws {
-    if caskroom == nil, casks.contains(where: CaskApps.needsAppDirectory) {
-      let path = try control.map { try readOnly(["--caskroom"], control: $0) }
-        ?? inventory.run(inventory.brew, ["--caskroom"])
-      let directory = path.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard directory.hasPrefix("/") else {
-        throw InventoryError(message: "Could not resolve Homebrew's Caskroom path.")
-      }
-      caskroom = directory
-    }
-  }
-  func resolvedPackages(_ info: Record, control: UpgradePreparation? = nil) throws
-    -> [UpgradePackage]
-  {
-    guard let casks = info["casks"] as? [Record] else {
-      throw InventoryError(message: "Homebrew returned incomplete update plan metadata.")
-    }
-    var metadata = info
-    // Homebrew represents an uninstalled Cask with null rather than an installed version.
-    metadata["casks"] = casks.map { raw -> Record in
-      var cask = raw
-      if cask["installed"] == nil || cask["installed"] is NSNull { cask["installed"] = [String]() }
-      return cask
-    }
-    let validated = try Inventory.validateInstalledInfo(metadata)
-    return try resolvedPackages(validated, control: control)
-  }
-  func resolvedPackages(_ info: InstalledPackageInfo, control: UpgradePreparation? = nil) throws
-    -> [UpgradePackage]
-  {
-    try resolveCaskroom(info.casks.map(\.raw), control: control)
-    return Self.packages(info, caskroom: caskroom)
-  }
-  func installed(control: UpgradePreparation? = nil) throws -> [UpgradePackage] {
-    try resolvedPackages(installedMetadata(control: control), control: control)
   }
   /// Read only recognized plan blocks, then resolve every name through Homebrew JSON.
   static func plannedNames(_ text: String) throws -> [String] {
@@ -284,9 +156,9 @@ final class Upgrade {
   func prepare(keys: [String], control: UpgradePreparation = UpgradePreparation()) throws
     -> UpgradePlan
   {
-    let trust = try UpgradeTrust.inspect(keys, process: process, control: control)
-    try UpgradeTrust.requireTrusted(trust, keys: keys, brew: inventory.brew)
-    let installed = try installed(control: control)
+    let trust = try UpgradeTrust.inspect(keys, process: homebrew.process, control: control)
+    try UpgradeTrust.requireTrusted(trust, keys: keys, brew: homebrew.inventory.brew)
+    let installed = try homebrew.installed(control: control)
     let selected = try keys.map { id -> UpgradePackage in
       guard var package = installed.first(where: { $0.id == id }), HomebrewPackageName.isValid(package.fullName)
       else {
@@ -301,7 +173,7 @@ final class Upgrade {
       throw InventoryError(message: "Select at least one package.")
     }
     let output = try UpgradeTrust.commands(selected, preview: true).map { args in
-      try readOnly(args, control: control, combinedOutput: true)
+      try homebrew.readOnly(args, control: control, combinedOutput: true)
     }.joined(separator: "\n\n")
     let names = try Self.plannedNames(output)
     guard !names.isEmpty else {
@@ -314,8 +186,8 @@ final class Upgrade {
       let matches = selected.filter { $0.fullName == name || $0.name == name }
       return matches.isEmpty ? [name] : matches.map(\.argument)
     }
-    let metadata = try readJSON(["info", "--json=v2"] + arguments, control: control)
-    var packages = try resolvedPackages(metadata, control: control)
+    let metadata = try homebrew.readJSON(["info", "--json=v2"] + arguments, control: control)
+    var packages = try homebrew.resolvedPackages(metadata, control: control)
     func matches(_ package: UpgradePackage, _ name: String) -> Bool {
       package.fullName == name || package.name == name || package.argument == name
     }
@@ -360,7 +232,7 @@ final class Upgrade {
   }
 
   func execute(_ plan: UpgradePlan, quitApps: Set<QuitCaskApp> = [], event: @escaping (Record) -> Void) throws -> Record {
-    let before = try installed()
+    let before = try homebrew.installed()
     let beforeByID = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
     var items = plan.packages
     var states = Dictionary(uniqueKeysWithValues: items.map { ($0.id, "Waiting for Homebrew") })
@@ -390,7 +262,7 @@ final class Upgrade {
     var exitCode: Int32 = 0
     for arguments in try UpgradeTrust.commands(plan.selected, preview: false) {
       do {
-        let batch = try command(arguments) { line in
+        let batch = try homebrew.command(arguments) { line in
           let installing = line.contains("Installing")
           let phase: String?
           if installing || line.contains("Upgrading") || line.contains("Pouring") {
@@ -406,10 +278,10 @@ final class Upgrade {
           if let heading {
             let names = heading.names
             for name in names {
-              let dependencyID = Self.relationshipID(name, type: "formula")
-              if !items.contains(where: { Self.relationshipID($0.fullName, type: $0.type) == dependencyID }) {
+              let dependencyID = HomebrewPackages.relationshipID(name, type: "formula")
+              if !items.contains(where: { HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID }) {
                 let old = before.first(where: {
-                  Self.relationshipID($0.fullName, type: $0.type) == dependencyID
+                  HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID
                 })
                 let item = UpgradePackage(
                   name: old?.name ?? name.split(separator: "/").last.map(String.init) ?? name,
@@ -423,13 +295,13 @@ final class Upgrade {
               }
             }
             // Homebrew can reveal a new dependency before JSON metadata includes it.
-            let parentID = Self.relationshipID(heading.parent, type: "formula")
+            let parentID = HomebrewPackages.relationshipID(heading.parent, type: "formula")
             let parents = items.indices.filter {
-              Self.relationshipID(items[$0].fullName, type: items[$0].type) == parentID
+              HomebrewPackages.relationshipID(items[$0].fullName, type: items[$0].type) == parentID
             }
             if parents.count == 1, let parent = parents.first {
               for name in names {
-                let dependency = Self.relationshipID(name, type: "formula")
+                let dependency = HomebrewPackages.relationshipID(name, type: "formula")
                 if !items[parent].dependencies.contains(dependency) {
                   items[parent].dependencies.append(dependency)
                   packagesChanged = true
@@ -441,13 +313,13 @@ final class Upgrade {
           // Output is activity, not proof of success. Percentages are intentionally not inferred.
           if let phase {
             let exactIDs = heading.map { heading in
-              Set(([heading.parent] + heading.names).map { Self.relationshipID($0, type: "formula") })
+              Set(([heading.parent] + heading.names).map { HomebrewPackages.relationshipID($0, type: "formula") })
             }
             let ambiguousNames = Set(Dictionary(grouping: items, by: \.name).filter { $0.value.count > 1 }.keys)
             for p in items {
               let matches: Bool
               if let exactIDs {
-                matches = exactIDs.contains(Self.relationshipID(p.fullName, type: p.type))
+                matches = exactIDs.contains(HomebrewPackages.relationshipID(p.fullName, type: p.type))
               } else if ambiguousNames.contains(p.name) {
                 // Free-form activity cannot disambiguate a bare name shared by a Tap or Cask.
                 let qualified = p.fullName.contains("/") ? p.fullName
@@ -480,7 +352,7 @@ final class Upgrade {
       : "Homebrew exited with an error (code \(result.0)). Review activity for details."
     event(["kind": "verifying"])
     let after: [UpgradePackage]
-    do { after = try installed() } catch {
+    do { after = try homebrew.installed() } catch {
       var details = UpdateLogBuffer()
       details.append(result.1)
       details.append("\n" + error.localizedDescription)
@@ -578,8 +450,5 @@ final class Upgrade {
       if !targets.isEmpty { completed["reopenApps"] = targets }
     }
     return completed
-  }
-  static func withLock<T>(at output: URL, _ action: () throws -> T) throws -> T {
-    try HomebrewOperationLock.withLock(at: output, action)
   }
 }

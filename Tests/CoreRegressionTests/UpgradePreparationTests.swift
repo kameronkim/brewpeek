@@ -38,8 +38,8 @@ final class UpgradePreparationTests: XCTestCase {
 
   func testOperationLockRejectsConcurrentOwner() throws {
     let w = try CoreWorkspace()
-    try Upgrade.withLock(at:w.url("inventory.json")) {
-      XCTAssertThrowsError(try Upgrade.withLock(at:w.url("inventory.json")) {})
+    try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {
+      XCTAssertThrowsError(try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {})
     }
   }
 
@@ -68,10 +68,10 @@ final class UpgradePreparationTests: XCTestCase {
           XCTAssertTrue(error.localizedDescription.contains(cancel ? "cancelled":"timed out"),"\(phase): \(error)")
         }
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime-start,2,phase)
-        try Upgrade.withLock(at:w.url("inventory.json")) {}
+        try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {}
       }
     }
-    XCTAssertThrowsError(try engine.readOnly(["upgrade","node"],control:UpgradePreparation()))
+    XCTAssertThrowsError(try engine.homebrew.readOnly(["upgrade","node"],control:UpgradePreparation()))
     XCTAssertFalse(FileManager.default.fileExists(atPath:w.url("MUTATED").path))
   }
 }

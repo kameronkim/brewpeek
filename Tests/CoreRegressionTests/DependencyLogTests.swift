@@ -54,7 +54,7 @@ final class DependencyLogTests: XCTestCase {
     XCTAssertEqual(items.first { $0["id"] as? String == "formula:python@3.14" }?["relationship"] as? String,"Required by vendor/media/ffmpeg")
     let (sameName,_) = try f.run(["Installing ffmpeg dependency: cask-safe (1.0)"],after:f.before,includeAll:true)
     XCTAssertEqual(DependencyLogFixture.activityPackages(sameName).first { $0["name"] as? String == "cask-safe" }?["relationship"] as? String,"Required by ffmpeg (formula)")
-    XCTAssertTrue(try Upgrade(brew:f.brew).installed().contains { $0.id == "cask:ffmpeg" })
+    XCTAssertTrue(try HomebrewPackages(brew:f.brew).installed().contains { $0.id == "cask:ffmpeg" })
     let (unknownParent,_) = try f.run(["Installing vendor/media/ffmpeg dependency: newdep (1.0)"],parent:"ffmpeg",after:f.before)
     XCTAssertEqual(DependencyLogFixture.activityPackages(unknownParent).first { $0["name"] as? String == "newdep" }?["relationship"] as? String,"")
   }

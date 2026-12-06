@@ -25,8 +25,8 @@ struct PackageRemovalPlan {
 
 /// Homebrew decides eligibility; only Formula dependencies of the selected package are in scope.
 struct PackageRemoval {
-  let engine: Upgrade
-  init(brew: String) { engine = Upgrade(brew: brew) }
+  let engine: HomebrewPackages
+  init(brew: String) { engine = HomebrewPackages(brew: brew) }
 
   // Keep this read-only. Homebrew's internal API may change; preparation must fail closed.
   static let dependencyScript = #"""
