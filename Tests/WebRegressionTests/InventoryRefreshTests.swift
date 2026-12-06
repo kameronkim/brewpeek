@@ -234,6 +234,34 @@ final class InventoryRefreshTests: XCTestCase {
       """)
   }
 
+  func testLargeSearchCoalescesInputAndKeepsRowsWhenMatchesStayTheSame() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const formulae = Array.from({length:300}, (_, i) => ({
+        id:'formula:bench-'+i, type:'formula', name:'bench-'+i, version:'1', direct:true,
+        category:'Tools', description:'Bench <sample>', apps:[]
+      }));
+      setInventory({formulae,casks:[],taps:[],environment:{}});
+      const row = document.querySelector('.package-row');
+      const input = q => { $('search').value=q; $('search').dispatchEvent(new Event('input')); };
+      let renders=0;
+      const original=renderPackageList;
+      renderPackageList=(...args)=>{renders++;return original(...args)};
+      const queuedSearchHandled = () => new Promise(resolve =>
+        searchQueue.port1.addEventListener('message', resolve, {once:true}));
+      input('be'); input('benc');
+      await queuedSearchHandled();
+      assert(renders===1 && row.isConnected, 'One search keeps the existing rows');
+      assert(row.querySelector('.package-name mark').textContent==='benc' &&
+        row.querySelector('.description mark').textContent==='Benc', 'Latest query updates both highlights');
+      input('bench-299');
+      setInventory({formulae:formulae.slice(0,10),casks:[],taps:[],environment:{}});
+      await queuedSearchHandled();
+      assert(renders===2 && !document.querySelector('.package-row'), 'Snapshot consumes pending search');
+      return true;
+      """)
+  }
+
   func testEmptyDirectSearchOffersMatchesInAllWithTheSameCategory() throws {
     let page = try WebTestPage()
     try page.run("""

@@ -229,12 +229,23 @@ function refreshInventoryControls() {
   refreshSecurityFilter();
   syncPackageActions();
 }
+let visiblePackages = [];
+let pendingSearch = false;
+const searchQueue = new MessageChannel();
+function applySearch() {
+  pendingSearch = false;
+  renderPackageList(true);
+  syncActionAvailability();
+}
+searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
+
 function render() {
+  pendingSearch = false;
   syncScopePicker();
   renderPackageList();
   refreshInventoryControls();
 }
-function renderPackageList() {
+function renderPackageList(searchOnly = false) {
   if (
     !sortedPackages ||
     sortedPackages.sort !== state.sort ||
@@ -249,6 +260,17 @@ function renderPackageList() {
   const query = state.query.trim().toLowerCase();
   const scope = effectiveScope();
   const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
+  if (searchOnly && filtered.length && filtered.length === visiblePackages.length &&
+      filtered.every((p, i) => p === visiblePackages[i])) {
+    // Only search highlighting changes when the same rows remain in the same order.
+    for (const label of $('packages').querySelectorAll('.package-name, .description')) {
+      const text = label.textContent;
+      if (label.firstElementChild || (query && text.toLowerCase().includes(query)))
+        label.innerHTML = highlighted(text);
+    }
+    return;
+  }
+  visiblePackages = filtered;
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
@@ -311,7 +333,15 @@ $('refresh').addEventListener('click', () => {
 });
 $('search').addEventListener('input', (event) => {
   state.query = event.target.value;
-  render();
+  // Yield on large tables so queued input can share the latest search.
+  if (visiblePackages.length >= 250) {
+    if (!pendingSearch) {
+      pendingSearch = true;
+      searchQueue.port2.postMessage(null);
+    }
+  } else {
+    applySearch();
+  }
 });
 $('category').addEventListener('change', (event) => {
   state.category = event.target.value;
