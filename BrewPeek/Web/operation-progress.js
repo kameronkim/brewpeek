@@ -119,6 +119,12 @@ function reopenButtons(result, packageID) {
     return `<button class="subtle-btn" data-reopen="${esc(token)}" aria-label="${esc(label)}">${apps.length === 1 ? 'Reopen' : esc(label)}</button>`;
   }).join(' ');
 }
+function syncUpdateRetryButtons() {
+  const buttons = document.querySelectorAll('[data-update-retry]');
+  if (!buttons.length) return;
+  const available = new Set(allPackages.filter((p) => p.availableVersion).map(key));
+  for (const button of buttons) button.hidden = !available.has(button.dataset.retry);
+}
 function paintResult(result) {
   const uninstall = result.operation === 'uninstall';
   const versions = result.operation === 'version-cleanup';
@@ -131,12 +137,18 @@ function paintResult(result) {
     .map(([type, count]) => `${count} ${type === 'attention' ? 'need attention' : type}`)
     .join(' · ');
   const issues = result.packages.filter((p) => !['updated', 'installed', 'uninstalled', 'kept', 'removed'].includes(p.outcome));
+  function retryButton(p) {
+    let target = p.id;
+    if (versions) target = result.retryKeys?.[0];
+    if (!target || (uninstall && (pending || target !== result.packages[0].id || p.actualVersion === 'Not installed'))) return '';
+    return `<button class="subtle-btn" data-retry="${esc(target)}"${!versions && !uninstall ? ' data-update-retry' : ''}>Retry</button>`;
+  }
   const notices = [];
   if (result.reopenWarning) notices.push(result.reopenWarning);
   if (!result.verified) notices.push(uninstall ? 'Package registrations could not be checked.' : 'Installed versions could not be checked.');
   if (result.refreshError) notices.push('Inventory refresh failed; use Refresh to try again.');
   $('operation').innerHTML =
-    `<section class="operation">${notices.length ? `<p role="status">${notices.map(esc).join(' ')}</p>` : ''}${result.commandWarning ? `<p role="status">${esc(result.commandWarning)}</p>` : ''}${result.recoveryError ? `<p role="status">${esc(result.recoveryError)}</p>` : ''}${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}${result.recoveryID ? `<div class="dialog-actions recovery-actions">${pending ? '<button class="subtle-btn" id="retry-cleanup">Retry cleanup</button>' : ''}<button class="subtle-btn" id="discard-cleanup">Discard pending cleanup</button></div>${pending ? '<p>Remaining dependencies are checked again before removal. The task stays saved if the app closes.</p>' : ''}` : ''}${issues.length ? `<div class="issues">${issues.map((p) => `<div class="issue-item"><div><strong>${esc(p.name)}</strong><p>${esc(p.message)}</p></div>${!uninstall || (!pending && p.id === result.packages[0].id && p.actualVersion !== 'Not installed') ? `<button class="subtle-btn" data-retry="${esc(p.id)}">Retry</button>` : ''}</div>`).join('')}</div>` : ''}<details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map((p) => `<li>${esc(p.name)}<span>${esc(p.message)}<small class="dependency-note">${versions ? 'Version' : uninstall ? 'Registration' : 'Installed'}: ${esc(p.actualVersion)}</small>${reopenButtons(result, p.id)}</span></li>`).join('')}</ul></details><details id="result-log"><summary>Show activity</summary><pre></pre></details>${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}</section>`;
+    `<section class="operation">${notices.length ? `<p role="status">${notices.map(esc).join(' ')}</p>` : ''}${result.commandWarning ? `<p role="status">${esc(result.commandWarning)}</p>` : ''}${result.recoveryError ? `<p role="status">${esc(result.recoveryError)}</p>` : ''}${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}${result.recoveryID ? `<div class="dialog-actions recovery-actions">${pending ? '<button class="subtle-btn" id="retry-cleanup">Retry cleanup</button>' : ''}<button class="subtle-btn" id="discard-cleanup">Discard pending cleanup</button></div>${pending ? '<p>Remaining dependencies are checked again before removal. The task stays saved if the app closes.</p>' : ''}` : ''}${issues.length ? `<div class="issues">${issues.map((p) => `<div class="issue-item"><div><strong>${esc(p.name)}</strong><p>${esc(p.message)}</p></div>${retryButton(p)}</div>`).join('')}</div>` : ''}<details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map((p) => `<li>${esc(p.name)}<span>${esc(p.message)}<small class="dependency-note">${versions ? 'Version' : uninstall ? 'Registration' : 'Installed'}: ${esc(p.actualVersion)}</small>${reopenButtons(result, p.id)}</span></li>`).join('')}</ul></details><details id="result-log"><summary>Show activity</summary><pre></pre></details>${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}</section>`;
   renderOperationSummary(versions ? 'VERSION CLEANUP RESULTS' : uninstall ? 'UNINSTALL RESULTS' : 'UPDATE RESULTS', recoveryTitle || summary, false);
   for (const button of document.querySelectorAll('[data-reopen]')) {
     button.onclick = () => postUpdate({
@@ -164,13 +176,13 @@ function paintResult(result) {
     setUpdateMode('ready');
     restoreInventoryView(view);
   };
-  document.querySelectorAll('[data-retry]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        const item = allPackages.find((p) => key(p) === button.dataset.retry && (uninstall ? p.id === result.packages[0].id : p.availableVersion));
-        checkChanges(item ? [key(item)] : result.retryKeys || requestedKeys, button, versions ? 'version-cleanup' : uninstall ? 'uninstall' : 'update');
-      })
-  );
+  syncUpdateRetryButtons();
+  for (const button of $('operation').querySelectorAll('[data-retry]')) {
+    button.onclick = () => {
+      if (!button.hidden) checkChanges([button.dataset.retry], button,
+        versions ? 'version-cleanup' : uninstall ? 'uninstall' : 'update');
+    };
+  }
   if ($('terminal-help'))
     $('terminal-help').onclick = () =>
       showNotice(

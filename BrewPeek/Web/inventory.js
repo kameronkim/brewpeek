@@ -361,6 +361,7 @@ window.setInventory = function (data, { preserveView = true } = {}) {
   const view = preserveView ? captureInventoryView() : null;
   brewData = data;
   allPackages = [...data.formulae, ...data.casks];
+  syncUpdateRetryButtons();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);
   updateSecurityFindings(data.securityCheck);
   // Snapshot replacement also invalidates cached metadata and package order.
