@@ -15,11 +15,9 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var securityInventory: Inventory? { didSet { syncAppUpdateControls() } }
-  var securityContext: SecuritySnapshotContext?
-  var securityGeneration: UUID?
-  var interruptedSecurityContext: SecuritySnapshotContext?
-  var latestSecurityReport: (snapshotID: String, report: Record)?
+  var security = SecurityScanState() {
+    didSet { if oldValue.inventory !== security.inventory { syncAppUpdateControls() } }
+  }
   var securityDeliverySequence = 0
   let securitySupportCache = FormulaSecurity.SupportCache()
   var terminating = false

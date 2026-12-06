@@ -5,34 +5,50 @@ struct SecuritySnapshotContext {
   let id: String
 }
 
-extension DesktopApp {
-  func cancelSecurityRefresh() {
-    let old = securityInventory
-    securityInventory = nil
-    securityContext = nil
-    securityGeneration = nil
-    interruptedSecurityContext = nil
-    latestSecurityReport = nil
+struct SecurityScanState {
+  var inventory: Inventory?
+  var context: SecuritySnapshotContext?
+  var generation: UUID?
+  var interrupted: SecuritySnapshotContext?
+  var latest: (snapshotID: String, report: Record)?
+
+  mutating func reset(context: SecuritySnapshotContext? = nil) {
+    let old = inventory
+    self = SecurityScanState(context: context)
     old?.cancel()
   }
 
+  mutating func begin(_ context: SecuritySnapshotContext) -> UUID {
+    reset(context: context)
+    let owner = UUID()
+    generation = owner
+    return owner
+  }
+
+  mutating func complete(_ report: Record, owner: UUID) -> Bool {
+    guard generation == owner, let context else { return false }
+    latest = (context.id, report)
+    generation = nil
+    inventory = nil
+    return true
+  }
+}
+
+extension DesktopApp {
+  func cancelSecurityRefresh() { security.reset() }
+
   /// Called under the package-operation lock immediately before approved trust writes.
   func invalidateSecurityForTrustChange() -> SecuritySnapshotContext? {
-    let context = securityContext
-    cancelSecurityRefresh()
-    guard let context else { return nil }
-    securityContext = context
-    let owner = UUID()
-    securityGeneration = owner
+    guard let context = security.context else { cancelSecurityRefresh(); return nil }
+    let owner = security.begin(context)
     publishSecurityReport(["scope": "formulae", "status": "checking"], context: context, owner: owner)
     return context
   }
 
   /// Trust can be partially saved even when the command fails. Recheck independently of Update.
   func refreshSecurityAfterTrustChange(_ context: SecuritySnapshotContext?, brew: String) {
-    guard let context, securityContext?.id == context.id, !terminating else { return }
-    cancelSecurityRefresh()
-    securityContext = context
+    guard let context, security.context?.id == context.id, !terminating else { return }
+    security.reset(context: context)
     startSecurityRefresh([
       "snapshotID": context.id, "securityCheck": ["scope": "formulae", "status": "checking"],
     ], using: Inventory(brew: brew))
@@ -40,26 +56,22 @@ extension DesktopApp {
 
   /// Record the inventory before handing it to WebKit; execution can start before its callback.
   func observeSecuritySnapshot(_ snapshot: Record) {
-    guard let id = snapshot["snapshotID"] as? String, securityContext?.id != id else { return }
-    cancelSecurityRefresh()
-    securityContext = SecuritySnapshotContext(id: id)
+    guard let id = snapshot["snapshotID"] as? String, security.context?.id != id else { return }
+    security.reset(context: SecuritySnapshotContext(id: id))
   }
 
   func suspendSecurityForOperation() {
-    let context = securityContext
+    let context = security.context
     cancelSecurityRefresh()
-    interruptedSecurityContext = context
+    security.interrupted = context
   }
 
   /// An operation can finish without a replacement snapshot (execution or refresh failure).
   func finishInterruptedSecurity(hasFreshSnapshot: Bool) {
-    let context = interruptedSecurityContext
-    interruptedSecurityContext = nil
+    let context = security.interrupted
+    security.interrupted = nil
     guard !hasFreshSnapshot, let context, !terminating else { return }
-    cancelSecurityRefresh()
-    securityContext = context
-    let owner = UUID()
-    securityGeneration = owner
+    let owner = security.begin(context)
     publishSecurityReport([
       "scope": "formulae", "status": "failed",
       "error": "The inventory could not be refreshed after the package operation. Refresh before checking security again.",
@@ -70,19 +82,16 @@ extension DesktopApp {
   func startSecurityRefresh(_ snapshot: Record, using suppliedInventory: Inventory? = nil) {
     guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
       let snapshotID = snapshot["snapshotID"] as? String,
-      securityContext?.id == snapshotID else { return }
-    if let latest = latestSecurityReport, latest.snapshotID == snapshotID {
+      security.context?.id == snapshotID else { return }
+    if let latest = security.latest, latest.snapshotID == snapshotID {
       deliverSecurityReport(latest.report, snapshotID: snapshotID)
       return
     }
     guard
       (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking",
-      !(securityContext?.id == snapshotID && securityGeneration != nil) else { return }
-    cancelSecurityRefresh()
+      security.generation == nil else { return }
     let context = SecuritySnapshotContext(id: snapshotID)
-    securityContext = context
-    let owner = UUID()
-    securityGeneration = owner
+    let owner = security.begin(context)
     let inventory: Inventory
     do { inventory = try suppliedInventory ?? Inventory(brew: Inventory.locateBrew()) }
     catch {
@@ -91,28 +100,24 @@ extension DesktopApp {
       ], context: context, owner: owner)
       return
     }
-    securityInventory = inventory
+    security.inventory = inventory
     let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
     let cache = securitySupportCache
     DispatchQueue.global(qos: .utility).async {
       let report = FormulaSecurity.check(inventory: inventory, supportCache: cache, brewVersion: version)
       DispatchQueue.main.async {
-        guard self.securityGeneration == owner, !self.terminating else { return }
-        self.securityInventory = nil
         self.publishSecurityReport(report, context: context, owner: owner)
       }
     }
   }
 
   private func publishSecurityReport(_ report: Record, context: SecuritySnapshotContext, owner: UUID) {
-    guard securityGeneration == owner, !terminating else { return }
-    latestSecurityReport = (context.id, report)
-    securityGeneration = nil
+    guard !terminating, security.complete(report, owner: owner) else { return }
     deliverSecurityReport(report, snapshotID: context.id)
   }
 
   func restoreSecurityReport() {
-    if let latest = latestSecurityReport {
+    if let latest = security.latest {
       deliverSecurityReport(latest.report, snapshotID: latest.snapshotID)
     }
   }

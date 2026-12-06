@@ -11,7 +11,7 @@ struct AppUpdateControls: Equatable {
 extension DesktopApp {
   var homebrewBlocksAppUpdate: Bool {
     auxiliaryBusy || operation.phase != .idle || operation.hasPlan || operation.requestID != nil ||
-      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty || securityInventory != nil
+      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty || security.inventory != nil
   }
 
   var appUpdateControls: AppUpdateControls {

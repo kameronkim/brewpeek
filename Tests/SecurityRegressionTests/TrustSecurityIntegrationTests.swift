@@ -12,43 +12,43 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     try SecurityFixture.saveSnapshot(snapshot,to:f.workspace.inventory)
     let id = try XCTUnwrap(snapshot["snapshotID"] as? String)
     f.app.observeSecuritySnapshot(snapshot)
-    f.app.latestSecurityReport = (id,old)
+    f.app.security.latest = (id,old)
     let baseline = f.scans
     f.app.startSecurityRefresh(snapshot,using:Inventory(brew:f.brew))
-    XCTAssertEqual(f.scans,baseline); XCTAssertNil(f.app.securityInventory)
+    XCTAssertEqual(f.scans,baseline); XCTAssertNil(f.app.security.inventory)
     try f.workspace.write("delay-scan","")
     var previous:UUID?
     if delayed {
-      f.app.latestSecurityReport = nil
+      f.app.security.latest = nil
       var pending = snapshot; pending["securityCheck"] = ["scope":"formulae","status":"checking"]
       f.app.startSecurityRefresh(pending,using:Inventory(brew:f.brew))
       try f.wait { FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("scan-started").path) }
-      previous = f.app.securityGeneration
+      previous = f.app.security.generation
     }
     let consent = try f.requiredPlan()
     try f.workspace.write("delay-trust", "")
     f.approve(consent)
     try f.wait { FileManager.default.fileExists(atPath: f.workspace.root.appendingPathComponent("trust-started").path) }
-    XCTAssertEqual(f.app.latestSecurityReport?.report["status"] as? String, "checking")
-    if let previous { XCTAssertNotEqual(f.app.securityGeneration,previous) }
+    XCTAssertEqual(f.app.security.latest?.report["status"] as? String, "checking")
+    if let previous { XCTAssertNotEqual(f.app.security.generation,previous) }
     try f.workspace.write("release-trust", "")
     if partial {
       try f.wait { f.app.operation.phase == .idle && !f.app.operation.hasPlan }
     } else {
       try f.wait { if case .update? = f.app.operation.plan { return true }; return false }
-      XCTAssertNotNil(f.app.securityInventory)
+      XCTAssertNotNil(f.app.security.inventory)
       f.app.handleUpdate(["action":"cancel"])
       XCTAssertFalse(f.app.operation.hasPlan)
     }
     try f.wait { f.scans >= baseline + (delayed ? 2:1) }
     try f.workspace.write("release-scan","")
-    try f.wait { f.app.securityGeneration == nil && f.app.latestSecurityReport?.report["report"] != nil }
-    let fresh = try XCTUnwrap(f.app.latestSecurityReport?.report)
+    try f.wait { f.app.security.generation == nil && f.app.security.latest?.report["report"] != nil }
+    let fresh = try XCTUnwrap(f.app.security.latest?.report)
     let report = try XCTUnwrap(fresh["report"] as? Record)
     XCTAssertEqual(report["checked"] as? Int,partial ? 1:2)
     XCTAssertFalse(try XCTUnwrap(report["findings"] as? [Record]).isEmpty)
     XCTAssertEqual(fresh["status"] as? String,partial ? "incomplete":"succeeded")
-    if let previous { XCTAssertNotEqual(f.app.securityGeneration,previous) }
+    if let previous { XCTAssertNotEqual(f.app.security.generation,previous) }
     XCTAssertNil(try InventoryStore.load(f.workspace.inventory)["securityCheck"])
     let scans = f.scans
     f.app.startSecurityRefresh(snapshot,using:Inventory(brew:f.brew))
