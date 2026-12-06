@@ -39,18 +39,22 @@ extension DesktopApp {
   func cancelSecurityRefresh() { security.reset() }
 
   /// Called under the package-operation lock immediately before approved trust writes.
-  func invalidateSecurityForTrustChange() -> SecuritySnapshotContext? {
+  func invalidateSecurityForTrustChange(revision: String) -> SecuritySnapshotContext? {
     guard var context = security.context else { cancelSecurityRefresh(); return nil }
-    context.revision = UUID().uuidString
+    context.revision = revision
     let owner = security.begin(context)
     publishSecurityReport(["scope": "formulae", "status": "checking"], context: context, owner: owner)
     return context
   }
 
   /// Trust can be partially saved even when the command fails. Recheck independently of Update.
-  func refreshSecurityAfterTrustChange(_ context: SecuritySnapshotContext?, brew: String) {
-    guard let context, security.context?.id == context.id, !terminating else { return }
+  func refreshSecurityAfterTrustChange(_ displayed: SecuritySnapshotContext?, storedID: String?,
+    revision: String, brew: String) {
+    guard !terminating, security.context?.id == displayed?.id,
+      security.context?.revision == displayed?.revision, let id = storedID ?? displayed?.id else { return }
+    let context = SecuritySnapshotContext(id: id, revision: revision)
     security.reset(context: context)
+    if id != displayed?.id { loadReport() }
     startSecurityRefresh([
       "snapshotID": context.id, "securityCheck": ["scope": "formulae", "status": "checking"],
     ], using: Inventory(brew: brew))

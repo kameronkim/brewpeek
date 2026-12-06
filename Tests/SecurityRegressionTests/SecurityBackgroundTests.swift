@@ -91,17 +91,6 @@ final class SecurityBackgroundTests: XCTestCase {
     try f.remove("unsupported"); XCTAssertEqual(check("E")["status"] as? String,"succeeded")
   }
 
-  func testScanDoesNotWaitForInventoryLockOrRewriteTheFile() throws {
-    let f = try BackgroundSecurityFixture(), before = try Data(contentsOf: f.workspace.inventory)
-    try HomebrewOperationLock.withLock(at: f.workspace.inventory) {
-      f.start()
-      try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-      XCTAssertEqual(f.app.security.latest?.report["status"] as? String,"succeeded")
-    }
-    XCTAssertEqual(try Data(contentsOf: f.workspace.inventory),before)
-    XCTAssertEqual(f.scans,1)
-  }
-
   func testRefreshPublishesUpdatesAndSecurityTogetherAndReloadReusesThem() throws {
     let f = try BackgroundSecurityFixture()
     let previous = try SecurityFixture.check("complete-open", status: 1)

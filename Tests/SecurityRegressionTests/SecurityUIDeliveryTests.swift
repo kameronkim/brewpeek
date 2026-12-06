@@ -40,6 +40,39 @@ final class SecurityUIDeliveryTests: XCTestCase {
     return true;
     """#
 
+  func testTrustRechecksLatestSavedInventoryWhenScreenShowsAnOlderSnapshot() throws {
+    let f = try TrustTestFixture(formulaeOnly: true)
+    let old = try SecurityFixture.check("incomplete-untrusted", status: 1)
+    let page = try Page()
+    let screen = SecurityFixture.snapshot(id: "screen", check: old)
+    f.app.web = page.web
+    f.app.pageReady = true
+    defer { f.app.pageReady = false }
+    try page.run("setInventory(snapshot); return true;", arguments: ["snapshot": screen])
+    f.app.observeSecuritySnapshot(screen)
+    let saved = SecurityFixture.snapshot(id: "newer", check: old)
+    try SecurityFixture.saveSnapshot(saved, to: f.workspace.inventory)
+    try f.workspace.write("delay-scan", "")
+    defer { try? f.workspace.write("release-scan", "") }
+    f.approve(try f.requiredPlan())
+    try f.wait { f.scans == 1 && f.app.operation.hasPlan && f.app.hasDisplayedData }
+    let pending = try InventoryStore.load(f.workspace.inventory)
+    XCTAssertEqual(try page.run("return brewData.snapshotID") as? String, "newer")
+    XCTAssertNil(pending["securityCheck"])
+    XCTAssertNotNil(pending["securityRevision"])
+    f.app.handleUpdate(["action": "cancel"])
+    try f.workspace.write("release-scan", "")
+    try f.wait { f.app.security.latest?.report["status"] as? String == "succeeded" }
+    let finished = try InventoryStore.load(f.workspace.inventory)
+    XCTAssertEqual(finished["snapshotID"] as? String, "newer")
+    XCTAssertEqual(f.app.security.latest?.snapshotID, "newer")
+    XCTAssertNil(finished["securityRevision"])
+    XCTAssertEqual((finished["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+    XCTAssertEqual(try page.run("return brewData.securityCheck.status") as? String, "succeeded")
+    XCTAssertEqual(f.scans, 1)
+    XCTAssertEqual(f.writes.count, 2)
+  }
+
   func testDelayedSameSnapshotDeliveryCannotOverwriteNewerUIOrMoveView() throws {
     let p = try Page(); try p.run(setup)
     let result = try p.run(#"""

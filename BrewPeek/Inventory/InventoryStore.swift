@@ -121,14 +121,14 @@ enum InventoryStore {
 
   /// Serialize snapshot writes independently of Homebrew command execution. The
   /// parent directory remains stable across atomic file replacements.
-  private static func withWriteLock(at url: URL, _ action: () throws -> Void) throws {
+  private static func withWriteLock<T>(at url: URL, _ action: () throws -> T) throws -> T {
     let fd = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     defer { close(fd) }
     while flock(fd, LOCK_EX) != 0 {
       if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
-    try action()
+    return try action()
   }
 
   static func markSecurityFailed(snapshotID: String, at url: URL) throws {
@@ -138,6 +138,18 @@ enum InventoryStore {
       snapshot.removeValue(forKey: "securityRevision")
       snapshot["securityCheck"] = ["scope": "formulae", "status": "failed"]
       try write(snapshot, to: url)
+    }
+  }
+
+  /// Trust applies to the Homebrew installation, including inventories saved by another instance.
+  static func beginSecurityRecheck(revision: String, at url: URL) throws -> String? {
+    try withWriteLock(at: url) {
+      guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+      var snapshot = try load(url)
+      snapshot.removeValue(forKey: "securityCheck")
+      snapshot["securityRevision"] = revision
+      try write(snapshot, to: url)
+      return snapshot["snapshotID"] as? String
     }
   }
 
