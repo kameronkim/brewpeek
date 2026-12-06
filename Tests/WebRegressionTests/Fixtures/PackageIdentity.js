@@ -22,6 +22,17 @@ for(const [name,packages] of Object.entries(fixtures)) {
   assert(JSON.stringify(progress.map(row=>row.querySelector('.dependency-note').textContent))===JSON.stringify(expected[name]),name+' progress identity');
   assert(progress.every((row,i)=>row.dataset.package===packages[i].id && row.querySelector('.download-state').textContent===progressStates[packages[i].id]),name+' exact state keys preserved');
 }
+function checkResultIdentity(packages, labels) {
+  paintResult({verified:true, packages:packages.map(p=>({...p,outcome:'failed',message:'Failed',actualVersion:'1'}))});
+  for (const selector of ['.issue-item strong', '.result-list li > div']) {
+    const rows = [...document.querySelectorAll(selector)];
+    assert(rows.length === packages.length, 'All result rows displayed');
+    rows.forEach((row,i) => assert((row.querySelector('small')?.textContent || '') === labels[i], 'Result package identity'));
+  }
+}
+const resultLabels = ['Formula · alpha/tools','Formula · beta/tools','Cask · homebrew/cask'];
+checkResultIdentity(fixtures.triple, resultLabels);
+checkResultIdentity(fixtures.single, ['']);
 assert(JSON.stringify(fixtures)===original,'Display helper must not modify package data');
 beginProgress({packages:[fixtures.triple[0]]}); $('progress-items').open=true; paintProgress();
 const existing=$('progress-rows').firstElementChild;
@@ -40,5 +51,6 @@ assert(document.querySelector('.confirm-scroll').scrollWidth<=document.querySele
 assert([...document.querySelectorAll('#confirm-list .dependency-note')].map(n=>n.textContent).join('|')===expected.triple.join('|'),'Narrow confirmation retains identities');
 $('confirm').close(); beginProgress({packages:fixtures.triple}); $('progress-items').open=true;paintProgress();
 assert($('progress-rows').scrollWidth<=$('progress-rows').clientWidth+1,'Narrow progress does not gain horizontal overflow');
+checkResultIdentity(fixtures.triple, resultLabels);
 };
 return true;

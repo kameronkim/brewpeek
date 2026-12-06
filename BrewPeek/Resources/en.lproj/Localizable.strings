@@ -1,4 +1,8 @@
 // Native menus, dialogs, and inventory errors.
+"Check for Updates…" = "Check for Updates…";
+"BrewPeek %@ is available." = "BrewPeek %@ is available.";
+"No newer version of BrewPeek is available for this Mac." = "No newer version of BrewPeek is available for this Mac.";
+"Couldn’t check for BrewPeek updates. Try again later." = "Couldn’t check for BrewPeek updates. Try again later.";
 "Refresh" = "Refresh";
 "Loading Homebrew information…" = "Loading Homebrew information…";
 "Remove BrewPeek…" = "Remove BrewPeek…";
@@ -12,6 +16,7 @@
 "Report" = "Report";
 "Refresh Inventory" = "Refresh Inventory";
 "Search Packages" = "Search Packages";
+"Package Notes…" = "Package Notes…";
 "Could not load the inventory. Please refresh to try again." = "Could not load the inventory. Please refresh to try again.";
 "Remove BrewPeek?" = "Remove BrewPeek?";
 "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept." = "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept.";
@@ -52,3 +57,10 @@
 
 "Waiting for Homebrew to finish…" = "Waiting for Homebrew to finish…";
 "Restoring BrewPeek…" = "Restoring BrewPeek…";
+
+"Update" = "Update";
+"The available update changed. BrewPeek will check again." = "The available update changed. BrewPeek will check again.";
+"The update feed signature could not be verified." = "The update feed signature could not be verified.";
+"A previous BrewPeek update is pending." = "A previous BrewPeek update is pending.";
+"Finish or cancel the previous update, then check the current feed again." = "Finish or cancel the previous update, then check the current feed again.";
+"Check Again" = "Check Again";

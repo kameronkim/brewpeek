@@ -35,6 +35,74 @@ private final class UpdateFixture {
 
 /// Migrated from UpdateChecks, with a fresh command fixture for each independent scenario.
 final class UpdateCollectionTests: XCTestCase {
+  func testCaskCategoriesFromInstalledAppBundles() throws {
+    let fixture = try UpdateFixture()
+    let workspace = fixture.workspace
+    func app(_ name: String, _ category: Any? = nil) throws -> Record {
+      let bundle = workspace.url(name + ".app")
+      let contents = bundle.appendingPathComponent("Contents")
+      try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+      var plist: Record = ["CFBundleName": name]
+      plist["LSApplicationCategoryType"] = category
+      try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+        .write(to: contents.appendingPathComponent("Info.plist"))
+      return ["app": [name + ".app"], "target": bundle.path]
+    }
+    let dev = try app("Editor", "public.app-category.developer-tools")
+    let video = try app("Video", "public.app-category.video")
+    let music = try app("Music", "public.app-category.music")
+    let helper = try app("Helper")
+    let cases: [(String, [Record], String)] = [
+      ("dev", [helper, dev], "Development"),
+      ("utility", [try app("Utility", "public.app-category.utilities")], "Utility"),
+      ("office", [try app("Office", "public.app-category.productivity")], "Productivity"),
+      ("studio", [video, music], "Media"),
+      ("mixed", [dev, video], "Other"),
+      ("unclassified", [helper], "Other"),
+      ("unknown", [try app("Unknown", "com.example.video")], "Other"),
+      ("malformed", [try app("Malformed", 42)], "Other"),
+      ("missing", [["app": ["Absent.app"], "target": workspace.url("Absent.app").path]], "Other"),
+      ("no-app", [["binary": ["tool"]]], "Other"),
+    ]
+    let casks: [Record] = cases.map { name, artifacts, _ in
+      ["token": name, "installed": "1.0", "artifacts": artifacts]
+    }
+    let snapshot = try fixture.inventory.collect(
+      refreshMetadata: false, installedInfo: ["formulae": [Record](), "casks": casks])
+    let rows = try XCTUnwrap(snapshot["casks"] as? [Record])
+    XCTAssertEqual(rows.count, cases.count)
+    for (name, _, category) in cases {
+      let row = try XCTUnwrap(rows.first { $0["name"] as? String == name })
+      XCTAssertEqual(row["category"] as? String, category, name)
+    }
+  }
+
+  func testDeprecationMetadataSurvivesCollectionAndSnapshotStorage() throws {
+    let f = try UpdateFixture()
+    let info: Record = [
+      "formulae": [
+        ["name":"old", "installed":[["version":"1"]], "deprecated":true,
+          "deprecation_reason":"unsupported", "deprecation_replacement_cask":"new-app"],
+        ["name":"current", "installed":[["version":"2"]], "deprecated":false,
+          "deprecation_reason":"unmaintained", "deprecation_replacement_formula":"future"],
+      ],
+      "casks": [["token":"old-app", "installed":"1", "deprecated":true,
+        "deprecation_reason":"Moved to another project", "deprecation_replacement_formula":"vendor/tools/new"]],
+    ]
+    let output = f.workspace.url("inventory.json")
+    try InventoryStore.save(f.inventory.collect(installedInfo: info), to: output)
+    let saved = try InventoryStore.load(output)
+    let formulae = try XCTUnwrap(saved["formulae"] as? [Record])
+    XCTAssertEqual(formulae[0]["deprecationReason"] as? String, "unsupported")
+    XCTAssertEqual(formulae[0]["replacementCask"] as? String, "new-app")
+    XCTAssertNil(formulae[0]["replacementFormula"])
+    XCTAssertNil(formulae[1]["deprecationReason"])
+    XCTAssertNil(formulae[1]["replacementFormula"])
+    let cask = try XCTUnwrap((saved["casks"] as? [Record])?.first)
+    XCTAssertEqual(cask["deprecationReason"] as? String, "Moved to another project")
+    XCTAssertEqual(cask["replacementFormula"] as? String, "vendor/tools/new")
+  }
+
   func testHomebrewDecisionsKeepTapIdentitiesRevisionsAndCaskExclusions() throws {
     let f = try UpdateFixture(), snapshot = try f.inventory.collect()
     let formulas = try XCTUnwrap(snapshot["formulae"] as? [Record])
@@ -56,6 +124,21 @@ final class UpdateCollectionTests: XCTestCase {
     XCTAssertNil(selfUpdating["availableVersion"] as? String)
     XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertEqual(Array(f.workspace.commands.prefix(3)), ["update --quiet", "outdated --json=v2", "info --json=v2 --installed"])
+  }
+
+  func testDirectCaskRequiresAnExplicitInstallationReceipt() throws {
+    let fixture = try UpdateFixture()
+    let metadata = fixture.workspace.url("missing/sample/.metadata")
+    try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+    let receipt = metadata.appendingPathComponent("INSTALL_RECEIPT.json")
+    for (contents, expected) in [("{}", false), ("invalid", false), (#"{"installed_on_request":1}"#, false),
+                                 (#"{"installed_on_request":false}"#, false), (#"{"installed_on_request":true}"#, true)] {
+      try contents.write(to: receipt, atomically: true, encoding: .utf8)
+      XCTAssertEqual(Inventory.directlyRequestedCask("sample", caskroom: fixture.workspace.url("missing").path), expected)
+    }
+    let casks = try XCTUnwrap(fixture.inventory.collect()["casks"] as? [Record])
+    XCTAssertEqual(casks.first { $0["name"] as? String == "sample" }?["direct"] as? Bool, true)
+    XCTAssertEqual(casks.first { $0["name"] as? String == "self-updating" }?["direct"] as? Bool, false)
   }
 
   func testSuccessfulEmptyCheckClearsPreviouslySavedAvailability() throws {

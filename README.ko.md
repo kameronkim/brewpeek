@@ -12,10 +12,7 @@ BrewPeek는 Homebrew로 설치한 패키지를 확인하고 관리하는 macOS �
 
 Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHub Releases](https://github.com/kameronkim/brewpeek/releases)에서 BrewPeek를 내려받아 압축을 풀고 `BrewPeek.app`을 실행하세요. 처음 실행할 때는 설치 정보를 수집한 뒤 목록이 표시됩니다.
 
-1. 상단 요약에서 전체 설치 현황을 확인합니다.
-2. 검색과 필터로 원하는 패키지를 찾습니다.
-3. 패키지 행을 눌러 상세 정보를 펼칩니다.
-4. BrewPeek 외부에서 패키지를 변경했다면 **Refresh**로 갱신합니다.
+BrewPeek의 새 버전이 있으면 화면 왼쪽 위 **BREWPEEK** 옆에 버전이 표시됩니다. 옆의 **Update**를 누르면 새 버전을 설치하고 앱을 다시 엽니다.
 
 앱 메뉴, 로딩 안내, 기본 대화상자는 macOS 언어 설정에 따라 한국어 또는 영어로 표시됩니다. BrewPeek에 별도로 지정한 앱별 언어 설정도 따릅니다. 패키지 목록 화면은 영어로 표시됩니다.
 
@@ -35,22 +32,26 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 
 ## 패키지 검색과 필터
 
-**Search packages...** 에 이름이나 설명을 입력해 패키지를 찾습니다. **All categories**에서 카테고리를 선택하면 범위를 좁힐 수 있습니다. 검색어, 카테고리, 아래 필터는 함께 적용됩니다.
+패키지 이름이나 설명으로 검색하고, **All categories**에서 카테고리를 선택할 수 있습니다. 처음에는 **All** 탭이 열리고 카테고리 옆에서 **Direct**가 선택됩니다.
 
-| 필터 | 표시하는 항목 |
+| 탭 | 표시하는 항목 |
 |---|---|
-| All | 설치된 전체 패키지 |
-| Updates | 새 버전이 있는 패키지. 대상이 있을 때만 개수와 함께 표시 |
-| Security review | Homebrew가 보고한 미해결 취약점 항목이 있는 Formula |
-| Formula | Formula 패키지 |
-| Cask | Cask 패키지 |
-| Leaf | Leaf로 분류된 Formula |
+| All | Formula와 Cask |
+| Updates | 새 버전이 있는 패키지 |
+| Security review | Homebrew가 보고한 미해결 취약점이 있는 Formula |
+| Formula | Formula만 표시 |
+| Cask | Cask만 표시 |
+
+**All categories** 옆의 메뉴에서 설치 범위를 선택합니다.
+
+| 범위 | 표시하는 항목 |
+|---|---|
+| All | 설치 요청 기록이 없는 항목을 포함한 현재 탭의 전체 패키지 |
+| Direct | 직접 설치를 요청한 기록이 있는 Formula와 Cask |
+| Leaf | Homebrew가 Leaf로 분류한 Formula |
 | Dependency | Leaf로 분류되지 않은 Formula |
-| Direct | 직접 설치 요청한 것으로 기록된 Formula |
 
-Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데이트 대상이 없어지면 필터가 사라지고, Updates를 선택 중이었다면 All로 돌아갑니다.
-
-**Direct**는 설치 요청 여부, **Leaf**는 의존 관계에 따른 상태입니다. 하나의 Formula에 두 표시가 함께 나타날 수 있습니다.
+**Updates**와 **Security review**는 대상이 있을 때 나타납니다. 이 두 탭에서는 범위 메뉴가 숨겨지고 의존성도 함께 표시됩니다. 일반 목록으로 돌아오면 앞서 선택한 범위가 다시 적용됩니다.
 
 ## 패키지 상세 정보
 
@@ -67,23 +68,29 @@ Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데
 
 | 항목 | 내용 |
 |---|---|
-| Category / Install origin | 패키지 카테고리와 Formula의 직접 설치 요청 여부 |
+| Category / Install origin | 패키지 카테고리와 직접 설치 요청 여부 |
 | Homepage / Source tap | 프로젝트 홈페이지와 패키지를 제공하는 저장소 |
 | Dependencies | 해당 패키지가 사용하는 의존 패키지 |
-| Used by · Installed formulae | 해당 패키지를 사용하는 설치된 Formula |
+| Used by · Installed formulae | 해당 패키지를 사용하는 설치된 Formula. 메모를 작성한 Formula는 이름 아래에 메모가 표시됩니다. |
 | Disk usage / Installed path | Homebrew 설치 파일의 용량과 경로 |
 | Actual app | 앱 번들이 있는 Cask에서 확인한 실제 앱의 버전·경로·용량 |
-| Security · Homebrew | 보고된 버전과 취약점 식별자·심각도·설명·수정 정보. Formula 패치로 해결된 항목은 따로 표시 |
+| Security · Homebrew | 미해결 항목의 보고된 버전, 취약점 번호 링크와 심각도 |
 
-Cask는 Homebrew 설치 정보와 실제 앱 번들 정보를 나누어 표시합니다. 따라서 Caskroom의 설치 기록과 앱 자체의 상태를 각각 확인할 수 있습니다.
+## 패키지 메모
+
+패키지 상세에서 **Add note**를 눌러 사용 용도를 적어 두세요. 메모는 목록의 패키지 이름 아래에 표시되고, 검색창에 메모 내용을 입력해 패키지를 찾을 수 있습니다. **Edit note**에서 수정하거나 내용을 비우고 저장하면 삭제됩니다.
 
 ## 패키지 업데이트
 
 패키지 버전 옆의 **Update**로 개별 업데이트를, **Refresh** 왼쪽의 **Update all**로 업데이트 가능한 패키지 전체를 업데이트합니다. Update all은 업데이트 대상이 있으면 현재 선택한 필터와 관계없이 표시됩니다.
 
-먼저 Homebrew에서 변경 사항을 확인합니다. 확인 창의 **Current / New** 열에서 기존 버전과 새 버전을 비교할 수 있으며, 함께 변경되는 의존성도 표시됩니다. 관계를 확인할 수 있는 항목에는 **Required by** 또는 **Uses**로 함께 포함된 이유를 표시합니다. 새로 설치할 의존성의 Current에는 **Not installed**가 표시됩니다. 실행 중인 앱은 종료하고, 목록을 확인한 뒤 **Update**를 누르면 시작합니다.
+먼저 Homebrew에서 변경 사항을 확인합니다. 확인 창의 **Current / New** 열에서 기존 버전과 새 버전을 비교할 수 있으며, 함께 변경되는 의존성도 표시됩니다. 관계를 확인할 수 있는 항목에는 **Required by** 또는 **Uses**로 함께 포함된 이유를 표시합니다. 새로 설치할 의존성의 Current에는 **Not installed**가 표시됩니다. 목록을 확인한 뒤 **Update**를 누르면 시작합니다.
 
 다운로드와 설치 순서는 Homebrew가 관리합니다. 작업이 끝날 때까지 BrewPeek를 열어 두세요.
+
+실행 중인 앱은 **Quit app**으로 종료를 요청하고, 앱이 닫히면 **Retry**를 누르세요. 업데이트에 성공하면 **View results**에서 해당 앱 옆의 **Reopen**으로 다시 열 수 있습니다.
+
+업데이트 중 창을 닫거나 ⌘Q를 누르면 **Quit when finished**로 종료를 예약할 수 있습니다. 모든 업데이트가 성공하고 목록이 저장되면 BrewPeek이 종료됩니다. 업데이트를 위해 닫은 앱은 종료 전에 다시 열도록 선택할 수 있습니다. 진행 화면의 **Cancel**은 종료 예약만 취소합니다. 패키지 업데이트는 계속됩니다.
 
 업데이트나 삭제 중 Homebrew에 관리자 권한이 필요하면 BrewPeek의 보안 입력창에서 macOS 계정 비밀번호를 요청합니다. 비밀번호는 저장하지 않습니다.
 
@@ -108,8 +115,6 @@ BrewPeek 외부에서 패키지를 변경했다면 **Refresh**로 갱신하세�
 ```text
 ~/Library/Application Support/BrewPeek/inventory.json
 ```
-
-새로고침할 때마다 저장된 정보를 최신 상태로 교체합니다.
 
 ## BrewPeek 제거
 

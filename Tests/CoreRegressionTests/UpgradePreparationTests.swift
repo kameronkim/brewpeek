@@ -16,6 +16,20 @@ final class UpgradePreparationTests: XCTestCase {
     XCTAssertEqual(plan.selected.count,1); XCTAssertEqual(plan.excluded,["pinned"])
   }
 
+  func testPreviewPrefersExactIdentityAndRejectsAmbiguousShortNames() throws {
+    func package(_ name: String, type: String = "formula") -> UpgradePackage {
+      UpgradePackage(name: "demo", fullName: name, type: type, current: ["1"], next: "2",
+        receipt: "", apps: [], reason: "Selected")
+    }
+    let core = package("demo"), alpha = package("alpha/tools/demo"), beta = package("beta/tools/demo")
+    XCTAssertEqual(try Upgrade.previewMatch("demo", in: [alpha, core])?.id, core.id)
+    XCTAssertEqual(try Upgrade.previewMatch("beta/tools/demo", in: [alpha, beta])?.id, beta.id)
+    XCTAssertThrowsError(try Upgrade.previewMatch("demo", in: [alpha, beta]))
+    let commands = try UpgradeTrust.commands([core, package("demo", type: "cask")], preview: true)
+    XCTAssertEqual(commands.map { Array($0.arguments.suffix(2)) },
+      [["--formula", "homebrew/core/demo"], ["--cask", "homebrew/cask/demo"]])
+  }
+
   func testInvalidSelectionsAndEmptyPlansAreRejected() throws {
     let f = try UpgradeFixture()
     for name in ["--help","node;touch /tmp/oops","../node","a/b/c/d",""] { XCTAssertFalse(HomebrewPackageName.isValid(name),name) }
@@ -38,8 +52,8 @@ final class UpgradePreparationTests: XCTestCase {
 
   func testOperationLockRejectsConcurrentOwner() throws {
     let w = try CoreWorkspace()
-    try Upgrade.withLock(at:w.url("inventory.json")) {
-      XCTAssertThrowsError(try Upgrade.withLock(at:w.url("inventory.json")) {})
+    try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {
+      XCTAssertThrowsError(try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {})
     }
   }
 
@@ -68,10 +82,10 @@ final class UpgradePreparationTests: XCTestCase {
           XCTAssertTrue(error.localizedDescription.contains(cancel ? "cancelled":"timed out"),"\(phase): \(error)")
         }
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime-start,2,phase)
-        try Upgrade.withLock(at:w.url("inventory.json")) {}
+        try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {}
       }
     }
-    XCTAssertThrowsError(try engine.readOnly(["upgrade","node"],control:UpgradePreparation()))
+    XCTAssertThrowsError(try engine.homebrew.readOnly(["upgrade","node"],control:UpgradePreparation()))
     XCTAssertFalse(FileManager.default.fileExists(atPath:w.url("MUTATED").path))
   }
 }

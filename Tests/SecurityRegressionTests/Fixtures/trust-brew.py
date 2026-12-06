@@ -32,7 +32,8 @@ def chosen():
     requested = names()
     return [p for p in packages if not requested or p['full'] in requested or
             p['name'] in requested or package_path(p) in requested or
-            ('homebrew/' + ('cask/' if p['type'] == 'cask' else 'core/') + p['name']) in requested]
+            ('/' not in p['full'] and
+             ('homebrew/' + ('cask/' if p['type'] == 'cask' else 'core/') + p['name']) in requested)]
 
 
 if args[0] == 'ruby':
@@ -51,6 +52,8 @@ if args[0] == 'ruby':
 elif args[0] == 'info':
     result = {'formulae': [], 'casks': []}
     for p in chosen():
+        if ('--formula' in args or '--cask' in args) and '--' + p['type'] not in args:
+            continue
         changed = Path('updated-' + p['type']).exists()
         version = '2' if changed else '1'
         if p['type'] == 'formula':
@@ -71,6 +74,9 @@ elif args[0] == 'upgrade':
         selected = [p for p in selected if p['type'] == 'formula']
     if '--cask' in args:
         selected = [p for p in selected if p['type'] == 'cask']
+    if '--dry-run' in args and Path('preview-output').exists():
+        print(Path('preview-output').read_text())
+        raise SystemExit(0)
     if '--dry-run' not in args:
         if not Path('execute-fixture').exists():
             raise SystemExit(72)

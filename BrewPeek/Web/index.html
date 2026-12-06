@@ -32,7 +32,11 @@
   <body>
     <main>
       <header>
-        <div class="mast"><div class="brand">BREWPEEK</div></div>
+        <div class="mast">
+          <div class="brand">BREWPEEK</div>
+          <span id="app-update-version" role="status" hidden></span>
+          <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
+        </div>
         <div class="heading">
           <h1>Installed packages.<br /><span>At a glance.</span></h1>
         </div>
@@ -54,6 +58,17 @@
           ><select id="category">
             <option value="all">All categories</option>
           </select>
+          <div id="scope-picker">
+            <span id="scope-title" class="sr-only">Package scope</span>
+            <button id="scope-toggle" type="button" aria-haspopup="menu" aria-controls="scope-menu"
+              aria-expanded="false" aria-labelledby="scope-title scope-toggle">Direct</button>
+            <div id="scope-menu" role="menu" aria-labelledby="scope-title" hidden>
+              <button type="button" role="menuitemradio" data-scope="all" aria-checked="false" tabindex="-1">All</button>
+              <button type="button" role="menuitemradio" data-scope="direct" aria-checked="true" tabindex="-1">Direct</button>
+              <button type="button" role="menuitemradio" data-scope="leaf" aria-checked="false" tabindex="-1">Leaf</button>
+              <button type="button" role="menuitemradio" data-scope="dependency" aria-checked="false" tabindex="-1">Dependency</button>
+            </div>
+          </div>
         </div>
         <div class="filter-line">
           <div class="segments" role="group" aria-label="Package filters">
@@ -63,10 +78,7 @@
             ><button id="security-filter" data-filter="security" aria-pressed="false" hidden>
               Security review</button
             ><button data-filter="formula" aria-pressed="false">Formula</button
-            ><button data-filter="cask" aria-pressed="false">Cask</button
-            ><button data-filter="leaf" aria-pressed="false">Leaf</button
-            ><button data-filter="dependency" aria-pressed="false">Dependency</button
-            ><button data-filter="direct" aria-pressed="false">Direct</button>
+            ><button data-filter="cask" aria-pressed="false">Cask</button>
           </div>
           <div class="filter-actions">
             <span id="results" role="status" aria-live="polite"></span
@@ -93,7 +105,7 @@
       <section class="section environment-panel" id="environment">
         <h2>Environment</h2>
         <dl class="env" id="env"></dl>
-        <div class="environment-taps">
+        <div class="environment-taps" id="environment-taps" hidden>
           <h3>Additional taps <span class="count" id="tap-count"></span></h3>
           <div id="taps-list"></div>
         </div>
@@ -158,9 +170,31 @@
       <h2 id="notice-title"></h2>
       <p id="notice-copy"></p>
       <pre id="notice-command" hidden></pre>
-      <div class="dialog-actions"><button class="subtle-btn" id="notice-ok">OK</button></div>
+      <label id="notice-reopen-option" hidden>
+        <input type="checkbox" id="notice-reopen"><span id="notice-reopen-label"></span>
+      </label>
+      <div class="dialog-actions">
+        <button class="subtle-btn" id="notice-ok">OK</button>
+        <button class="update-btn bulk" id="schedule-quit" hidden>Quit when finished</button>
+      </div>
+    </dialog>
+    <dialog id="notes-library" aria-labelledby="notes-title">
+      <h2 id="notes-title">Package Notes</h2>
+      <label class="searchbox">
+        <span class="search-symbol" aria-hidden="true">⌕</span>
+        <input id="notes-search" type="search" aria-label="Search package names and notes" placeholder="Search notes…" autofocus>
+      </label>
+      <ul id="notes-list" aria-label="Package notes"></ul>
+      <div class="dialog-actions">
+        <p id="notes-status" role="status"></p>
+        <button id="notes-retry" class="subtle-btn" hidden>Retry</button>
+        <button id="notes-done" class="subtle-btn">Done</button>
+      </div>
     </dialog>
     <script src="inventory-ui.js"></script>
+    <script src="operation-progress.js"></script>
     <script src="updates.js"></script>
+    <script src="notes-library.js"></script>
+    <script src="package-notes.js"></script>
   </body>
 </html>

@@ -1,5 +1,26 @@
 // Preserve the reading position while replacing a snapshot, including removed rows.
 let inventoryRefreshState = 'refreshing';
+
+let installingAppUpdate = false;
+let nativeAppInstallEnabled = false;
+const appInstallButton = $('app-update-install');
+appInstallButton.addEventListener('click', () => {
+  if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
+});
+window.setAppUpdateVersion = function (version, offerID, enabled, installing = false) {
+  const label = $('app-update-version');
+  label.textContent = version ? version + ' available' : '';
+  label.hidden = !version;
+  appInstallButton.hidden = !version || !offerID;
+  appInstallButton.dataset.offerId = offerID || '';
+  nativeAppInstallEnabled = Boolean(enabled);
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
+  appInstallButton.textContent = installing ? 'Updating…' : 'Update';
+  if (installingAppUpdate !== installing) {
+    installingAppUpdate = installing;
+    syncActionAvailability();
+  }
+};
 function captureInventoryFocus(element = document.activeElement) {
   if (!element || element === document.body) return null;
   const row = element.closest('.package-row') || element.closest('.detail-row')?.previousElementSibling;
@@ -10,6 +31,8 @@ function captureInventoryFocus(element = document.activeElement) {
     update: element.hasAttribute('data-update'),
     uninstall: element.hasAttribute('data-uninstall'),
     versions: element.hasAttribute('data-version-cleanup'),
+    noteAction: element.dataset.noteAction,
+    selection: element.matches('textarea[data-note-action]') ? [element.selectionStart, element.selectionEnd] : null,
     sort: element.dataset.sort,
     section: element.closest('.section')?.id
   };
@@ -21,11 +44,14 @@ function restoreInventoryFocus(focus) {
     const row = [...document.querySelectorAll('.package-row')].find(
       (r) => r.dataset.key === focus.key
     );
-    element = focus.versions
+    const noteControl = focus.noteAction && row?.nextElementSibling?.querySelector(
+      '[data-note-action="' + CSS.escape(focus.noteAction) + '"]'
+    );
+    element = noteControl || (focus.versions
       ? row?.nextElementSibling?.querySelector('[data-version-cleanup]:not(:disabled)')
       : focus.uninstall
       ? row?.nextElementSibling?.querySelector('[data-uninstall]:not(:disabled)')
-      : row?.querySelector(focus.update ? '[data-update]:not(:disabled)' : '.package-button');
+      : row?.querySelector(focus.update ? '[data-update]:not(:disabled)' : '.package-button'));
   }
   if (!element && focus.sort) {
     const section = focus.section ? $(focus.section) : document;
@@ -33,6 +59,7 @@ function restoreInventoryFocus(focus) {
   }
   if (!element || element.disabled || !element.getClientRects().length) return;
   element.focus({ preventScroll: true });
+  if (focus.selection && element.matches('textarea')) element.setSelectionRange(...focus.selection);
 }
 function captureInventoryView() {
   const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
@@ -100,6 +127,11 @@ window.setRefreshState = function (value) {
   syncActionAvailability();
 };
 window.focusPackageSearch = function () {
+  if ($('notes-library').open && !$('notice').open) {
+    $('notes-search').focus();
+    $('notes-search').select();
+    return;
+  }
   if (document.querySelector('dialog[open]')) return;
   $('search').focus({ preventScroll: true });
   $('search').select();
@@ -109,4 +141,78 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     window.focusPackageSearch();
   }
+});
+
+const scopePicker = $('scope-picker');
+const scopeToggle = $('scope-toggle');
+const scopeMenu = $('scope-menu');
+const scopeOptions = [...scopeMenu.querySelectorAll('[data-scope]')];
+
+function syncScopePicker() {
+  const scope = effectiveScope();
+  scopePicker.hidden = isReviewTab(state.filter);
+  for (const option of scopeOptions) {
+    const value = option.dataset.scope;
+    option.hidden = state.filter === 'cask' && (value === 'leaf' || value === 'dependency');
+    option.setAttribute('aria-checked', String(value === scope));
+    if (value === scope) scopeToggle.textContent = option.textContent;
+  }
+  if (scopePicker.hidden) closeScopeMenu();
+}
+
+function openScopeMenu() {
+  scopeMenu.hidden = false;
+  scopeToggle.setAttribute('aria-expanded', 'true');
+  scopeMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+}
+function closeScopeMenu() {
+  scopeMenu.hidden = true;
+  scopeToggle.setAttribute('aria-expanded', 'false');
+}
+scopeToggle.addEventListener('click', () => {
+  if (scopeMenu.hidden) openScopeMenu();
+  else closeScopeMenu();
+});
+scopeToggle.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    openScopeMenu();
+  }
+});
+scopeMenu.addEventListener('click', (event) => {
+  const option = event.target.closest('[data-scope]');
+  if (!option || option.hidden) return;
+  state.scope = option.dataset.scope;
+  closeScopeMenu();
+  render();
+  scopeToggle.focus({ preventScroll: true });
+});
+scopeMenu.addEventListener('keydown', (event) => {
+  const options = scopeOptions.filter(option => !option.hidden);
+  const index = options.indexOf(document.activeElement);
+  let next;
+  switch (event.key) {
+    case 'Tab':
+      scopeToggle.focus({ preventScroll: true });
+      closeScopeMenu();
+      return;
+    case 'Escape':
+      event.preventDefault();
+      closeScopeMenu();
+      scopeToggle.focus({ preventScroll: true });
+      return;
+    case 'ArrowDown': next = (index + 1) % options.length; break;
+    case 'ArrowUp': next = (index + options.length - 1) % options.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = options.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  options[next].focus({ preventScroll: true });
+});
+scopePicker.addEventListener('focusout', (event) => {
+  if (!scopeMenu.hidden && !scopePicker.contains(event.relatedTarget)) closeScopeMenu();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!scopeMenu.hidden && !scopePicker.contains(event.target)) closeScopeMenu();
 });

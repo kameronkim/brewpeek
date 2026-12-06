@@ -1,4 +1,8 @@
 // Native menus, dialogs, and inventory errors.
+"Check for Updates…" = "업데이트 확인…";
+"BrewPeek %@ is available." = "BrewPeek %@ 버전을 사용할 수 있습니다.";
+"No newer version of BrewPeek is available for this Mac." = "이 Mac에서 사용할 수 있는 새 BrewPeek 버전이 없습니다.";
+"Couldn’t check for BrewPeek updates. Try again later." = "BrewPeek 업데이트를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
 "Refresh" = "새로고침";
 "Loading Homebrew information…" = "Homebrew 정보를 불러오는 중입니다…";
 "Remove BrewPeek…" = "BrewPeek 제거…";
@@ -12,6 +16,7 @@
 "Report" = "보고서";
 "Refresh Inventory" = "정보 새로고침";
 "Search Packages" = "패키지 검색";
+"Package Notes…" = "패키지 메모…";
 "Could not load the inventory. Please refresh to try again." = "정보를 불러오지 못했습니다. 새로고침해 주세요.";
 "Remove BrewPeek?" = "앱을 제거할까요?";
 "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept." = "앱과 데이터를 휴지통으로 이동합니다.\n\nHomebrew 패키지는 유지됩니다.";
@@ -52,3 +57,10 @@
 
 "Waiting for Homebrew to finish…" = "Homebrew 작업이 끝나기를 기다리는 중…";
 "Restoring BrewPeek…" = "BrewPeek 복원 중…";
+
+"Update" = "업데이트";
+"The available update changed. BrewPeek will check again." = "업데이트 대상이 변경되어 BrewPeek이 다시 확인합니다.";
+"The update feed signature could not be verified." = "업데이트 목록의 서명을 확인할 수 없습니다.";
+"A previous BrewPeek update is pending." = "이전 BrewPeek 업데이트가 대기 중입니다.";
+"Finish or cancel the previous update, then check the current feed again." = "이전 업데이트를 완료하거나 취소한 뒤 현재 배포처의 업데이트를 다시 확인해 주세요.";
+"Check Again" = "다시 확인";

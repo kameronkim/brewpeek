@@ -1,0 +1,20 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>BrewPeek</title>
+        <item>
+            <title>0.6.0</title>
+            <pubDate>Sun, 06 Dec 2026 21:32:12 +0900</pubDate>
+            <link>https://github.com/kameronkim/brewpeek/releases/tag/v0.6.0</link>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/kameronkim/brewpeek/releases/download/v0.6.0/BrewPeek-v0.6.0-macOS-arm64.zip" length="1558241" type="application/octet-stream" sparkle:edSignature="qFI+PY1B80BfTd4aHF1/LMUHD/4eICbgkJZQJ0DS4vsHMc3AMf2oSaszRgFxqm91G1zhT2hh0Z6NBwVMRurYCw=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: L8SwvWEt2Qs5emrKVziL8ehgs2R7z84lIxuYkG1vZGoS/+DwNDjnJE76rnb5q4NfAwLcHnIqyp/7sEbThimjAQ==
+length: 1220
+-->

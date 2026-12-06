@@ -1,6 +1,103 @@
 import XCTest
 
 final class UpdateActionTests: XCTestCase {
+  func testResultRetryTracksCurrentInventoryAndRequestsOnlyItsRow() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const a = {id:'formula:a',name:'a',type:'formula',version:'1',availableVersion:'2',direct:true};
+      const b = {...a,id:'formula:b',name:'b',availableVersion:null};
+      const snapshot = {formulae:[a,b],casks:[],environment:{},taps:[]};
+      setInventory(snapshot);
+      setRefreshState('idle');
+      receiveUpdate({kind:'result',verified:true,retryKeys:[a.id,b.id],
+        packages:[a,b].map(p=>({...p,outcome:'failed',message:'Failed',actualVersion:'1'}))});
+      const retry = id => document.querySelector('[data-retry="'+id+'"]');
+      assert(!retry(a.id).hidden && retry(b.id).hidden,'Only the outdated package offers Retry');
+      setInventory({...snapshot,formulae:[{...b,availableVersion:'3'}]});
+      assert(retry(a.id).hidden && !retry(b.id).hidden,'Refresh updates existing buttons');
+      retry(b.id).click();
+      return true;
+      """)
+    try page.wait { page.messages.values.count == 1 }
+    XCTAssertEqual(page.messages.values.first?["keys"] as? [String], ["formula:b"])
+    XCTAssertEqual(page.messages.values.first?["action"] as? String, "prepare")
+  }
+
+  func testQuitOfferPreferenceCancellationAndUpdateEndingWithOpenDialog() throws {
+    let page = try WebTestPage(width: 480)
+    try page.run("""
+      activeRequest='current';
+      beginProgress({packages:[{id:'cask:sample',name:'Sample'}]});
+      const offer=(apps,reopen)=>receiveUpdate({kind:'offerUpdateQuit',requestID:'current',apps,reopen});
+      offer(['Sample'],true);
+      assert($('notice').open && $('notice-reopen').checked, 'Default checked');
+      assert($('notice-reopen-label').textContent==='Reopen Sample before quitting', 'One named app');
+      assert(document.activeElement===$('notice-ok'), 'Keep open receives focus');
+      $('notice-reopen').click();
+      offer(['Sample'],true);
+      assert(!$('notice-reopen').checked, 'Repeated close preserves draft');
+      $('schedule-quit').click();
+      receiveUpdate({kind:'quitScheduled',requestID:'current',scheduled:true});
+      assert(!$('notice').open && !$('quit-status').hidden,'Reservation is visible');
+      $('quit-status').querySelector('button').click();
+      receiveUpdate({kind:'quitScheduled',requestID:'current',scheduled:false});
+      assert($('quit-status').hidden && updateMode==='running','Only the reservation was cancelled');
+      offer(['Photo','Video'],false);
+      assert(!$('notice-reopen').checked && $('notice-reopen-label').textContent==='Reopen 2 apps before quitting','Saved opt-out and plural');
+      $('notice-reopen').click();
+      $('notice').dispatchEvent(new Event('cancel',{cancelable:true}));
+      assert(!$('notice').open,'Escape dismisses the draft');
+      offer([],false);
+      assert(!$('notice-reopen-option').getClientRects().length,'No empty reopen option');
+      receiveUpdate({kind:'result',requestID:'current',packages:[],verified:true});
+      assert(!$('notice').open && !$('quit-status'),'Finishing expires the offer');
+      receiveUpdate({kind:'offerUpdateQuit',requestID:'current',apps:[],reopen:false});
+      assert(!$('notice').open,'Late offer ignored');
+      receiveUpdate({kind:'closeBlocked',message:'Finishing another operation'});
+      assert($('notice-ok').textContent==='OK' && $('schedule-quit').hidden,'Ordinary close notice is restored');
+      return true;
+      """)
+    try page.wait { page.messages.values.count == 3 }
+    XCTAssertEqual(page.messages.values.compactMap { $0["action"] as? String },
+      ["scheduleQuit", "cancelScheduledQuit", "cancelScheduledQuit"])
+    XCTAssertEqual(page.messages.values.first?["reopen"] as? Bool, false)
+    XCTAssertTrue(page.messages.values.allSatisfy { $0["requestID"] as? String == "current" })
+  }
+
+  func testReopenUsesTheVerifiedAppInTheRetainedResult() throws {
+    let page = try WebTestPage(width: 480)
+    try page.run("""
+      inventoryRefreshState='idle';
+      const row = (id, outcome) => ({id, name:id.split(':')[1], outcome, message:outcome, actualVersion:'2'});
+      restoreUpdateState([{kind:'result', requestID:'done', verified:true,
+        packages:[row('cask:studio','updated'),row('formula:studio','updated'),row('cask:other','failed')],
+        reopenApps:{photo:{packageID:'cask:studio',name:'Photo'},video:{packageID:'cask:studio',name:'Video'}}}]);
+      $('operation-view').click();
+      const rows=document.querySelectorAll('.result-list li');
+      assert(rows[0].querySelectorAll('[data-reopen]').length===2,'Both closed apps available');
+      assert(!rows[1].querySelector('button')&&!rows[2].querySelector('button'),'Only the matching Cask has buttons');
+      const video=rows[0].querySelector('[data-reopen="video"]');
+      assert(video.textContent==='Reopen Video','Distinguishable apps');
+      video.click(); return true;
+      """)
+    try page.wait { page.messages.values.count == 1 }
+    XCTAssertEqual(page.messages.values.first as? [String: String],
+      ["action": "reopenUpdatedApp", "resultID": "done", "token": "video"])
+    try page.run("""
+      receiveUpdate({kind:'reopenFinished',resultID:'old',token:'video'});
+      assert(document.querySelector('[data-reopen="video"]'),'Old callback ignored');
+      receiveUpdate({kind:'reopenFinished',resultID:'done',token:'video',message:'Fixture error'});
+      assert($('notice').open&&document.querySelector('[data-reopen="video"]'),'Can retry a launch failure');
+      $('notice-ok').click();
+      receiveUpdate({kind:'reopenFinished',resultID:'done',token:'video'});
+      assert(!document.querySelector('[data-reopen="video"]')&&document.querySelector('[data-reopen="photo"]'),'Only the opened app is consumed');
+      paintResult(previousResult);
+      assert(document.querySelector('[data-reopen="photo"]').textContent==='Reopen','Single remaining app has a short label');
+      return true;
+      """)
+    XCTAssertEqual(page.messages.values.count, 1)
+  }
+
   func testQuitRequestApprovedRetryAndOrdinaryRetryKeepSeparateActions() throws {
     let page = try WebTestPage(width: 900, height: 760)
     try page.run("""
@@ -55,6 +152,11 @@ final class UpdateActionTests: XCTestCase {
       assert($('operation-copy').hidden && !$('operation-copy').textContent,'No implementation explanation during updates');
       receiveUpdate({kind:'verifying'});
       assert(!$('operation-copy').hidden && $('operation-copy').textContent.includes('Confirming actual versions'),'Verification stage remains visible');
+      receiveUpdate({kind:'refreshingInventory'});
+      assert($('operation-title').textContent === 'Refreshing inventory…' && $('progress-items').hidden,
+        'Finished commands no longer appear to be running during inventory collection');
+      $('operation-view').click();
+      assert($('progress-log').open && updateBusy(), 'Activity remains available and duplicate operations are blocked');
       return true;
       """)
     XCTAssertTrue(page.messages.values.isEmpty)

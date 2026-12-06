@@ -19,7 +19,7 @@ let popupReturnFocus = null;
 let pendingCancelFocus = null;
 let operationScrollPending = false;
 const updateBusy = () =>
-  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'confirming', 'recovering'].includes(updateMode);
+  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming', 'recovering'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
 const bulk = document.createElement('button');
 bulk.className = 'update-btn bulk';
@@ -32,11 +32,12 @@ function syncPackageActions() {
   syncActionAvailability();
 }
 function syncActionAvailability() {
-  const unavailable = updateBusy() || inventoryRefreshState !== 'idle';
+  const unavailable = installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
   bulk.disabled = unavailable;
-  $('refresh').disabled = updateBusy() || inventoryRefreshState === 'refreshing';
+  $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
   document
-    .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-retry], #retry-check, #retry-plan, #retry-cleanup, #discard-cleanup')
+    .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-retry], [data-reopen], #retry-check, #retry-plan, #retry-cleanup, #discard-cleanup')
     .forEach((b) => (b.disabled = unavailable));
 }
 function setUpdateMode(mode) {
@@ -74,7 +75,7 @@ function renderOperationSummary(phase, title, running) {
   view.id = 'operation-view';
   view.textContent = running ? 'View progress' : 'View results';
   view.onclick = () => {
-    const details = document.querySelector('#operation details');
+    const details = document.querySelector('#operation details:not([hidden])');
     if (details) details.open = true;
     scrollOperationIntoView();
   };
@@ -157,10 +158,26 @@ function showNotice(title, copy, command = '', kind = 'info') {
   $('notice-copy').textContent = copy;
   $('notice-command').textContent = command;
   $('notice-command').hidden = !command;
+  $('notice-reopen-option').hidden = true;
+  $('schedule-quit').hidden = kind !== 'update-quit';
+  $('notice-ok').textContent = kind === 'update-quit' ? 'Keep open' : 'OK';
   lockBackground();
   if (!$('notice').open) $('notice').showModal();
 }
-$('notice-ok').onclick = () => $('notice').close();
+$('notice-ok').onclick = () => {
+  if ($('notice').dataset.kind === 'update-quit')
+    postUpdate({ action: 'cancelScheduledQuit', requestID: activeRequest });
+  $('notice').close();
+};
+$('notice').addEventListener('cancel', (event) => {
+  if ($('notice').dataset.kind !== 'update-quit') return;
+  event.preventDefault();
+  $('notice-ok').click();
+});
+$('schedule-quit').onclick = () => {
+  postUpdate({ action: 'scheduleQuit', requestID: activeRequest, reopen: $('notice-reopen').checked });
+  $('notice').close();
+};
 $('notice').addEventListener('close', () => {
   if ($('notice').open) return;
   for (const id of ['notice-title', 'notice-copy', 'notice-command']) $(id).textContent = '';
@@ -245,14 +262,14 @@ $('quit-update-apps').onclick = () => {
 };
 $('retry-plan').onclick = () => retryOperation($('retry-plan'));
 // IDs remain the execution/state keys; qualify only names shared by distinct targets.
-function operationPackageNotes(packages) {
+function operationPackageNotes(packages, { includeReason = true } = {}) {
   const identities = new Map();
   for (const p of packages) {
     if (!identities.has(p.name)) identities.set(p.name, new Set());
     identities.get(p.name).add(p.id || p.name);
   }
   return new Map(packages.map(p => {
-    const reason = p.relationship || p.reason;
+    const reason = includeReason ? p.relationship || p.reason : '';
     if (identities.get(p.name).size < 2) return [p.id, reason];
     const [kind, fullName = ''] = (p.id || '').split(':');
     const type = p.type || kind;
@@ -312,7 +329,7 @@ function showPlan(plan, changed) {
   if (cleanup) {
     $('confirm-title').textContent = plan.packages.length ? 'Remove remaining dependencies?' : 'No dependencies to remove';
     $('confirm-copy').textContent = (changed ? 'The plan changed. Review it before continuing. ' : '') + `${plan.rootName} is already uninstalled. ${plan.packages.length} unused ${plan.packages.length === 1 ? 'dependency is' : 'dependencies are'} ready to remove.`;
-    $('confirm-list').innerHTML = [...plan.packages, ...(plan.kept || [])].map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.message || p.relationship || p.reason)}</small></td><td>${esc(p.version)}</td><td>${esc(p.status)}</td></tr>`).join('');
+    $('confirm-list').innerHTML = [...plan.packages, ...(plan.kept || [])].map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.message || p.relationship || p.reason)}</small>${p.action === 'uninstall' ? confirmationNote(p.id) : ''}</td><td>${esc(p.version)}</td><td>${esc(p.status)}</td></tr>`).join('');
     $('start').textContent = plan.packages.length ? 'Remove dependencies' : 'Finish review';
     document.querySelector('.confirm-bottom > p').textContent = 'Shared, directly installed, pinned, and changed installations are kept.';
     document.querySelector('.confirm-scroll').scrollTop = 0;
@@ -331,7 +348,7 @@ function showPlan(plan, changed) {
   $('confirm-list').innerHTML = plan.packages
     .map(
       (p) =>
-        `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(notes.get(p.id))}</small></td><td>${p.action === 'install' ? 'Not installed' : esc(p.version)}</td><td>${esc(p.availableVersion)}</td></tr>`
+        `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(notes.get(p.id))}</small>${confirmationNote(p.id)}</td><td>${p.action === 'install' ? 'Not installed' : esc(p.version)}</td><td>${esc(p.availableVersion)}</td></tr>`
     )
     .join('');
   document.querySelector('.confirm-scroll').scrollTop = 0;
@@ -396,162 +413,25 @@ $('packages').addEventListener(
   true
 );
 bulk.onclick = () => checkChanges(allPackages.filter((p) => p.availableVersion).map(key), bulk);
-const activityByteLimit = 1_000_000;
-const activityEncoder = new TextEncoder();
-const activityDecoder = new TextDecoder();
-function appendActivity(line) {
-  let bytes = activityEncoder.encode(line);
-  if (bytes.length > activityByteLimit) {
-    let start = bytes.length - activityByteLimit;
-    while ((bytes[start] & 0xc0) === 0x80) start++;
-    bytes = bytes.subarray(start);
-    line = activityDecoder.decode(bytes);
-  }
-  activity.push(line);
-  // Count the separator too; the final entry has no trailing newline.
-  activitySizes.push(bytes.length + 1);
-  activityBytes += bytes.length + 1;
-  while (activity.length > 1500 || activityBytes - 1 > activityByteLimit) {
-    activityBytes -= activitySizes.shift();
-    activity.shift();
-  }
-  activityDirty = true;
-}
-function paintActivity() {
-  const log = $('activity-log');
-  if (!activityDirty || !log || !$('progress-log').open) return;
-  const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-  log.textContent = activity.join('\n');
-  activityDirty = false;
-  if (bottom) log.scrollTop = log.scrollHeight;
-}
-function clearProgressData() {
-  activity = [];
-  activitySizes = [];
-  activityBytes = 0;
-  activityDirty = false;
-  progressPackages = [];
-  progressStates = {};
-  processedPackages = 0;
-}
-function beginProgress(plan) {
-  previousResult = null;
-  operationKind = plan.operation || 'update';
+function showOperationError(event) {
   clearProgressData();
-  progressPackages = plan.packages;
-  setUpdateMode('running');
-  $('operation').innerHTML =
-    `<section class="operation" data-operation="${operationKind}"><p id="operation-copy"${operationKind === 'update' ? ' hidden' : ''}>${operationKind === 'version-cleanup' ? 'Homebrew is removing only the selected old versions.' : operationKind === 'cleanup' ? 'Homebrew is removing the confirmed remaining dependencies.' : operationKind === 'uninstall' ? 'Homebrew is removing the selected package and any confirmed unused dependencies.' : ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;
-  const phase = operationKind === 'version-cleanup' ? 'VERSION CLEANUP IN PROGRESS' : operationKind === 'cleanup' ? 'CLEANUP IN PROGRESS' : operationKind === 'uninstall' ? 'UNINSTALL IN PROGRESS' : 'UPDATE IN PROGRESS';
-  const title = operationKind === 'version-cleanup' ? 'Removing old versions' : operationKind === 'cleanup' ? 'Removing unused dependencies' : operationKind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` : 'Updating packages';
-  renderOperationSummary(phase, title, true);
-  $('progress-items').ontoggle = () => paintProgress();
-  $('progress-log').ontoggle = paintActivity;
-  paintProgress(0);
-  scrollOperationIntoView();
-}
-function setProgressText(element, text) {
-  if (element.textContent === text) return false;
-  element.textContent = text;
-  return true;
-}
-function paintProgress(processed = processedPackages) {
-  processedPackages = processed;
-  if (!$('progress-rows')) return;
-  const fill = $('overall-fill');
-  if (
-    setProgressText($('processed'), `${processed} of ${progressPackages.length}`) ||
-    !fill.style.width
-  )
-    fill.style.width = `${progressPackages.length ? (processed / progressPackages.length) * 100 : 0}%`;
-  setProgressText($('progress-count'), `Package details · ${progressPackages.length}`);
-  const undiscovered = !progressPackages.some((p) => p.reason === 'Detected during execution');
-  if ($('discovered').hidden !== undiscovered) $('discovered').hidden = undiscovered;
-  // Keep the latest state in memory; collapsed details catch up when opened.
-  if (!$('progress-items').open) return;
-  const container = $('progress-rows');
-  const rows = new Map([...container.children].map((node) => [node.dataset.package, node]));
-  const notes = operationPackageNotes(progressPackages);
-  for (const p of progressPackages) {
-    let row = rows.get(p.id);
-    if (!row) {
-      row = document.createElement('div');
-      row.className = 'download-item';
-      row.dataset.package = p.id;
-      row.innerHTML = `<span>${esc(p.name)}<small class="dependency-note">${esc(notes.get(p.id))}</small></span><div class="progress-track"><div class="progress-fill"></div></div><span class="download-state"></span>`;
-      container.append(row);
-      rows.set(p.id, row);
-    }
-    setProgressText(row.querySelector('.dependency-note'), notes.get(p.id));
-    const text =
-      updateMode === 'verifying'
-        ? (['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Verifying package registration…' : 'Verifying installed version…')
-        : progressStates[p.id] || (['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Uninstalling…' : 'Waiting for Homebrew');
-    const fill = row.querySelector('.progress-fill');
-    if (setProgressText(row.querySelector('.download-state'), text) || !fill.style.width) {
-      row
-        .querySelector('.progress-track')
-        .classList.toggle(
-          'indeterminate',
-          !['Waiting for Homebrew', 'Awaiting verification'].includes(text)
-        );
-      fill.style.width = text === 'Awaiting verification' ? '100%' : '0%';
-    }
+  if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
+    showCheckError(event.message, event.runningApps, event.retryUpdateToken);
+    return;
   }
-}
-function paintResult(result) {
-  const uninstall = result.operation === 'uninstall';
-  const versions = result.operation === 'version-cleanup';
-  if (result.recoveryID) cleanupTaskID = result.recoveryID;
-  const pending = !!result.pendingCleanup;
-  const recoveryTitle = result.recovered ? (pending ? 'Unfinished cleanup' : result.recoveryID ? 'Unfinished uninstall' : 'Cleanup complete') : null;
-  const counts = {};
-  result.packages.forEach((p) => (counts[p.outcome] = (counts[p.outcome] || 0) + 1));
-  const summary = Object.entries(counts)
-    .map(([type, count]) => `${count} ${type === 'attention' ? 'need attention' : type}`)
-    .join(' · ');
-  const issues = result.packages.filter((p) => !['updated', 'installed', 'uninstalled', 'kept', 'removed'].includes(p.outcome));
-  const notices = [];
-  if (!result.verified) notices.push(uninstall ? 'Package registrations could not be checked.' : 'Installed versions could not be checked.');
-  if (result.refreshError) notices.push('Inventory refresh failed; use Refresh to try again.');
-  $('operation').innerHTML =
-    `<section class="operation">${notices.length ? `<p role="status">${notices.map(esc).join(' ')}</p>` : ''}${result.commandWarning ? `<p role="status">${esc(result.commandWarning)}</p>` : ''}${result.recoveryError ? `<p role="status">${esc(result.recoveryError)}</p>` : ''}${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}${result.recoveryID ? `<div class="dialog-actions recovery-actions">${pending ? '<button class="subtle-btn" id="retry-cleanup">Retry cleanup</button>' : ''}<button class="subtle-btn" id="discard-cleanup">Discard pending cleanup</button></div>${pending ? '<p>Remaining dependencies are checked again before removal. The task stays saved if the app closes.</p>' : ''}` : ''}${issues.length ? `<div class="issues">${issues.map((p) => `<div class="issue-item"><div><strong>${esc(p.name)}</strong><p>${esc(p.message)}</p></div>${!uninstall || (!pending && p.id === result.packages[0].id && p.actualVersion !== 'Not installed') ? `<button class="subtle-btn" data-retry="${esc(p.id)}">Retry</button>` : ''}</div>`).join('')}</div>` : ''}<details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map((p) => `<li>${esc(p.name)}<span>${esc(p.message)}<small class="dependency-note">${versions ? 'Version' : uninstall ? 'Registration' : 'Installed'}: ${esc(p.actualVersion)}</small></span></li>`).join('')}</ul></details><details id="result-log"><summary>Show activity</summary><pre></pre></details>${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}</section>`;
-  renderOperationSummary(versions ? 'VERSION CLEANUP RESULTS' : uninstall ? 'UNINSTALL RESULTS' : 'UPDATE RESULTS', recoveryTitle || summary, false);
-  const log = $('result-log');
-  let activityRendered = false;
-  log.ontoggle = () => {
-    if (!log.open || activityRendered) return;
-    log.querySelector('pre').textContent =
-      (result.details || '') + (result.refreshError ? '\n' + result.refreshError : '');
-    activityRendered = true;
-  };
-  if ($('retry-cleanup')) $('retry-cleanup').onclick = () => checkCleanup($('retry-cleanup'));
-  if ($('discard-cleanup')) $('discard-cleanup').onclick = () => confirmDiscardCleanup($('discard-cleanup'));
-  $('dismiss').onclick = () => {
-    const view = captureInventoryView();
-    previousResult = null;
-    postUpdate({ action: 'dismissResults' });
-    requestedKeys = [];
-    activeRequest = null;
-    $('operation').replaceChildren();
+  updatePlan = null;
+  activeRequest = null;
+  setUpdateMode(previousResult ? 'result' : 'ready');
+  if (previousResult) paintResult(previousResult);
+  else {
     clearOperationSummary();
-    setUpdateMode('ready');
-    restoreInventoryView(view);
-  };
-  document.querySelectorAll('[data-retry]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        const item = allPackages.find((p) => key(p) === button.dataset.retry && (uninstall ? p.id === result.packages[0].id : p.availableVersion));
-        checkChanges(item ? [key(item)] : result.retryKeys || requestedKeys, button, versions ? 'version-cleanup' : uninstall ? 'uninstall' : 'update');
-      })
-  );
-  if ($('terminal-help'))
-    $('terminal-help').onclick = () =>
-      showNotice(
-        'Continue in Terminal',
-        'Review the activity above. If administrator permission is required, run this command in Terminal, then return and refresh.',
-        result.command
-      );
+    $('operation').innerHTML =
+      `<section class="operation"><div class="eyebrow">OPERATION FAILED</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
+  }
+  if ($('retry-check'))
+    $('retry-check').onclick = () => retryOperation($('retry-check'));
+  if (previousResult) showNotice('Could not complete the operation', event.message);
+  finishNotice();
 }
 window.receiveUpdate = function (event) {
   if (event.requestID && event.requestID !== activeRequest) return;
@@ -624,6 +504,17 @@ window.receiveUpdate = function (event) {
       $('operation-copy').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
       paintProgress();
       break;
+    case 'refreshingInventory':
+      setUpdateMode('refreshingInventory');
+      $('operation-phase').textContent = 'PACKAGE OPERATION FINISHED';
+      $('operation-title').textContent = 'Refreshing inventory…';
+      $('operation-copy').hidden = true;
+      $('processed').hidden = true;
+      $('overall-fill').parentElement.hidden = true;
+      $('discovered').hidden = true;
+      $('progress-items').hidden = true;
+      $('operation-view').textContent = 'View activity';
+      break;
     case 'result': {
       const view = captureInventoryView();
       // The inventory owns the snapshot; retained results only need display and retry data.
@@ -640,6 +531,16 @@ window.receiveUpdate = function (event) {
       finishNotice();
       break;
     }
+    case 'reopenFinished': {
+      if (!previousResult?.reopenApps?.[event.token] || previousResult.requestID !== event.resultID) break;
+      if (event.message) {
+        showNotice('Could not reopen app', event.message);
+      } else {
+        delete previousResult.reopenApps[event.token];
+        document.querySelector(`[data-reopen="${CSS.escape(event.token)}"]`)?.remove();
+      }
+      break;
+    }
     case 'appQuitRequested':
       if (updateMode === 'check-failed' && retryUpdateToken) {
         $('confirm-copy').textContent = event.message;
@@ -647,31 +548,36 @@ window.receiveUpdate = function (event) {
       }
       break;
     case 'error':
-      clearProgressData();
-      if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
-        showCheckError(event.message, event.runningApps, event.retryUpdateToken);
-        break;
-      }
-      updatePlan = null;
-      activeRequest = null;
-      setUpdateMode(previousResult ? 'result' : 'ready');
-      if (previousResult) paintResult(previousResult);
-      else {
-        clearOperationSummary();
-        $('operation').innerHTML =
-          `<section class="operation"><div class="eyebrow">${operationKind === 'uninstall' ? 'UNINSTALL UNAVAILABLE' : 'UPDATE UNAVAILABLE'}</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
-      }
-      if ($('retry-check'))
-        $('retry-check').onclick = () => retryOperation($('retry-check'));
-      if (previousResult) showNotice(operationKind === 'uninstall' ? 'Could not uninstall package' : 'Could not check updates', event.message);
-      finishNotice();
+      showOperationError(event);
       break;
     case 'closeBlocked':
       showNotice('Operation in progress', event.message, '', 'exit');
       break;
+    case 'offerUpdateQuit': {
+      if ($('notice').open && $('notice').dataset.kind === 'update-quit') break;
+      showNotice('Update in progress', 'BrewPeek can quit after all packages update successfully.', '', 'update-quit');
+      const apps = event.apps;
+      if (apps.length) {
+        $('notice-reopen-label').textContent = `Reopen ${apps.length === 1 ? apps[0] : apps.length + ' apps'} before quitting`;
+        $('notice-reopen-option').hidden = false;
+      }
+      $('notice-reopen').checked = apps.length > 0 && event.reopen;
+      $('notice-ok').focus({ preventScroll: true });
+      break;
+    }
+    case 'quitScheduled':
+      if ($('quit-status')) $('quit-status').hidden = !event.scheduled;
+      break;
+    case 'reopeningForQuit':
+      if ($('notice').open && $('notice').dataset.kind === 'update-quit') $('notice').close();
+      $('operation-phase').textContent = 'UPDATE FINISHED';
+      $('operation-title').textContent = 'Reopening updated apps';
+      $('operation-copy').hidden = true;
+      break;
   }
 };
 function finishNotice() {
+  if ($('notice').open && $('notice').dataset.kind === 'update-quit') $('notice').close();
   if ($('notice').open && $('notice').dataset.kind === 'exit') {
     $('notice-title').textContent = 'Operation finished';
     $('notice-copy').textContent =

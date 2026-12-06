@@ -55,6 +55,27 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertNil(web.pendingEvent); XCTAssertNil(web.lastResult)
   }
 
+  func testRepeatedRecoveryPreservesOwnedPreparationErrorUntilCancelled() throws {
+    _ = NSApplication.shared
+    let workspace = try CoreWorkspace()
+    let app = DesktopApp(output: workspace.url("inventory.json"))
+    app.webRecovery.keys = ["formula:fixture"]
+    _ = app.beginPackagePreparation(requestID: "pending", operation: "update")
+    XCTAssertTrue(app.finishPreparation("pending"))
+    app.sendUpdate(["kind": "error", "requestID": "pending", "message": "Fixture failure"])
+    for _ in 0..<2 {
+      app.webRecovery.beginRecovery()
+      let events = app.webRecovery.replayEvents(plan: app.operation.plan, requestID: app.operation.requestID)
+      XCTAssertEqual(events.compactMap { $0["kind"] as? String }, ["checking", "error"])
+      XCTAssertEqual(events.last?["requestID"] as? String, "pending")
+      XCTAssertEqual(events.last?["retryKeys"] as? [String], ["formula:fixture"])
+      app.webRecovery.finishRecovery(retainingErrorFor: app.operation.requestID)
+    }
+    app.handleUpdate(["action": "cancel"])
+    XCTAssertNil(app.operation.requestID)
+    XCTAssertTrue(app.webRecovery.replayEvents(plan: nil, requestID: nil).isEmpty)
+  }
+
   func testNativeCancellationAcknowledgementStaleCallbacksAndRecoveryGate() throws {
     _ = NSApplication.shared
     let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
@@ -80,5 +101,23 @@ final class DesktopStateTests: XCTestCase {
     let expected = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
       .appendingPathComponent("BrewPeek").appendingPathComponent("inventory.json")
     XCTAssertEqual(DesktopApp().output,expected)
+  }
+
+  func testReopenTargetsExpireOnCancelAndOnlySuccessfulLaunchConsumesResultAction() throws {
+    _ = NSApplication.shared
+    let workspace = try CoreWorkspace(), app = DesktopApp(output: workspace.url("inventory.json"))
+    app.operation.quitRequests[.current] = QuitCaskApp(
+      packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture")
+    app.handleUpdate(["action": "cancel"])
+    XCTAssertTrue(app.operation.quitRequests.isEmpty)
+
+    var web = WebRecoveryState()
+    web.remember(["kind": "result", "requestID": "latest", "reopenApps": ["one": ["name": "Fixture"]]])
+    web.remember(["kind": "reopenFinished", "resultID": "obsolete", "token": "one"])
+    web.remember(["kind": "reopenFinished", "resultID": "latest", "token": "one", "message": "Unavailable"])
+    XCTAssertNotNil((web.lastResult?["reopenApps"] as? [String: Record])?["one"])
+    web.remember(["kind": "reopenFinished", "resultID": "latest", "token": "one"])
+    let replay = try XCTUnwrap(web.replayEvents(plan: nil, requestID: nil).first)
+    XCTAssertTrue(try XCTUnwrap(replay["reopenApps"] as? [String: Record]).isEmpty)
   }
 }
