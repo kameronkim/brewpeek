@@ -159,7 +159,7 @@ extension DesktopApp {
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
           // Keep results even if inventory collection fails after an otherwise completed upgrade.
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: engine.homebrew.inventory, destination: destination,
             invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.homebrew.latestInstalledInfo)
           result["retryKeys"] = fresh.selected.map(\.id)

@@ -19,7 +19,7 @@ let popupReturnFocus = null;
 let pendingCancelFocus = null;
 let operationScrollPending = false;
 const updateBusy = () =>
-  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'confirming', 'recovering'].includes(updateMode);
+  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming', 'recovering'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
 const bulk = document.createElement('button');
 bulk.className = 'update-btn bulk';
@@ -75,7 +75,7 @@ function renderOperationSummary(phase, title, running) {
   view.id = 'operation-view';
   view.textContent = running ? 'View progress' : 'View results';
   view.onclick = () => {
-    const details = document.querySelector('#operation details');
+    const details = document.querySelector('#operation details:not([hidden])');
     if (details) details.open = true;
     scrollOperationIntoView();
   };
@@ -503,6 +503,17 @@ window.receiveUpdate = function (event) {
       $('operation-copy').hidden = false;
       $('operation-copy').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
       paintProgress();
+      break;
+    case 'refreshingInventory':
+      setUpdateMode('refreshingInventory');
+      $('operation-phase').textContent = 'PACKAGE OPERATION FINISHED';
+      $('operation-title').textContent = 'Refreshing inventory…';
+      $('operation-copy').hidden = true;
+      $('processed').hidden = true;
+      $('overall-fill').parentElement.hidden = true;
+      $('discovered').hidden = true;
+      $('progress-items').hidden = true;
+      $('operation-view').textContent = 'View activity';
       break;
     case 'result': {
       const view = captureInventoryView();

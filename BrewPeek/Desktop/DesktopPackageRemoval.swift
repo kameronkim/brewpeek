@@ -53,7 +53,7 @@ extension DesktopApp {
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
           RemovalTaskStore.finishPreservingResult(task, result: &result, at: destination)
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["retryKeys"] = [fresh.package.id]
@@ -163,7 +163,7 @@ extension DesktopApp {
           }
           RemovalTaskStore.finishPreservingResult(
             task, result: &result, at: destination, cleanup: true)
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["requestID"] = requestID

@@ -37,7 +37,7 @@ extension DesktopApp {
             event["requestID"] = requestID
             DispatchQueue.main.async { self.sendUpdate(event) }
           }
-          OperationInventory.append(
+          self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: cleanup.engine.inventory, destination: destination,
             invalidatingSizes: [fresh.key], installedInfo: cleanup.engine.latestInstalledInfo)
           result["requestID"] = requestID

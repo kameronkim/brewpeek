@@ -152,6 +152,11 @@ final class UpdateActionTests: XCTestCase {
       assert($('operation-copy').hidden && !$('operation-copy').textContent,'No implementation explanation during updates');
       receiveUpdate({kind:'verifying'});
       assert(!$('operation-copy').hidden && $('operation-copy').textContent.includes('Confirming actual versions'),'Verification stage remains visible');
+      receiveUpdate({kind:'refreshingInventory'});
+      assert($('operation-title').textContent === 'Refreshing inventory…' && $('progress-items').hidden,
+        'Finished commands no longer appear to be running during inventory collection');
+      $('operation-view').click();
+      assert($('progress-log').open && updateBusy(), 'Activity remains available and duplicate operations are blocked');
       return true;
       """)
     XCTAssertTrue(page.messages.values.isEmpty)
