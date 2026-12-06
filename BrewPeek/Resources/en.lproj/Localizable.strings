@@ -59,5 +59,5 @@
 "Restoring BrewPeek…" = "Restoring BrewPeek…";
 
 "Update" = "Update";
-"The available update changed. Check for updates again." = "The available update changed. Check for updates again.";
+"The available update changed. BrewPeek will check again." = "The available update changed. BrewPeek will check again.";
 "The update feed signature could not be verified." = "The update feed signature could not be verified.";

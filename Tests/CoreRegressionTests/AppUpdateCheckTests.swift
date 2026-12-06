@@ -3,6 +3,57 @@ import XCTest
 @testable import BrewPeek
 
 final class AppUpdateCheckTests: XCTestCase {
+  @MainActor func testOnlyVerifiedReplacementInvalidatesInstallApproval() throws {
+    let driver = AppInstallDriver(hostBundle: .main, delegate: nil)
+    let approved = AppRelease(version: "0.6.1", build: "13", downloadable: true)
+    let replacement = AppRelease(version: "0.6.1", build: "14", downloadable: true)
+    driver.requested = approved
+    try driver.validate(approved, signatureVerified: true)
+    XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: false))
+    XCTAssertFalse(driver.offerChanged)
+    XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: true))
+    XCTAssertTrue(driver.offerChanged)
+    XCTAssertEqual(driver.requested, approved)
+    driver.reset()
+    XCTAssertFalse(driver.offerChanged)
+    XCTAssertNil(driver.requested)
+  }
+
+  @MainActor func testChangedInstallOfferTriggersOneFreshCheckWithoutInstalling() throws {
+    let suite = "BrewPeek.ReplacedOffer." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let app = DesktopApp(preferences: defaults)
+    let old = AppRelease(version: "0.6.1", build: "13", downloadable: true)
+    let new = AppRelease(version: "0.6.2", build: "14", downloadable: true)
+    var probes = 0
+    var reply: ((AppUpdateResult) -> Void)?
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "12") { probes += 1; reply = $0 }
+    app.checkAppVersion(manual: false)
+    reply?(.available(old))
+
+    app.installingAppUpdate = true
+    app.finishAppUpdate(offerChanged: false)
+    XCTAssertEqual(probes, 1)
+    XCTAssertEqual(app.appUpdates.release, old)
+
+    app.installingAppUpdate = true
+    app.finishAppUpdate(offerChanged: true)
+    XCTAssertEqual(probes, 2)
+    XCTAssertTrue(app.appUpdates.checking)
+    XCTAssertNil(app.appUpdates.release)
+    XCTAssertNil(defaults.object(forKey: "appVersionCheck"))
+    XCTAssertFalse(app.appUpdateControls.canInstall)
+    reply?(.available(new))
+    XCTAssertEqual(app.appUpdates.release, new)
+    XCTAssertFalse(app.installingAppUpdate)
+    app.appUpdates.check(manual: false) { result, notify in
+      XCTAssertEqual(result, .available(new))
+      XCTAssertFalse(notify)
+    }
+    XCTAssertEqual(probes, 2)
+  }
+
   @MainActor func testLaunchCacheManualOverrideAndSingleInFlightProbe() throws {
     let suite = "BrewPeek.AppUpdateTests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

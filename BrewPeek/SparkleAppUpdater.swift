@@ -14,13 +14,29 @@ private extension AppRelease {
 final class AppInstallDriver: SPUStandardUserDriver {
   var requested: AppRelease?
   private var accepted = false
+  private(set) var offerChanged = false
+
+  func validate(_ found: AppRelease, signatureVerified: Bool) throws {
+    guard signatureVerified else {
+      throw NSError(domain: "BrewPeek.AppUpdate", code: 2, userInfo: [
+        NSLocalizedDescriptionKey: NSLocalizedString("The update feed signature could not be verified.", comment: "")
+      ])
+    }
+    guard let requested, requested.downloadable else { throw CocoaError(.userCancelled) }
+    guard found == requested else {
+      offerChanged = true
+      throw NSError(domain: "BrewPeek.AppUpdate", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: NSLocalizedString("The available update changed. BrewPeek will check again.", comment: "")
+      ])
+    }
+  }
 
   override func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
     reply: @escaping (SPUUserUpdateChoice) -> Void) {
     // The standard offer normally closes its checking window. Our button replaces that offer.
     super.dismissUpdateInstallation()
     let found = AppRelease(item: appcastItem)
-    accepted = appcastItem.signingValidationStatus == .succeeded && found.downloadable && found == requested
+    accepted = (try? validate(found, signatureVerified: appcastItem.signingValidationStatus == .succeeded)) != nil
     reply(accepted ? .install : .dismiss)
   }
 
@@ -31,6 +47,7 @@ final class AppInstallDriver: SPUStandardUserDriver {
   func reset() {
     accepted = false
     requested = nil
+    offerChanged = false
   }
 }
 
@@ -42,7 +59,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     userDriver: driver, delegate: self)
   private var started = false
   private var checkCompletion: ((AppUpdateResult) -> Void)?
-  private var installCompletion: (() -> Void)?
+  private var installCompletion: ((_ offerChanged: Bool) -> Void)?
   private var candidate: AppRelease?
 
   init(bundle: Bundle = .main) { self.bundle = bundle }
@@ -68,7 +85,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     updater.checkForUpdateInformation()
   }
 
-  func install(_ release: AppRelease, completed: @escaping () -> Void) throws {
+  func install(_ release: AppRelease, completed: @escaping (_ offerChanged: Bool) -> Void) throws {
     guard installationConfigured, release.downloadable, checkCompletion == nil,
       installCompletion == nil else { throw CocoaError(.featureUnsupported) }
     try start()
@@ -87,16 +104,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
   func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
     updateCheck: SPUUpdateCheck) throws {
     guard updateCheck == .updates else { return }
-    if item.signingValidationStatus != .succeeded {
-      throw NSError(domain: "BrewPeek.AppUpdate", code: 2, userInfo: [
-        NSLocalizedDescriptionKey: NSLocalizedString("The update feed signature could not be verified.", comment: "")
-      ])
-    }
-    if AppRelease(item: item) != driver.requested {
-      throw NSError(domain: "BrewPeek.AppUpdate", code: 1, userInfo: [
-        NSLocalizedDescriptionKey: NSLocalizedString("The available update changed. Check for updates again.", comment: "")
-      ])
-    }
+    try driver.validate(AppRelease(item: item), signatureVerified: item.signingValidationStatus == .succeeded)
   }
 
   func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
@@ -104,17 +112,19 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
   }
 
   func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+    let error = error as NSError?
+    let noUpdate = error.map { $0.domain == SUSparkleErrorDomain && $0.code == SUError.noUpdateError.rawValue } ?? false
     if updateCheck == .updates {
       let completed = installCompletion
       installCompletion = nil
+      let offerChanged = driver.offerChanged || noUpdate
       driver.reset()
-      completed?()
+      completed?(offerChanged)
     } else if updateCheck == .updateInformation {
       let callback = checkCompletion
       checkCompletion = nil
-      if let error = error as NSError? {
-        callback?(error.domain == SUSparkleErrorDomain && error.code == SUError.noUpdateError.rawValue
-          ? .current : .unavailable)
+      if error != nil {
+        callback?(noUpdate ? .current : .unavailable)
       } else {
         callback?(candidate.map(AppUpdateResult.available) ?? .unavailable)
       }

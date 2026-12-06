@@ -73,19 +73,21 @@ extension DesktopApp {
     guard state.canInstall, let release = state.release, release.build == build else { return }
     installingAppUpdate = true
     do {
-      try sparkle.install(release) { [weak self] in
-        self?.finishAppUpdate()
+      try sparkle.install(release) { [weak self] offerChanged in
+        self?.finishAppUpdate(offerChanged: offerChanged)
       }
     } catch {
-      finishAppUpdate()
+      finishAppUpdate(offerChanged: false)
       let alert = NSAlert(error: error)
       alert.beginSheetModal(for: window)
     }
   }
 
-  private func finishAppUpdate() {
+  func finishAppUpdate(offerChanged: Bool) {
+    if offerChanged { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    if offerChanged { checkAppVersion(manual: false) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
     else if pageReady { loadReport() }
   }

@@ -34,6 +34,11 @@ final class AppUpdateCheck {
     self.probe = probe
   }
 
+  func invalidateOffer() {
+    release = nil
+    preferences.removeObject(forKey: cacheKey)
+  }
+
   func check(manual: Bool, completed: @escaping (AppUpdateResult, Bool) -> Void) {
     if checking {
       manualRequested = manualRequested || manual
