@@ -307,7 +307,7 @@ final class AppUpdateCheckTests: XCTestCase {
     }
     try workspace.write("appcast.xml", update)
     assertProbe(.unavailable)
-    XCTAssertNil(app.appUpdateControls.offeredBuild)
+    XCTAssertNil(app.appUpdateControls.offerID)
     XCTAssertFalse(app.appUpdateControls.canInstall)
     XCTAssertNil(preferences.object(forKey: app.sparkle.cacheKey))
     try writeSigned(feed("11", "0.5.4"))

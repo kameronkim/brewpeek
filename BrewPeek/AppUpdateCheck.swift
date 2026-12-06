@@ -25,7 +25,12 @@ final class AppUpdateCheck {
   private var offerKey: String?
   private let installedBuild: String
   private let probe: Probe
-  private var offeredRelease: AppRelease?
+  private(set) var offerID: String?
+  private var offeredRelease: AppRelease? {
+    didSet {
+      if oldValue != offeredRelease { offerID = offeredRelease == nil ? nil : UUID().uuidString }
+    }
+  }
   var release: AppRelease? {
     guard let offeredRelease, offerKey == cacheKey() else { return nil }
     return offeredRelease

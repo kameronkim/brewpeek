@@ -3,7 +3,7 @@ import WebKit
 
 struct AppUpdateControls: Equatable {
   var release: AppRelease?
-  var offeredBuild: String?
+  var offerID: String?
   var canInstall: Bool
   var installing: Bool
 }
@@ -16,21 +16,23 @@ extension DesktopApp {
 
   var appUpdateControls: AppUpdateControls {
     let release = appUpdates.release
-    let offeredBuild = release?.downloadable == true && sparkle.installationConfigured ? release?.build : nil
-    let allowed = offeredBuild != nil && !homebrewBlocksAppUpdate &&
+    let offerID = release?.downloadable == true && sparkle.installationConfigured ? appUpdates.offerID : nil
+    let allowed = offerID != nil && !homebrewBlocksAppUpdate &&
       !appUpdates.checking && !installingAppUpdate && !terminating
-    return AppUpdateControls(release: release, offeredBuild: offeredBuild, canInstall: allowed, installing: installingAppUpdate)
+    return AppUpdateControls(release: release, offerID: offerID, canInstall: allowed, installing: installingAppUpdate)
   }
 
   func syncAppUpdateControls(force: Bool = false) {
     guard pageReady || appInstallButton != nil else { return }
     let state = appUpdateControls
-    appInstallButton?.isEnabled = state.canInstall
+    if let button = appInstallButton {
+      button.isEnabled = state.canInstall && button.identifier?.rawValue == state.offerID
+    }
     guard pageReady, force || lastAppUpdateControls != state else { return }
     lastAppUpdateControls = state
-    web.callAsyncJavaScript("window.setAppUpdateVersion(version, build, enabled, installing)",
+    web.callAsyncJavaScript("window.setAppUpdateVersion(version, offerID, enabled, installing)",
       arguments: ["version": state.release?.version as Any? ?? NSNull(),
-        "build": state.offeredBuild as Any? ?? NSNull(),
+        "offerID": state.offerID as Any? ?? NSNull(),
         "enabled": state.canInstall, "installing": state.installing], in: nil, in: .page) { _ in }
   }
 
@@ -46,14 +48,15 @@ extension DesktopApp {
       switch result {
       case .available(let release):
         alert.messageText = String(format: NSLocalizedString("BrewPeek %@ is available.", comment: ""), release.version)
-        if self.appUpdateControls.offeredBuild != nil {
+        if let offerID = self.appUpdateControls.offerID {
           let button = alert.addButton(withTitle: NSLocalizedString("Update", comment: ""))
+          button.identifier = NSUserInterfaceItemIdentifier(offerID)
           self.appInstallButton = button
           button.isEnabled = self.appUpdateControls.canInstall
           alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
           alert.beginSheetModal(for: self.window) { response in
             self.appInstallButton = nil
-            if response == .alertFirstButtonReturn { self.installAppUpdate(build: release.build) }
+            if response == .alertFirstButtonReturn { self.installAppUpdate(offerID: offerID) }
           }
           return
         }
@@ -68,9 +71,9 @@ extension DesktopApp {
     syncAppUpdateControls()
   }
 
-  func installAppUpdate(build: String) {
+  func installAppUpdate(offerID: String) {
     let state = appUpdateControls
-    guard state.canInstall, let release = state.release, release.build == build else { return }
+    guard state.canInstall, let release = state.release, state.offerID == offerID else { return }
     installingAppUpdate = true
     do {
       try sparkle.install(release) { [weak self] action in

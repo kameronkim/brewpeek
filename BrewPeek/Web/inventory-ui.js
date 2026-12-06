@@ -5,14 +5,14 @@ let installingAppUpdate = false;
 let nativeAppInstallEnabled = false;
 const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
-  if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', build: appInstallButton.dataset.build});
+  if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
-window.setAppUpdateVersion = function (version, build, enabled, installing = false) {
+window.setAppUpdateVersion = function (version, offerID, enabled, installing = false) {
   const label = $('app-update-version');
   label.textContent = version ? version + ' available' : '';
   label.hidden = !version;
-  appInstallButton.hidden = !version || !build;
-  appInstallButton.dataset.build = build || '';
+  appInstallButton.hidden = !version || !offerID;
+  appInstallButton.dataset.offerId = offerID || '';
   nativeAppInstallEnabled = Boolean(enabled);
   appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
   appInstallButton.textContent = installing ? 'Updating…' : 'Update';

@@ -25,7 +25,7 @@ extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
     if action == "installAppUpdate" {
-      if let build = request["build"] as? String { installAppUpdate(build: build) }
+      if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
       return
     }
     guard !installingAppUpdate else { return }

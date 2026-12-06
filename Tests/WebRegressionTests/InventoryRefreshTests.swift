@@ -78,7 +78,8 @@ final class InventoryRefreshTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: id) }
     let app = DesktopApp(output: directory.appendingPathComponent("inventory.json"), preferences: defaults)
     app.sparkle = SparkleAppUpdater(bundle: try XCTUnwrap(Bundle(url: contents.deletingLastPathComponent())))
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }) {
+    var feed = "production"
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { feed }) {
       $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     }
     app.appUpdates.check(manual: false) { _, _ in }
@@ -86,6 +87,8 @@ final class InventoryRefreshTests: XCTestCase {
     app.web = page.web
     app.pageReady = true
     let nativeButton = NSButton()
+    let originalID = try XCTUnwrap(app.appUpdateControls.offerID)
+    nativeButton.identifier = NSUserInterfaceItemIdentifier(originalID)
     app.appInstallButton = nativeButton
     func verifyBlocked(_ blocked: Bool, line: UInt = #line) throws {
       XCTAssertEqual(app.appUpdateControls.canInstall, !blocked, line: line)
@@ -96,7 +99,7 @@ final class InventoryRefreshTests: XCTestCase {
     try verifyBlocked(false)
     app.auxiliaryBusy = true
     try verifyBlocked(true)
-    app.installAppUpdate(build: "12")
+    app.installAppUpdate(offerID: originalID)
     XCTAssertFalse(app.installingAppUpdate)
     app.auxiliaryBusy = false
     app.operation.phase = .preparing
@@ -117,11 +120,11 @@ final class InventoryRefreshTests: XCTestCase {
     try verifyBlocked(true)
     app.webRecovery.finishRecovery()
     try verifyBlocked(false)
-    app.installAppUpdate(build: "stale")
+    app.installAppUpdate(offerID: "stale")
     XCTAssertFalse(app.installingAppUpdate)
     try page.run("$('app-update-install').click(); return true;")
     try page.wait { !page.messages.values.isEmpty }
-    XCTAssertEqual(page.messages.values.first as? [String: String], ["action": "installAppUpdate", "build": "12"])
+    XCTAssertEqual(page.messages.values.first as? [String: String], ["action": "installAppUpdate", "offerID": originalID])
 
     app.installingAppUpdate = true
     try verifyBlocked(true)
@@ -134,6 +137,20 @@ final class InventoryRefreshTests: XCTestCase {
     XCTAssertEqual(page.messages.values.count, 1)
     app.installingAppUpdate = false
     try verifyBlocked(false)
+
+    // Both feeds offer the same release. Only the newly displayed offer can be approved.
+    feed = "testing"
+    app.appUpdates.check(manual: false) { _, _ in }
+    app.syncAppUpdateControls()
+    let replacementID = try XCTUnwrap(app.appUpdateControls.offerID)
+    XCTAssertNotEqual(originalID, replacementID)
+    XCTAssertFalse(nativeButton.isEnabled)
+    XCTAssertTrue(app.appUpdateControls.canInstall)
+    try app.handleUpdate(XCTUnwrap(page.messages.values.first))
+    XCTAssertFalse(app.installingAppUpdate)
+    try page.run("$('app-update-install').click(); return true;")
+    try page.wait { page.messages.values.count == 2 }
+    XCTAssertEqual(page.messages.values.last as? [String: String], ["action": "installAppUpdate", "offerID": replacementID])
   }
 
   func testRefreshSearchSortAndSecurityPatchPreserveInventoryState() throws {
