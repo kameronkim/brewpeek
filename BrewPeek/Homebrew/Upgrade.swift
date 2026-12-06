@@ -171,17 +171,14 @@ final class Upgrade {
     _ names: [String], batch: [UpgradePackage], installed: [UpgradePackage], control: UpgradePreparation
   ) throws -> [UpgradePackage] {
     let targets = try names.map { try Self.previewMatch($0, in: batch, installed: installed) }
-    let arguments = zip(names, targets).map { name, target in target?.argument ?? name }
-    // A fully qualified external name may still denote both a Formula and a Cask.
+    // External taps can publish a Formula and a Cask at the same qualified name.
     var queries: [String: Set<String>] = [:]
-    for (argument, target) in zip(arguments, targets) {
-      let flag: String
-      if let target, installed.contains(where: { $0.argument == argument && $0.type != target.type }) {
-        flag = "--" + target.type
+    for (name, target) in zip(names, targets) {
+      if let target, target.fullName.contains("/") {
+        queries["--" + target.type, default: []].insert(target.argument)
       } else {
-        flag = ""
+        queries["", default: []].insert(target?.argument ?? name)
       }
-      queries[flag, default: []].insert(argument)
     }
     var candidates: [UpgradePackage] = []
     for flag in queries.keys.sorted() {
@@ -264,9 +261,11 @@ final class Upgrade {
           "Homebrew excluded the selected packages from the update plan. They may already be current or pinned.\n"
           + output)
     }
-    return UpgradePlan(
-      selected: actionable, packages: Self.explainRelationships(packages),
-      excluded: selected.filter { p in !actionable.contains(where: { $0.id == p.id }) }.map(\.name))
+    let selectedByName = Dictionary(grouping: selected, by: \.name)
+    let excluded = selected.filter { !actionableIDs.contains($0.id) }.map { package in
+      selectedByName[package.name]?.count == 1 ? package.name : "\(package.argument) (\(package.type))"
+    }
+    return UpgradePlan(selected: actionable, packages: Self.explainRelationships(packages), excluded: excluded)
   }
 
   func execute(_ plan: UpgradePlan, quitApps: Set<QuitCaskApp> = [], event: @escaping (Record) -> Void) throws -> Record {

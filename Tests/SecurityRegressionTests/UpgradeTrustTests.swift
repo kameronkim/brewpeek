@@ -10,6 +10,7 @@ final class UpgradeTrustTests: XCTestCase {
       let before = try Data(contentsOf:f.workspace.root.appendingPathComponent("states"))
       let plan = try Upgrade(brew:f.brew).prepare(keys:f.keys)
       XCTAssertEqual(plan.selected.count,2)
+      XCTAssertTrue(f.commands.contains(["info", "--json=v2", "--cask", "vendor/tools/app"]))
       XCTAssertTrue(plan.selected.allSatisfy { $0.upgradeArgument.hasPrefix(f.workspace.root.path) })
       XCTAssertEqual(try Data(contentsOf:f.workspace.root.appendingPathComponent("states")),before)
       XCTAssertFalse(FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("implicit-write").path))
@@ -28,6 +29,7 @@ final class UpgradeTrustTests: XCTestCase {
     let plan = try Upgrade(brew: f.brew).prepare(keys: ["formula:alpha", "formula:vendor/tools/alpha"])
     XCTAssertEqual(plan.packages.map(\.id), ["formula:alpha"])
     XCTAssertEqual(plan.selected.map(\.id), ["formula:alpha"])
+    XCTAssertEqual(plan.excluded, ["vendor/tools/alpha (formula)"])
     XCTAssertTrue(f.commands.contains(["info", "--json=v2", "homebrew/core/alpha"]))
     XCTAssertThrowsError(try Upgrade(brew: f.brew).prepare(keys: ["formula:vendor/tools/alpha"])) { error in
       XCTAssertTrue(error.localizedDescription.contains("excluded the selected packages"))
