@@ -91,12 +91,10 @@ function matches(p, query, scope) {
       (scope === 'dependency' && p.type === 'formula' && !p.leaf))
   );
 }
+const packageCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 function compare(a, b) {
   const get = (p) => (state.sort === 'status' ? status(p) : (p[state.sort] ?? ''));
-  const v = String(get(a)).localeCompare(String(get(b)), undefined, {
-    numeric: true,
-    sensitivity: 'base'
-  });
+  const v = packageCollator.compare(String(get(a)), String(get(b)));
   return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
 }
 function field(label, content, wide = false) {
