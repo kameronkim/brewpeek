@@ -4,6 +4,31 @@ import XCTest
 
 /// Migrated from SecurityBackgroundChecks, with fresh native state for each scenario.
 final class SecurityBackgroundTests: XCTestCase {
+  func testUpdateResultCanBeDeliveredBeforeSecurityAndReopenedWithCompletedReport() throws {
+    let f = try BackgroundSecurityFixture()
+    var result: Record = ["kind": "result"]
+    OperationInventory.append(to: &result, inventory: Inventory(brew: f.brew),
+      destination: f.workspace.inventory, invalidatingSizes: [], deferSecurity: true)
+    let snapshot = try XCTUnwrap(result["snapshot"] as? Record)
+    XCTAssertEqual(f.scans, 0)
+    XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "succeeded")
+    let reopened = InventoryStore.displaySnapshot(try f.saved())
+    XCTAssertEqual((reopened["securityCheck"] as? Record)?["status"] as? String, "checking")
+    try f.workspace.write("delayed", "")
+    defer { try? f.workspace.write("release", "") }
+    f.app.observeSecuritySnapshot(reopened)
+    f.app.startSecurityRefresh(reopened, using: Inventory(brew: f.brew))
+    try f.wait { f.scans == 1 }
+    XCTAssertFalse(f.app.busy)
+    XCTAssertNil(f.app.security.latest)
+    try f.workspace.write("release", "")
+    try f.wait { f.app.security.latest != nil }
+    let completed = try f.saved()
+    XCTAssertEqual(completed["snapshotID"] as? String, snapshot["snapshotID"] as? String)
+    XCTAssertEqual((completed["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+    XCTAssertNil(completed["securityRevision"])
+  }
+
   func testIndependentTrustRescanRemainsNonblocking() throws {
     let f = try BackgroundSecurityFixture()
     XCTAssertFalse(f.commands.contains("help vulns")); XCTAssertEqual(f.scans,0)

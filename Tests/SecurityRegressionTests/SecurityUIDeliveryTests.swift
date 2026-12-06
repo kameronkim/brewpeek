@@ -73,6 +73,23 @@ final class SecurityUIDeliveryTests: XCTestCase {
     XCTAssertEqual(f.writes.count, 2)
   }
 
+  func testSecurityDeliveryPreservesOpenUpdateResult() throws {
+    let page = try Page()
+    try page.run(setup)
+    XCTAssertEqual(try page.run(#"""
+      const name = 'fixture-20';
+      receiveUpdate({kind:'result', verified:true, snapshot:fixtureSnapshot('updated'),
+        packages:[{id:'formula:'+name, name, type:'formula', outcome:'updated', actualVersion:'2'}]});
+      const results = document.querySelector('#operation details');
+      if (!results || !document.getElementById('security-filter').hidden) return false;
+      results.open = true;
+      setSecurityCheck(fixtureReport('succeeded',name),'updated',1);
+      return results.isConnected && results.open && updateMode === 'result' &&
+        !document.getElementById('security-filter').hidden &&
+        !!document.querySelector('[data-key="formula:fixture-20"] .security-label');
+      """#) as? Bool, true)
+  }
+
   func testDelayedSameSnapshotDeliveryCannotOverwriteNewerUIOrMoveView() throws {
     let p = try Page(); try p.run(setup)
     let result = try p.run(#"""

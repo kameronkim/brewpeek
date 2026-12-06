@@ -105,6 +105,9 @@ enum InventoryStore {
       case "succeeded", "incomplete":
         if let report = check["report"] as? Record, FormulaSecurity.validReport(report) { break }
         value.removeValue(forKey: "securityCheck")
+      case "checking" where value["securityRevision"] is String &&
+        value["securityRevision"] as? String == value["snapshotID"] as? String:
+        value["securityCheck"] = ["scope": "formulae", "status": status]
       case "failed", "unsupported":
         value["securityCheck"] = ["scope": "formulae", "status": status]
       default: value.removeValue(forKey: "securityCheck")

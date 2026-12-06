@@ -112,13 +112,11 @@ extension DesktopApp {
     let destination = output
     DispatchQueue.global(qos: .utility).async {
       let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: version)
-      if let revision = context.revision {
-        do {
-          try InventoryStore.saveSecurity(report, snapshotID: context.id, revision: revision, to: destination) {
-            !inventory.isCancelled
-          }
-        } catch { NSLog("Could not cache the security result after trust approval: %@", error.localizedDescription) }
-      }
+      // A post-update scan starts with the snapshot ID as its revision. Trust changes replace it.
+      do {
+        try InventoryStore.saveSecurity(report, snapshotID: context.id, revision: context.revision ?? context.id,
+          to: destination) { !inventory.isCancelled }
+      } catch { NSLog("Could not cache the security result: %@", error.localizedDescription) }
       DispatchQueue.main.async {
         self.publishSecurityReport(report, context: context, owner: owner)
       }
