@@ -148,12 +148,34 @@ function paintResult(result) {
     if (!target || (uninstall && (pending || target !== result.packages[0].id || p.actualVersion === 'Not installed'))) return '';
     return `<button class="subtle-btn" data-retry="${esc(target)}"${!versions && !uninstall ? ' data-update-retry' : ''}>Retry</button>`;
   }
+  function issueRow(p) {
+    return `<div class="issue-item"><div><strong>${resultName(p)}</strong><p>${esc(p.message)}</p></div>${retryButton(p)}</div>`;
+  }
+  const versionLabel = versions ? 'Version' : uninstall ? 'Registration' : 'Installed';
+  function resultRow(p) {
+    return `<li><div>${resultName(p)}</div><span>${esc(p.message)}<small class="dependency-note">${versionLabel}: ${esc(p.actualVersion)}</small>${reopenButtons(result, p.id)}</span></li>`;
+  }
   const notices = [];
   if (result.reopenWarning) notices.push(result.reopenWarning);
   if (!result.verified) notices.push(uninstall ? 'Package registrations could not be checked.' : 'Installed versions could not be checked.');
   if (result.refreshError) notices.push('Inventory refresh failed; use Refresh to try again.');
-  $('operation').innerHTML =
-    `<section class="operation">${notices.length ? `<p role="status">${notices.map(esc).join(' ')}</p>` : ''}${result.commandWarning ? `<p role="status">${esc(result.commandWarning)}</p>` : ''}${result.recoveryError ? `<p role="status">${esc(result.recoveryError)}</p>` : ''}${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}${result.recoveryID ? `<div class="dialog-actions recovery-actions">${pending ? '<button class="subtle-btn" id="retry-cleanup">Retry cleanup</button>' : ''}<button class="subtle-btn" id="discard-cleanup">Discard pending cleanup</button></div>${pending ? '<p>Remaining dependencies are checked again before removal. The task stays saved if the app closes.</p>' : ''}` : ''}${issues.length ? `<div class="issues">${issues.map((p) => `<div class="issue-item"><div><strong>${resultName(p)}</strong><p>${esc(p.message)}</p></div>${retryButton(p)}</div>`).join('')}</div>` : ''}<details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map((p) => `<li><div>${resultName(p)}</div><span>${esc(p.message)}<small class="dependency-note">${versions ? 'Version' : uninstall ? 'Registration' : 'Installed'}: ${esc(p.actualVersion)}</small>${reopenButtons(result, p.id)}</span></li>`).join('')}</ul></details><details id="result-log"><summary>Show activity</summary><pre></pre></details>${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}</section>`;
+  const recoveryActions = result.recoveryID ? `
+    <div class="dialog-actions recovery-actions">
+      ${pending ? '<button class="subtle-btn" id="retry-cleanup">Retry cleanup</button>' : ''}
+      <button class="subtle-btn" id="discard-cleanup">Discard pending cleanup</button>
+    </div>
+    ${pending ? '<p>Remaining dependencies are checked again before removal. The task stays saved if the app closes.</p>' : ''}` : '';
+  $('operation').innerHTML = `<section class="operation">
+    ${notices.length ? `<p role="status">${notices.map(esc).join(' ')}</p>` : ''}
+    ${result.commandWarning ? `<p role="status">${esc(result.commandWarning)}</p>` : ''}
+    ${result.recoveryError ? `<p role="status">${esc(result.recoveryError)}</p>` : ''}
+    ${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}
+    ${recoveryActions}
+    ${issues.length ? `<div class="issues">${issues.map(issueRow).join('')}</div>` : ''}
+    <details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map(resultRow).join('')}</ul></details>
+    <details id="result-log"><summary>Show activity</summary><pre></pre></details>
+    ${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}
+  </section>`;
   renderOperationSummary(versions ? 'VERSION CLEANUP RESULTS' : uninstall ? 'UNINSTALL RESULTS' : 'UPDATE RESULTS', recoveryTitle || summary, false);
   for (const button of document.querySelectorAll('[data-reopen]')) {
     button.onclick = () => postUpdate({
