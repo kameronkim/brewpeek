@@ -1,6 +1,35 @@
 import Cocoa
 
 extension DesktopApp {
+  func cancelUpdatePreparation() {
+    if operation.isPreparing || !busy { operation.quitRequests.removeAll() }
+    operation.blockedUpdateToken = nil
+    if operation.isPreparing {
+      // Keep ownership until the worker acknowledges cancellation; do not admit another task yet.
+      operation.cancelledRequestID = operation.requestID
+      operation.plan = nil
+      operation.control?.cancel()
+    } else if !busy {
+      operation.requestID = nil
+      operation.plan = nil
+      sendUpdate(["kind": "cancelled"])
+    }
+  }
+
+  /// Register read-only work before notifying the web UI, on the main queue.
+  func beginPackagePreparation(
+    requestID: String, rechecking: Bool = false,
+    operation: String? = nil, message: String? = nil
+  ) -> UpgradePreparation {
+    reportLoadID = nil
+    let control = self.operation.beginPreparation(requestID: requestID, rechecking: rechecking)
+    var event: Record = ["kind": "checking", "requestID": requestID]
+    if let operation { event["operation"] = operation }
+    if let message { event["message"] = message }
+    sendUpdate(event)
+    return control
+  }
+
   /// The worker owns the lock; only its current request may publish a plan or failure.
   func preparePackagePlan(
     requestID: String, operation: String,
@@ -64,6 +93,33 @@ extension DesktopApp {
     operation.phase = .running
     operation.control = nil
     sendUpdate(["kind": "started", "plan": record, "requestID": requestID])
+    return true
+  }
+
+  /// Runs on the main queue, including the final cancellation gate before mutation.
+  func isCurrentPreparation(_ requestID: String) -> Bool {
+    operation.ownsPreparation(requestID)
+  }
+
+  func finishPreparation(_ requestID: String) -> Bool {
+    switch operation.finishPreparation(requestID) {
+    case .obsolete: return false
+    case .cancelled:
+      sendUpdate(["kind": "cancelled", "requestID": requestID])
+      return false
+    case .ready: return true
+    }
+  }
+  /// Complete only the operation that still owns the native state, on the main queue.
+  @discardableResult
+  func finishPackageOperation(_ event: Record, requestID: String) -> Bool {
+    guard operation.requestID == requestID else { return false }
+    if operation.isPreparing, !finishPreparation(requestID) { return false }
+    guard operation.complete(requestID) else { return false }
+    var completed = event
+    completed["requestID"] = requestID
+    sendUpdate(completed)
+    finishInterruptedSecurity(hasFreshSnapshot: completed["snapshot"] is Record)
     return true
   }
 }

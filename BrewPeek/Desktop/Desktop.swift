@@ -1,34 +1,6 @@
 import Cocoa
 import WebKit
 
-enum PackageOperationPhase {
-  case idle
-  case preparing
-  case rechecking
-  case running
-
-  var isPreparing: Bool { self == .preparing || self == .rechecking }
-  var isExecuting: Bool { self == .rechecking || self == .running }
-}
-
-enum PackageOperationPlan {
-  case update(UpgradePlan)
-  case trust(UpgradeTrustPlan)
-  case uninstall(PackageRemovalPlan)
-  case cleanup(CleanupPlan)
-  case versions(VersionCleanupPlan)
-
-  var record: Record {
-    switch self {
-    case .update(let plan): return plan.record
-    case .trust(let plan): return plan.record
-    case .uninstall(let plan): return plan.record
-    case .cleanup(let plan): return plan.record
-    case .versions(let plan): return plan.record
-    }
-  }
-}
-
 final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   NSMenuItemValidation, WKScriptMessageHandler, NSWindowDelegate
 {
