@@ -62,6 +62,8 @@ function restoreInventoryFocus(focus) {
   if (focus.selection && element.matches('textarea')) element.setSelectionRange(...focus.selection);
 }
 function captureInventoryView() {
+  const view = { x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus() };
+  if (view.y <= 0) return view;
   const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
   const summary = $('operation-summary');
   const summaryRect = summary?.hidden === false ? summary.getBoundingClientRect() : null;
@@ -84,27 +86,23 @@ function captureInventoryView() {
   };
   const focused = document.activeElement?.closest('.package-row');
   const index = focused && visible(focused) ? rows.indexOf(focused) : rows.findIndex(visible);
-  const anchors =
+  view.anchors =
     index < 0
       ? []
       : rows
           .slice(index)
           .concat(rows.slice(0, index).reverse())
           .map((row) => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
-  return {
-    x: scrollX,
-    y: scrollY,
-    anchors: scrollY > 0 ? anchors : [],
-    focus: captureInventoryFocus()
-  };
+  return view;
 }
 function restoreInventoryView(view) {
-  const rows = new Map(
-    [...document.querySelectorAll('.package-row')].map((r) => [r.dataset.key, r])
-  );
-  const anchor = view.anchors.find((a) => rows.has(a.key));
-  const row = anchor && rows.get(anchor.key);
-  scrollTo(view.x, row ? scrollY + row.getBoundingClientRect().top - anchor.top : view.y);
+  let y = view.y;
+  if (view.anchors.length) {
+    const rows = new Map([...document.querySelectorAll('.package-row')].map(r => [r.dataset.key, r]));
+    const anchor = view.anchors.find(a => rows.has(a.key));
+    if (anchor) y = scrollY + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
+  }
+  scrollTo(view.x, y);
   restoreInventoryFocus(view.focus);
 }
 function refreshInventoryStatus() {
