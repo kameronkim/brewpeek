@@ -144,11 +144,14 @@ struct WebRecoveryState {
     isLoading = false
   }
 
-  /// Keep retained result/retry context; only the recovery attempt has finished.
-  mutating func finishRecovery() {
+  /// Keep a displayed preparation error while its request still awaits Retry or Cancel.
+  mutating func finishRecovery(retainingErrorFor requestID: String? = nil) {
     isRestoring = false
     isRecovering = false
     isLoading = false
-    pendingEvent = nil
+    if requestID == nil || pendingEvent?["kind"] as? String != "error"
+      || pendingEvent?["requestID"] as? String != requestID {
+      pendingEvent = nil
+    }
   }
 }

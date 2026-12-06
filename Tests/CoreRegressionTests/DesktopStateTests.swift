@@ -55,6 +55,27 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertNil(web.pendingEvent); XCTAssertNil(web.lastResult)
   }
 
+  func testRepeatedRecoveryPreservesOwnedPreparationErrorUntilCancelled() throws {
+    _ = NSApplication.shared
+    let workspace = try CoreWorkspace()
+    let app = DesktopApp(output: workspace.url("inventory.json"))
+    app.webRecovery.keys = ["formula:fixture"]
+    _ = app.beginPackagePreparation(requestID: "pending", operation: "update")
+    XCTAssertTrue(app.finishPreparation("pending"))
+    app.sendUpdate(["kind": "error", "requestID": "pending", "message": "Fixture failure"])
+    for _ in 0..<2 {
+      app.webRecovery.beginRecovery()
+      let events = app.webRecovery.replayEvents(plan: app.operation.plan, requestID: app.operation.requestID)
+      XCTAssertEqual(events.compactMap { $0["kind"] as? String }, ["checking", "error"])
+      XCTAssertEqual(events.last?["requestID"] as? String, "pending")
+      XCTAssertEqual(events.last?["retryKeys"] as? [String], ["formula:fixture"])
+      app.webRecovery.finishRecovery(retainingErrorFor: app.operation.requestID)
+    }
+    app.handleUpdate(["action": "cancel"])
+    XCTAssertNil(app.operation.requestID)
+    XCTAssertTrue(app.webRecovery.replayEvents(plan: nil, requestID: nil).isEmpty)
+  }
+
   func testNativeCancellationAcknowledgementStaleCallbacksAndRecoveryGate() throws {
     _ = NSApplication.shared
     let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
