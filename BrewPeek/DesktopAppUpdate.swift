@@ -47,7 +47,7 @@ extension DesktopApp {
       case .available(let release):
         alert.messageText = String(format: NSLocalizedString("BrewPeek %@ is available.", comment: ""), release.version)
         if self.appUpdateControls.offeredBuild != nil {
-          let button = alert.addButton(withTitle: NSLocalizedString("Update & Restart", comment: ""))
+          let button = alert.addButton(withTitle: NSLocalizedString("Update", comment: ""))
           self.appInstallButton = button
           button.isEnabled = self.appUpdateControls.canInstall
           alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))

@@ -15,7 +15,7 @@ window.setAppUpdateVersion = function (version, build, enabled, installing = fal
   appInstallButton.dataset.build = build || '';
   nativeAppInstallEnabled = Boolean(enabled);
   appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
-  appInstallButton.textContent = installing ? 'Updating…' : 'Update & Restart';
+  appInstallButton.textContent = installing ? 'Updating…' : 'Update';
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;
     syncActionAvailability();

@@ -58,6 +58,6 @@
 "Waiting for Homebrew to finish…" = "Waiting for Homebrew to finish…";
 "Restoring BrewPeek…" = "Restoring BrewPeek…";
 
-"Update & Restart" = "Update & Restart";
+"Update" = "Update";
 "The available update changed. Check for updates again." = "The available update changed. Check for updates again.";
 "The update feed signature could not be verified." = "The update feed signature could not be verified.";
