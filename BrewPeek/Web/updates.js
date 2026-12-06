@@ -529,7 +529,7 @@ window.receiveUpdate = function (event) {
       else {
         clearOperationSummary();
         $('operation').innerHTML =
-          `<section class="operation"><div class="eyebrow">${operationKind === 'uninstall' ? 'UNINSTALL UNAVAILABLE' : 'UPDATE UNAVAILABLE'}</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
+          `<section class="operation"><div class="eyebrow">OPERATION FAILED</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
       }
       if ($('retry-check'))
         $('retry-check').onclick = () => retryOperation($('retry-check'));
