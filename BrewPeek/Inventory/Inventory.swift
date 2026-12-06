@@ -297,6 +297,73 @@ final class Inventory {
     return requested.boolValue
   }
 
+  private func caskRecord(
+    _ item: InstalledCaskInfo, caskroom: String, availableVersion: String?, noteIDs: [String]?,
+    invalidateSize: Bool, sizeRequests: inout [InventorySizeRequest]
+  ) -> Record {
+    let cask = item.raw
+    let name = item.name
+    let id = "cask:" + item.fullName
+    let installation: Record = [
+      "installed": cask["installed"] ?? null,
+      "installedTime": cask["installed_time"] ?? null,
+    ]
+    sizeRequests.append(
+      InventorySizeRequest(
+        path: caskroom + "/" + name, metadata: installation,
+        force: invalidateSize))
+    var apps: [Record] = []
+    var appCategories = Set<String>()
+    var expected = false
+    for path in CaskApps.paths(cask, caskroom: caskroom) {
+      expected = true
+      if let data = try? Data(contentsOf: URL(fileURLWithPath: path + "/Contents/Info.plist")),
+        let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil))
+          as? Record
+      {
+        if let category = CaskApps.category(for: plist["LSApplicationCategoryType"] as? String) {
+          appCategories.insert(category)
+        }
+        var watchedPaths = ["Contents/Info.plist"]
+        if let executable = plist["CFBundleExecutable"] as? String,
+          !executable.isEmpty, executable != ".", executable != "..",
+          !executable.contains("/")
+        {
+          watchedPaths.append("Contents/MacOS/" + executable)
+        }
+        sizeRequests.append(
+          InventorySizeRequest(
+            path: path,
+            metadata: [
+              "installation": installation,
+              "version": plist["CFBundleShortVersionString"] ?? null,
+              "build": plist["CFBundleVersion"] ?? null,
+            ], force: invalidateSize, watchedPaths: watchedPaths))
+        apps.append([
+          "path": path,
+          "version": plist["CFBundleShortVersionString"] ?? plist["CFBundleVersion"] ?? null,
+          "kib": null,
+        ])
+      }
+    }
+    let version = item.versions.joined(separator: ", ")
+    let names = cask["name"] as? [String] ?? [name]
+    let category = appCategories.count > 1 ? "Other" : (appCategories.first ?? "Other")
+    var record: Record = [
+      "id": id,
+      "name": name, "displayName": names.joined(separator: " / "), "version": version,
+      "availableVersion": nullable(availableVersion),
+      "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
+      "category": category, "leaf": false,
+      "direct": Self.directlyRequestedCask(name, caskroom: caskroom), "homepage": cask["homepage"] ?? null,
+      "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
+      "paths": [caskroom + "/" + name], "size": null,
+      "apps": apps, "appExpected": expected,
+    ]
+    if let ids = noteIDs { record["formerNoteIDs"] = ids }
+    return withDeprecation(record, from: cask)
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
     installedInfo: Record? = nil, notesFile: URL? = nil
@@ -360,69 +427,10 @@ final class Inventory {
       if let ids = formerNotes[id] { record["formerNoteIDs"] = ids }
       formulas.append(withDeprecation(record, from: formula))
     }
-    var applications: [Record] = []
-    for item in casks {
-      let cask = item.raw
-      let name = item.name
+    var applications = casks.map { item in
       let id = "cask:" + item.fullName
-      let installation: Record = [
-        "installed": cask["installed"] ?? null,
-        "installedTime": cask["installed_time"] ?? null,
-      ]
-      sizeRequests.append(
-        InventorySizeRequest(
-          path: caskroom + "/" + name, metadata: installation,
-          force: invalidatingSizes.contains(id)))
-      var apps: [Record] = []
-      var appCategories = Set<String>()
-      var expected = false
-      for path in CaskApps.paths(cask, caskroom: caskroom) {
-        expected = true
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: path + "/Contents/Info.plist")),
-          let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil))
-            as? Record
-        {
-          if let category = CaskApps.category(for: plist["LSApplicationCategoryType"] as? String) {
-            appCategories.insert(category)
-          }
-          var watchedPaths = ["Contents/Info.plist"]
-          if let executable = plist["CFBundleExecutable"] as? String,
-            !executable.isEmpty, executable != ".", executable != "..",
-            !executable.contains("/")
-          {
-            watchedPaths.append("Contents/MacOS/" + executable)
-          }
-          sizeRequests.append(
-            InventorySizeRequest(
-              path: path,
-              metadata: [
-                "installation": installation,
-                "version": plist["CFBundleShortVersionString"] ?? null,
-                "build": plist["CFBundleVersion"] ?? null,
-              ], force: invalidatingSizes.contains(id), watchedPaths: watchedPaths))
-          apps.append([
-            "path": path,
-            "version": plist["CFBundleShortVersionString"] ?? plist["CFBundleVersion"] ?? null,
-            "kib": null,
-          ])
-        }
-      }
-      let version = item.versions.joined(separator: ", ")
-      let names = cask["name"] as? [String] ?? [name]
-      let category = appCategories.count > 1 ? "Other" : (appCategories.first ?? "Other")
-      var record: Record = [
-        "id": id,
-        "name": name, "displayName": names.joined(separator: " / "), "version": version,
-        "availableVersion": nullable(updates.casks[name]),
-        "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
-        "category": category, "leaf": false,
-        "direct": Self.directlyRequestedCask(name, caskroom: caskroom), "homepage": cask["homepage"] ?? null,
-        "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
-        "paths": [caskroom + "/" + name], "size": null,
-        "apps": apps, "appExpected": expected,
-      ]
-      if let ids = formerNotes[id] { record["formerNoteIDs"] = ids }
-      applications.append(withDeprecation(record, from: cask))
+      return caskRecord(item, caskroom: caskroom, availableVersion: updates.casks[item.name],
+        noteIDs: formerNotes[id], invalidateSize: invalidatingSizes.contains(id), sizeRequests: &sizeRequests)
     }
     sizeRequests += [
       InventorySizeRequest(path: cellar, metadata: [:]),
