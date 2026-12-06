@@ -367,6 +367,24 @@ final class Inventory {
     return withDeprecation(record, from: cask)
   }
 
+  private typealias MacEnvironment = (architecture: String, version: String, build: String)
+  private static var cachedMacEnvironment: MacEnvironment?
+  private static let macEnvironmentLock = NSLock()
+
+  private func macEnvironment() throws -> MacEnvironment {
+    Self.macEnvironmentLock.lock()
+    defer { Self.macEnvironmentLock.unlock() }
+    try checkCancellation()
+    if let cached = Self.cachedMacEnvironment { return cached }
+    let value: MacEnvironment = (
+      try run("/usr/bin/uname", ["-m"]),
+      try run("/usr/bin/sw_vers", ["-productVersion"]),
+      try run("/usr/bin/sw_vers", ["-buildVersion"])
+    )
+    Self.cachedMacEnvironment = value
+    return value
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
     installedInfo: Record? = nil, notesFile: URL? = nil
@@ -471,12 +489,13 @@ final class Inventory {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy.MM.dd HH:mm z"
+    let mac = try macEnvironment()
     let environment: Record = [
       "updated": formatter.string(from: Date()), "prefix": prefix,
       "brewVersion": try run(brew, ["--version"]),
-      "architecture": try run("/usr/bin/uname", ["-m"]),
-      "macOS": try run("/usr/bin/sw_vers", ["-productVersion"]),
-      "build": try run("/usr/bin/sw_vers", ["-buildVersion"]),
+      "architecture": mac.architecture,
+      "macOS": mac.version,
+      "build": mac.build,
       "cellarSize": nullable(sizes.values[cellar]),
       "caskSize": nullable(sizes.values[caskroom]),
     ]
