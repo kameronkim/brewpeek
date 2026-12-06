@@ -12,7 +12,8 @@ struct QuitCaskApp: Hashable {
     var targets: [String: Record] = [:]
     for app in quitApps where updatedIDs.contains(app.packageID) {
       guard let cask = installed[app.packageID], cask.type == "cask",
-        let path = cask.apps.first(where: { CaskApps.matches($0, running: URL(fileURLWithPath: app.path)) }),
+        let quitIdentity = CaskApps.AppIdentity(path: app.path),
+        let path = cask.apps.first(where: { CaskApps.AppIdentity(path: $0)?.matches(quitIdentity) == true }),
         let url = installedURL(path: path, bundleID: app.bundleID)
       else { continue }
       targets[UUID().uuidString] = [

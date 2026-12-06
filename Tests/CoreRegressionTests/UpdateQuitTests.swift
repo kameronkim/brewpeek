@@ -28,6 +28,24 @@ final class UpdateQuitTests: XCTestCase {
     app.handleUpdate(["action": "scheduleQuit", "requestID": request ?? id, "reopen": reopen])
   }
 
+  func testFreshCaskCheckFollowsRetargetedAlias() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: root) }
+    let a = root.appendingPathComponent("First.app"), b = root.appendingPathComponent("Second.app")
+    let alias = root.appendingPathComponent("Alias.app")
+    for url in [a,b] { try fm.createDirectory(at: url, withIntermediateDirectories: true) }
+    let first = try XCTUnwrap(CaskApps.AppIdentity(a)), second = try XCTUnwrap(CaskApps.AppIdentity(b))
+    try fm.createSymbolicLink(at: alias, withDestinationURL: a)
+    XCTAssertTrue(try XCTUnwrap(CaskApps.AppIdentity(path: alias.path)).matches(first))
+    try fm.removeItem(at: alias)
+    try fm.createSymbolicLink(at: alias, withDestinationURL: b)
+    let fresh = try XCTUnwrap(CaskApps.AppIdentity(path: alias.path))
+    XCTAssertFalse(fresh.matches(first))
+    XCTAssertTrue(fresh.matches(second))
+    XCTAssertNil(CaskApps.AppIdentity(path: "relative.app"))
+  }
+
   func testOnlyRunningUpdateCanScheduleAndOnlyConfirmedAppChoiceIsRemembered() throws {
     let app = try desktop()
     app.operation.phase = .running
