@@ -217,126 +217,14 @@ final class Upgrade {
       excluded: selected.filter { p in !actionable.contains(where: { $0.id == p.id }) }.map(\.name))
   }
 
-  /// Removing old kegs changes the aggregate receipt, but does not install anything new.
-  private static func onlyRemovedVersions(
-    before: UpgradePackage, after: UpgradePackage
-  ) -> Bool {
-    guard before.type == "formula", after.type == "formula",
-      before.current.count > after.current.count, !after.current.isEmpty
-    else { return false }
-    guard let oldReceipts = before.installationReceipts,
-      let newReceipts = after.installationReceipts,
-      oldReceipts.count == before.current.count, newReceipts.count == after.current.count
-    else { return false }
-    return Set(newReceipts).isSubset(of: Set(oldReceipts))
-  }
-
   func execute(_ plan: UpgradePlan, quitApps: Set<QuitCaskApp> = [], event: @escaping (Record) -> Void) throws -> Record {
     let before = try homebrew.installed()
-    let beforeByID = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
-    var items = plan.packages
-    var states = Dictionary(uniqueKeysWithValues: items.map { ($0.id, "Waiting for Homebrew") })
-    var sentStates = states
-    var packagesChanged = false
-    var touched = Set<String>()
-    var activityMatcher = PackageActivityMatcher()
-    var bufferedLines = UpdateLogBuffer()
-    var lastEvent = Date.distantPast
-    event(["kind": "progress", "packages": items.map(\.record), "states": states, "processed": 0])
-    func flushActivity() {
-      var update: Record = ["kind": "activity", "line": bufferedLines.text]
-      if packagesChanged {
-        update["packages"] = items.map(\.record)
-        packagesChanged = false
-      }
-      if states != sentStates {
-        update["states"] = states
-        update["processed"] = states.values.filter { $0 == "Awaiting verification" }.count
-        sentStates = states
-      }
-      event(update)
-      bufferedLines.removeAll()
-      lastEvent = Date()
-    }
+    let progress = UpgradeProgress(items: plan.packages, before: before, event: event)
     var commandLog = UpdateLogBuffer()
     var exitCode: Int32 = 0
     for arguments in try UpgradeTrust.commands(plan.selected, preview: false) {
       do {
-        let batch = try homebrew.command(arguments) { line in
-          let installing = line.contains("Installing")
-          let phase: String?
-          if installing || line.contains("Upgrading") || line.contains("Pouring") {
-            phase = "Installing…"
-          } else if line.contains("Downloading") || line.contains("Fetching") {
-            phase = "Downloading…"
-          } else if line.contains("successfully") || line.contains("🍺") {
-            phase = "Awaiting verification"
-          } else {
-            phase = nil
-          }
-          let heading = HomebrewDependencyHeading.parse(line)
-          if let heading {
-            let names = heading.names
-            for name in names {
-              let dependencyID = HomebrewPackages.relationshipID(name, type: "formula")
-              if !items.contains(where: { HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID }) {
-                let old = before.first(where: {
-                  HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID
-                })
-                let item = UpgradePackage(
-                  name: old?.name ?? name.split(separator: "/").last.map(String.init) ?? name,
-                  fullName: old?.fullName ?? HomebrewPackageName.formulaIdentity(name), type: "formula",
-                  current: old?.current ?? [], next: "", receipt: old?.receipt ?? "", apps: [],
-                  reason: "Detected during execution", dependencies: old?.dependencies ?? [],
-                  installationReceipts: old?.installationReceipts)
-                items.append(item)
-                packagesChanged = true
-                states[item.id] = "Waiting for Homebrew"
-              }
-            }
-            // Homebrew can reveal a new dependency before JSON metadata includes it.
-            let parentID = HomebrewPackages.relationshipID(heading.parent, type: "formula")
-            let parents = items.indices.filter {
-              HomebrewPackages.relationshipID(items[$0].fullName, type: items[$0].type) == parentID
-            }
-            if parents.count == 1, let parent = parents.first {
-              for name in names {
-                let dependency = HomebrewPackages.relationshipID(name, type: "formula")
-                if !items[parent].dependencies.contains(dependency) {
-                  items[parent].dependencies.append(dependency)
-                  packagesChanged = true
-                }
-              }
-            }
-            items = Self.explainRelationships(items)
-          }
-          // Output is activity, not proof of success. Percentages are intentionally not inferred.
-          if let phase {
-            let exactIDs = heading.map { heading in
-              Set(([heading.parent] + heading.names).map { HomebrewPackages.relationshipID($0, type: "formula") })
-            }
-            let ambiguousNames = Set(Dictionary(grouping: items, by: \.name).filter { $0.value.count > 1 }.keys)
-            for p in items {
-              let matches: Bool
-              if let exactIDs {
-                matches = exactIDs.contains(HomebrewPackages.relationshipID(p.fullName, type: p.type))
-              } else if ambiguousNames.contains(p.name) {
-                // Free-form activity cannot disambiguate a bare name shared by a Tap or Cask.
-                let qualified = p.fullName.contains("/") ? p.fullName
-                  : "homebrew/" + (p.type == "cask" ? "cask/" : "core/") + p.name
-                matches = activityMatcher.matches(qualified, in: line)
-              } else {
-                matches = activityMatcher.matches(p.fullName, in: line) || activityMatcher.matches(p.name, in: line)
-              }
-              guard matches else { continue }
-              states[p.id] = phase
-              if phase != "Downloading…" { touched.insert(p.id) }
-            }
-          }
-          if !bufferedLines.isEmpty { bufferedLines.append("\n") }
-          bufferedLines.append(line)
-          if Date().timeIntervalSince(lastEvent) >= 0.1 { flushActivity() }
-        }
+        let batch = try homebrew.command(arguments, streaming: progress.consume)
         commandLog.append(batch.1)
         if batch.0 != 0 { exitCode = batch.0 }
       } catch {
@@ -346,109 +234,9 @@ final class Upgrade {
         break
       }
     }
-    let result = (exitCode, commandLog.text)
-    if !bufferedLines.isEmpty { flushActivity() }
-    let commandWarning = result.0 == 0 ? ""
-      : "Homebrew exited with an error (code \(result.0)). Review activity for details."
+    progress.finish()
     event(["kind": "verifying"])
-    let after: [UpgradePackage]
-    do { after = try homebrew.installed() } catch {
-      var details = UpdateLogBuffer()
-      details.append(result.1)
-      details.append("\n" + error.localizedDescription)
-      return [
-        "kind": "result",
-        "packages": items.map { p -> Record in
-          var r = p.record
-          r["outcome"] = "attention"
-          r["message"] = "Could not verify installed version"
-          r["actualVersion"] = "Unknown"
-          return r
-        }, "details": details.text, "verified": false, "exitCode": result.0,
-        "commandWarning": commandWarning,
-      ]
-    }
-    let afterByID = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
-    items = items.map { p in
-      guard p.next.isEmpty else { return p }
-      let matches = after.filter { $0.type == p.type && ($0.id == p.id || $0.name == p.name) }
-      guard matches.count == 1, let actual = matches.first else { return p }
-      return UpgradePackage(
-        name: actual.name, fullName: actual.fullName, type: actual.type, current: p.current,
-        next: actual.current.last ?? "", receipt: p.receipt, apps: actual.apps, reason: p.reason,
-        dependencies: actual.dependencies, relationship: p.relationship,
-        installationReceipts: p.installationReceipts)
-    }
-    let cleanupOnlyIDs = Set(after.compactMap { actual -> String? in
-      guard let old = beforeByID[actual.id],
-        Self.onlyRemovedVersions(before: old, after: actual)
-      else { return nil }
-      return actual.id
-    })
-    // Keep planned targets visible for verification, but omit incidental cleanup from results.
-    let plannedIDs = Set(plan.packages.map(\.id))
-    items.removeAll { cleanupOnlyIDs.contains($0.id) && !plannedIDs.contains($0.id) }
-    var identities = Set<String>()
-    items = items.filter { identities.insert($0.id).inserted }
-    for p in after where !items.contains(where: { $0.id == p.id }) {
-      let old = beforeByID[p.id]
-      if cleanupOnlyIDs.contains(p.id) { continue }
-      if old == nil || !old!.hasSameInstallation(as: p) {
-        items.append(
-          UpgradePackage(
-            name: p.name, fullName: p.fullName, type: p.type, current: old?.current ?? [],
-            next: p.current.last ?? p.next, receipt: old?.receipt ?? "", apps: p.apps,
-            reason: "Detected during execution", dependencies: p.dependencies,
-            installationReceipts: old?.installationReceipts))
-      }
-    }
-    items = Self.explainRelationships(items)
-    let records: [Record] = items.map { p in
-      var r = p.record
-      let actual = afterByID[p.id]
-      let expected = p.next.isEmpty ? actual?.current.last ?? "" : p.next
-      r["availableVersion"] = expected
-      let verified =
-        !cleanupOnlyIDs.contains(p.id) && actual?.current.contains(expected) == true
-        && !p.hasSameInstallation(as: actual!)
-      let outcome: String
-      let message: String
-      if verified {
-        outcome = p.current.isEmpty ? "installed" : "updated"
-        message = p.current.isEmpty ? "Installed" : "Updated"
-      } else if result.0 == 0 {
-        outcome = "attention"
-        message = "Expected installed version could not be verified"
-      } else if result.1.contains("Administrator authentication cancelled.") {
-        outcome = "attention"
-        message = "Authentication cancelled. Retry when ready."
-      } else if result.1.localizedCaseInsensitiveContains("sudo")
-        || result.1.localizedCaseInsensitiveContains("permission")
-        || result.1.localizedCaseInsensitiveContains("password")
-      {
-        outcome = "attention"
-        message = "Administrator authentication did not complete. Review activity and retry."
-      } else {
-        outcome = touched.contains(p.id) ? "failed" : "skipped"
-        message =
-          touched.contains(p.id)
-          ? "Update failed. Review activity."
-          : "Not updated. Homebrew did not complete this package."
-      }
-      r["outcome"] = outcome
-      r["message"] = message
-      r["actualVersion"] = actual?.current.joined(separator: ", ") ?? "Not installed"
-      return r
-    }
-    var completed: Record = [
-      "kind": "result", "packages": records, "details": result.1, "verified": true,
-      "exitCode": result.0, "commandWarning": commandWarning,
-    ]
-    if !quitApps.isEmpty {
-      let updated = records.compactMap { $0["outcome"] as? String == "updated" ? $0["id"] as? String : nil }
-      let targets = QuitCaskApp.targets(for: quitApps, updatedIDs: Set(updated), installed: afterByID)
-      if !targets.isEmpty { completed["reopenApps"] = targets }
-    }
-    return completed
+    return verifiedResult(plan: plan, before: before, reportedItems: progress.items,
+      touched: progress.touched, command: (exitCode, commandLog.text), quitApps: quitApps)
   }
 }
