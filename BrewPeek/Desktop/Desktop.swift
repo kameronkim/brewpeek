@@ -346,6 +346,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
+    if menuItem.action == #selector(removeApp), appUpdates.checking { return false }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
       return !busy && !operation.hasPlan
         && operation.requestID == nil
@@ -353,9 +354,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     return true
   }
   @objc func removeApp() {
-    guard !busy, !operation.hasPlan, operation.requestID == nil
+    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
-    cancelSecurityRefresh()
     auxiliaryBusy = true
     refreshButton.isEnabled = false
     let app = Bundle.main.bundleURL
@@ -376,7 +376,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         return
       }
       do {
-        try DesktopRemoval.remove(app: app, reports: reports)
+        self.cancelSecurityRefresh()
+        try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
         self.auxiliaryBusy = false
         NSApp.terminate(nil)
       } catch {
