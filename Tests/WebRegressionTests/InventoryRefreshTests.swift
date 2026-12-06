@@ -41,6 +41,24 @@ final class InventoryRefreshTests: XCTestCase {
       """)
   }
 
+  func testAppUpdateStatesKeepTheHeaderInPlace() throws {
+    for width in [480, 768, 1100] {
+      let page = try WebTestPage(width: CGFloat(width))
+      let positions = try XCTUnwrap(try page.run("""
+        const tops = () => ['.brand', 'h1', '#overview', '.toolbar'].map(
+          selector => document.querySelector(selector).getBoundingClientRect().top);
+        const states = [
+          [null], ['0.6.1'], ['0.6.1', '13', true],
+          ['0.6.1', '13', false], ['0.6.1', '13', false, true], [null]
+        ];
+        return states.map(args => { setAppUpdateVersion(...args); return tops(); });
+        """) as? [[Double]])
+      for position in positions.dropFirst() {
+        XCTAssertEqual(position, positions[0], "Header layout at width \(width)")
+      }
+    }
+  }
+
   @MainActor func testAppInstallActionTracksNativeWorkAndRejectsStaleClicks() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let contents = directory.appendingPathComponent("Fixture.app/Contents")

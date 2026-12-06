@@ -61,9 +61,10 @@ header {
 }
 .mast {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
-  font: 11px var(--mono);
+  font: 11px/1.25 var(--mono);
+  min-height: calc(1.25em + 8px);
   letter-spacing: 0.14em;
   color: var(--secondary);
   margin-bottom: 28px;
