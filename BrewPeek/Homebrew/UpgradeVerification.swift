@@ -42,9 +42,7 @@ extension Upgrade {
     }
     let afterByID = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
     items = items.map { p in
-      guard p.next.isEmpty else { return p }
-      let matches = after.filter { $0.type == p.type && ($0.id == p.id || $0.name == p.name) }
-      guard matches.count == 1, let actual = matches.first else { return p }
+      guard p.next.isEmpty, let actual = afterByID[p.id] else { return p }
       return UpgradePackage(
         name: actual.name, fullName: actual.fullName, type: actual.type, current: p.current,
         next: actual.current.last ?? "", receipt: p.receipt, apps: actual.apps, reason: p.reason,

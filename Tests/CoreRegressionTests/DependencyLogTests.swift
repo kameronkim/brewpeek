@@ -59,6 +59,17 @@ final class DependencyLogTests: XCTestCase {
     XCTAssertEqual(DependencyLogFixture.activityPackages(unknownParent).first { $0["name"] as? String == "newdep" }?["relationship"] as? String,"")
   }
 
+  func testMissingDependencyCannotBorrowAnotherTapsInstalledVersion() throws {
+    let fixture = try DependencyLogFixture()
+    let (_, result) = try fixture.run(
+      ["Installing ffmpeg dependency: alpha/tools/sdl3 (2.0)"], after: fixture.before, status: "1")
+    let rows = try XCTUnwrap(result["packages"] as? [Record])
+    let missing = try XCTUnwrap(rows.first { $0["id"] as? String == "formula:alpha/tools/sdl3" })
+    XCTAssertEqual(missing["actualVersion"] as? String, "Not installed")
+    XCTAssertEqual(missing["outcome"] as? String, "failed")
+    XCTAssertFalse(rows.contains { $0["id"] as? String == "formula:vendor/libs/sdl3" })
+  }
+
   func testSuccessLookingLogsAndVersionAnnotationsCannotOverrideMetadata() throws {
     let f = try DependencyLogFixture()
     for exit in ["0","1"] {
