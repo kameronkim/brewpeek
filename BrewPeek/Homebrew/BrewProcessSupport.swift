@@ -96,6 +96,28 @@ struct UpdateLogBuffer {
   mutating func removeAll() { bytes.removeAll(keepingCapacity: true) }
 }
 
+/// Batch streamed output while allowing each operation to attach its own progress fields.
+struct PackageActivityBuffer {
+  private var pending = UpdateLogBuffer()
+  private var lastDelivery: TimeInterval?
+
+  mutating func append(_ text: String, separator: String = "") -> String? {
+    if !pending.isEmpty { pending.append(separator) }
+    pending.append(text)
+    let now = ProcessInfo.processInfo.systemUptime
+    if let lastDelivery, now - lastDelivery < 0.1 { return nil }
+    return flush()
+  }
+
+  mutating func flush() -> String? {
+    guard !pending.isEmpty else { return nil }
+    let text = pending.text
+    pending.removeAll()
+    lastDelivery = ProcessInfo.processInfo.systemUptime
+    return text
+  }
+}
+
 /// Compile each package-name boundary pattern once per operation, including newly discovered names.
 struct PackageActivityMatcher {
   private var patterns: [String: NSRegularExpression] = [:]

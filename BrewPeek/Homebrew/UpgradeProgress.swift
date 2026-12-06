@@ -9,8 +9,7 @@ final class UpgradeProgress {
   private var packagesChanged = false
   private(set) var touched = Set<String>()
   private var activityMatcher = PackageActivityMatcher()
-  private var bufferedLines = UpdateLogBuffer()
-  private var lastEvent = Date.distantPast
+  private var activity = PackageActivityBuffer()
 
   init(items: [UpgradePackage], before: [UpgradePackage], event: @escaping (Record) -> Void) {
     self.items = items
@@ -22,11 +21,11 @@ final class UpgradeProgress {
   }
 
   func finish() {
-    if !bufferedLines.isEmpty { flushActivity() }
+    if let batch = activity.flush() { publishActivity(batch) }
   }
 
-  private func flushActivity() {
-    var update: Record = ["kind": "activity", "line": bufferedLines.text]
+  private func publishActivity(_ batch: String) {
+    var update: Record = ["kind": "activity", "line": batch]
     if packagesChanged {
       update["packages"] = items.map(\.record)
       packagesChanged = false
@@ -37,8 +36,6 @@ final class UpgradeProgress {
       sentStates = states
     }
     event(update)
-    bufferedLines.removeAll()
-    lastEvent = Date()
   }
 
   func consume(_ line: String) {
@@ -112,8 +109,6 @@ final class UpgradeProgress {
         if phase != "Downloading…" { touched.insert(p.id) }
       }
     }
-    if !bufferedLines.isEmpty { bufferedLines.append("\n") }
-    bufferedLines.append(line)
-    if Date().timeIntervalSince(lastEvent) >= 0.1 { flushActivity() }
+    if let batch = activity.append(line, separator: "\n") { publishActivity(batch) }
   }
 }

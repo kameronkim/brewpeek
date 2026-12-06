@@ -172,8 +172,7 @@ struct PackageRemoval {
     var details = UpdateLogBuffer()
     var states = Dictionary(
       uniqueKeysWithValues: plan.packages.map { ($0.id, "Waiting for Homebrew") })
-    var activity = UpdateLogBuffer()
-    var lastEvent = Date.distantPast
+    var activity = PackageActivityBuffer()
     func progress(_ processed: Int) {
       event([
         "kind": "progress", "packages": plan.record["packages"]!, "states": states,
@@ -183,17 +182,11 @@ struct PackageRemoval {
     func command(_ args: [String]) throws -> Int32 {
       let result = try engine.command(args, environmentOverrides: ["HOMEBREW_NO_AUTOREMOVE": "1"]) {
         line in
-        activity.append(line + "\n")
-        if Date().timeIntervalSince(lastEvent) >= 0.1 {
-          event(["kind": "activity", "line": activity.text])
-          activity.removeAll()
-          lastEvent = Date()
+        if let batch = activity.append(line + "\n") {
+          event(["kind": "activity", "line": batch])
         }
       }
-      if !activity.isEmpty {
-        event(["kind": "activity", "line": activity.text])
-        activity.removeAll()
-      }
+      if let batch = activity.flush() { event(["kind": "activity", "line": batch]) }
       details.append(result.1)
       return result.0
     }
