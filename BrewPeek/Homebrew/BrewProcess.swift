@@ -3,6 +3,7 @@ import Foundation
 
 /// Execute Homebrew commands with separate preparation and mutation policies.
 final class BrewProcess {
+  static let authenticationCancelledLine = "Administrator authentication cancelled. Retry when ready."
   let brew: String
   init(brew: String) { self.brew = brew }
   private func commandEnvironment() -> [String: String] {
@@ -190,7 +191,7 @@ final class BrewProcess {
     if let directory = authenticationDirectory,
       FileManager.default.fileExists(atPath: directory.appendingPathComponent("cancelled").path)
     {
-      output.append("\nAdministrator authentication cancelled. Retry when ready.\n")
+      output.append("\n" + Self.authenticationCancelledLine + "\n")
     }
     try? pipe.fileHandleForReading.close()
     return (task.terminationStatus, output.text)

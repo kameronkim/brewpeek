@@ -73,6 +73,22 @@ extension Upgrade {
       }
     }
     items = Self.explainRelationships(items)
+    let authenticationMessage: String?
+    if result.0 == 0 {
+      authenticationMessage = nil
+    } else {
+      let lines = result.1.split(whereSeparator: \.isNewline)
+      if lines.contains(Substring(BrewProcess.authenticationCancelledLine)) {
+        authenticationMessage = "Authentication cancelled. Retry when ready."
+      } else if lines.contains(where: {
+        $0 == "sudo: a password is required" || $0 == "sudo: no password was provided"
+          || $0 == "sudo: 3 incorrect password attempts"
+      }) {
+        authenticationMessage = "Administrator authentication did not complete. Review activity and retry."
+      } else {
+        authenticationMessage = nil
+      }
+    }
     let records: [Record] = items.map { p in
       var r = p.record
       let actual = afterByID[p.id]
@@ -89,15 +105,9 @@ extension Upgrade {
       } else if result.0 == 0 {
         outcome = "attention"
         message = "Expected installed version could not be verified"
-      } else if result.1.contains("Administrator authentication cancelled.") {
+      } else if let authenticationMessage {
         outcome = "attention"
-        message = "Authentication cancelled. Retry when ready."
-      } else if result.1.localizedCaseInsensitiveContains("sudo")
-        || result.1.localizedCaseInsensitiveContains("permission")
-        || result.1.localizedCaseInsensitiveContains("password")
-      {
-        outcome = "attention"
-        message = "Administrator authentication did not complete. Review activity and retry."
+        message = authenticationMessage
       } else {
         outcome = touched.contains(p.id) ? "failed" : "skipped"
         message =

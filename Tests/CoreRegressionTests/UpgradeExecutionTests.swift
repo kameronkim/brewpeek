@@ -33,6 +33,22 @@ final class UpgradeExecutionTests: XCTestCase {
     XCTAssertEqual(rows.first { $0["name"] as? String == "ssl" }?["outcome"] as? String,"installed")
   }
 
+  func testAuthenticationMessagesRequireAnExplicitDiagnostic() throws {
+    let f = try UpgradeFixture(), plan = try f.engine.prepare(keys: ["formula:node"])
+    let node = try XCTUnwrap(plan.packages.first { $0.name == "node" })
+    for (log, outcome, message) in [
+      ("Downloading 1password-cli: connection timed out", "failed", "Update failed. Review activity."),
+      ("sudo: a password is required", "attention", "Administrator authentication did not complete. Review activity and retry."),
+      (BrewProcess.authenticationCancelledLine, "attention", "Authentication cancelled. Retry when ready."),
+    ] {
+      let result = f.engine.verifiedResult(plan: plan, before: [node], reportedItems: [node],
+        touched: [node.id], command: (1, log), quitApps: [])
+      let row = try XCTUnwrap((result["packages"] as? [Record])?.first)
+      XCTAssertEqual(row["outcome"] as? String, outcome, log)
+      XCTAssertEqual(row["message"] as? String, message, log)
+    }
+  }
+
   func testMixedFormulaAndCompoundCaskVersionsRequireChangedInstallation() throws {
     let w = try CoreWorkspace()
     let bundle = w.url("Sample.app"), contents = bundle.appendingPathComponent("Contents")
