@@ -30,6 +30,8 @@ final class PackageNoteTests: XCTestCase {
         throw Error('Used by notes did not update');
       };
       setInventory(data);
+      $('scope-toggle').click();
+      document.querySelector('[data-scope="all"]').click();
       row(library.id).querySelector('button').click();
       await waitFor(() => notesReady);
       assert(entries().length === 2 && entries()[0].textContent === 'jqMy note: 배포 <script>', 'Unique short label maps to installed tapped formula');

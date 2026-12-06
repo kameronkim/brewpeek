@@ -9,11 +9,13 @@ let brewData;
 const state = {
   query: '',
   filter: 'all',
+  scope: 'direct',
   category: 'all',
   sort: 'name',
   direction: 'asc',
   expanded: new Set()
 };
+let lastBrowseTab = 'all';
 let allPackages = [];
 let usedByFormulaIDs = new Map();
 let securityFindings = new Map();
@@ -67,18 +69,26 @@ function highlighted(value) {
   }
   return result + esc(text.slice(offset));
 }
-function matches(p, query) {
+function isReviewTab(tab) {
+  return tab === 'updates' || tab === 'security';
+}
+function effectiveScope() {
+  // Keep the browsing choice while a tab temporarily cannot apply it.
+  if (isReviewTab(state.filter) ||
+      (state.filter === 'cask' && (state.scope === 'leaf' || state.scope === 'dependency'))) return 'all';
+  return state.scope;
+}
+function matches(p, query, scope) {
   return (
     (!query || packageSearch.get(p).includes(query) || packageNotes.get(key(p))?.toLowerCase().includes(query) ||
       formerNotes(p).some(([id, text]) => id.toLowerCase().includes(query) || text.toLowerCase().includes(query))) &&
     (state.category === 'all' || p.category === state.category) &&
-    (state.filter === 'all' ||
+    (state.filter === 'all' || state.filter === p.type ||
       (state.filter === 'updates' && Boolean(p.availableVersion)) ||
-      (state.filter === 'security' && needsSecurityReview(p)) ||
-      state.filter === p.type ||
-      (state.filter === 'leaf' && p.type === 'formula' && p.leaf) ||
-      (state.filter === 'dependency' && p.type === 'formula' && !p.leaf) ||
-      (state.filter === 'direct' && p.type === 'formula' && p.direct))
+      (state.filter === 'security' && needsSecurityReview(p))) &&
+    (scope === 'all' || (scope === 'direct' && p.direct === true) ||
+      (scope === 'leaf' && p.type === 'formula' && p.leaf) ||
+      (scope === 'dependency' && p.type === 'formula' && !p.leaf))
   );
 }
 function compare(a, b) {
@@ -107,7 +117,7 @@ function updateSecurityFindings(check) {
   const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
   securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
   securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security') state.filter = 'all';
+  if (!securityReviewCount && state.filter === 'security') state.filter = lastBrowseTab;
 }
 function securityDetail(p) {
   if (p.type !== 'formula') return '';
@@ -161,11 +171,7 @@ function detail(p) {
     deprecationDetail(p) + field('CATEGORY', esc(p.category)) +
     field(
       'INSTALL ORIGIN',
-      p.type === 'cask'
-        ? 'Cask record'
-        : p.direct
-          ? 'Explicitly requested'
-          : 'Not marked as explicitly requested'
+      p.direct ? 'Explicitly requested' : 'No direct installation recorded'
     ) +
     field('HOMEPAGE', safeLink(p.homepage), true) +
     field('SOURCE TAP', esc(p.tap)) +
@@ -225,6 +231,7 @@ function refreshInventoryControls() {
   syncPackageActions();
 }
 function render() {
+  syncScopePicker();
   renderPackageList();
   refreshInventoryControls();
 }
@@ -241,21 +248,21 @@ function renderPackageList() {
     };
   }
   const query = state.query.trim().toLowerCase();
-  const filtered = sortedPackages.items.filter((p) => matches(p, query));
+  const scope = effectiveScope();
+  const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
+  const allMatchCount = scope === 'direct' && query && !filtered.length
+    ? allPackages.filter((p) => matches(p, query, 'all')).length
+    : 0;
   const visibleTypes =
     state.filter === 'cask'
       ? ['cask']
-      : ['formula', 'security', 'leaf', 'dependency', 'direct'].includes(state.filter)
+      : (state.filter === 'formula' || state.filter === 'security' || scope === 'leaf' || scope === 'dependency')
         ? ['formula']
         : ['formula', 'cask'];
-  $('packages').innerHTML = visibleTypes
-    .map((t) =>
-      section(
-        t,
-        filtered.filter((p) => p.type === t)
-      )
-    )
-    .join('');
+  $('packages').innerHTML = allMatchCount
+    ? `<p class="empty scope-empty">No matching direct installs.
+         <button type="button" class="subtle-btn" id="show-all-matches">Show ${allMatchCount} ${allMatchCount === 1 ? 'match' : 'matches'} in all installs</button></p>`
+    : visibleTypes.map((t) => section(t, filtered.filter((p) => p.type === t))).join('');
   $('results').textContent =
     filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
@@ -315,11 +322,19 @@ $('category').addEventListener('change', (event) => {
 document.querySelector('.segments').addEventListener('click', (event) => {
   const b = event.target.closest('[data-filter]');
   if (b) {
+    closeScopeMenu();
     state.filter = b.dataset.filter;
+    if (!isReviewTab(state.filter)) lastBrowseTab = state.filter;
     render();
   }
 });
 $('packages').addEventListener('click', (event) => {
+  if (event.target.closest('#show-all-matches')) {
+    state.scope = 'all';
+    render();
+    $('scope-toggle').focus({ preventScroll: true });
+    return;
+  }
   const sorting = event.target.closest('[data-sort]');
   if (sorting) {
     sortBy(sorting.dataset.sort, sorting);
@@ -360,7 +375,7 @@ window.setInventory = function (data, { preserveView = true } = {}) {
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
   updates.hidden = updateCount === 0;
   updates.textContent = `Updates ${updateCount}`;
-  if (!updateCount && state.filter === 'updates') state.filter = 'all';
+  if (!updateCount && state.filter === 'updates') state.filter = lastBrowseTab;
 
   const category = $('category');
   category.innerHTML = '<option value="all">All categories</option>';
@@ -415,7 +430,7 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   updateSecurityFindings(report);
   const visible = new Set([...document.querySelectorAll('.package-row')].map(row => row.dataset.key));
   const filtered = state.filter === 'security'
-    ? allPackages.filter(p => matches(p, state.query.trim().toLowerCase())) : null;
+    ? allPackages.filter(p => matches(p, state.query.trim().toLowerCase(), 'all')) : null;
   if (state.filter !== previousFilter || (filtered && (filtered.length !== visible.size || filtered.some(p => !visible.has(key(p))))))
     render();
   else {

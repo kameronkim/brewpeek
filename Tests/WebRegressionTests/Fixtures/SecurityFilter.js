@@ -7,7 +7,9 @@ const check=(findings,status='succeeded')=>({scope:'formulae',status,complete:st
 const data={snapshotID:'fixture',formulae:[alpha,beta,gamma],casks:[delta],taps:[],environment:{},securityCheck:check([finding('homebrew/core/alpha'),finding('beta',false),finding('delta')])};
 const rows=()=>[...document.querySelectorAll('.package-row')].map(r=>r.dataset.key).join(',');
 const select=filter=>document.querySelector(`[data-filter="${filter}"]`).click();
-setInventory(data);select('security');
+setInventory(data);
+$('scope-toggle').click();document.querySelector('[data-scope="all"]').click();
+select('security');
 assert(rows()==='formula:alpha','Only unresolved Formula, even without update');
 assert(!needsSecurityReview({...alpha,id:'formula:other/tools/alpha'}),'An unrelated Tap sharing a short name is excluded');
 const originalNeedsReview=needsSecurityReview;
@@ -32,14 +34,14 @@ assert(document.activeElement===search,'Search focus preserved');
 search.value='';search.dispatchEvent(new Event('input'));
 assert(rows()==='formula:gamma','Async new finding replaces list');
 setSecurityCheck(check([finding('gamma')],'failed'),'fixture',3);
-assert(document.querySelectorAll('.security-label').length===0 && state.filter==='all','Failed result clears labels and active security filter');
+assert(document.querySelectorAll('.security-label').length===0 && state.filter==='formula' && !$('scope-picker').hidden,'Failed result clears labels and restores the previous Formula tab');
 assert(securityDetail(gamma)==='','Failed findings remain out of the detail UI');
 assert(brewData.securityCheck.report.findings.length===1,'Raw failed result retained only as session data');
 setSecurityCheck(check([finding('gamma')]),'fixture',4);select('security');
 const filter=document.getElementById('security-filter');filter.focus();
 setSecurityCheck(check([]),'fixture',5);await delay();
 assert(rows()==='formula:alpha,formula:beta,formula:gamma'&&filter.hidden,'Zero findings restore the complete list under existing search/category conditions');
-assert(state.filter==='all'&&document.querySelector('[data-filter="all"]').getAttribute('aria-pressed')==='true','Zero resets to All, like Updates');
+assert(state.filter==='formula'&&document.querySelector('[data-filter="formula"]').getAttribute('aria-pressed')==='true','Zero findings restore the last browsing tab');
 select('all');assert(filter.hidden,'Inactive empty filter hidden');
 // Real layout: retain a visible row and keyboard focus as the toolbar gains a filter.
 const many=Array.from({length:55},(_,i)=>pkg('fixture-'+String(i).padStart(2,'0')));

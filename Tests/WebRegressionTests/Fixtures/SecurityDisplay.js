@@ -1,6 +1,6 @@
 return (() => {
   const assert = (ok, message) => { if (!ok) throw Error(message); };
-  const pkg = (name, type='formula') => ({id:type+':'+name, name, type, version:'1', availableVersion:'2', description:'fixture', category:'Other', paths:[], dependencies:[], usedBy:[], apps:[], installedVersions:['1']});
+  const pkg = (name, type='formula') => ({id:type+':'+name, name, type, direct:true, version:'1', availableVersion:'2', description:'fixture', category:'Other', paths:[], dependencies:[], usedBy:[], apps:[], installedVersions:['1']});
   const vuln = {id:'<img src=x onerror=alert(1)>', severity:'HIGH', summary:'<script>bad</script>', aliases:[], fixed_versions:['2']};
   const data = {formulae:[pkg('alpha'), pkg('vendor/tools/alpha'), pkg('patched')], casks:[pkg('alpha','cask')], taps:[], environment:{updated:'fixture',cellarSize:0}, updateCheck:{status:'succeeded'}, securityCheck:{scope:'formulae',status:'incomplete',complete:false,report:{checked:2,complete:false,skipped_formulae:[],outdated_without_sbom:['alpha'],unscanned_formulae:{'other':'resolution_error'},findings:[{formula:'homebrew/core/alpha',version:'1',vulnerabilities:[vuln],patched:[]},{formula:'patched',version:'1',vulnerabilities:[],patched:[vuln]}]}}};
   setInventory(data);

@@ -119,4 +119,107 @@ final class InventoryRefreshTests: XCTestCase {
     try page.fixture("InventoryRefresh")
     XCTAssertTrue(page.messages.values.isEmpty)
   }
+
+  func testPackageScopeAcrossTabs() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const pkg = (type, name, direct, leaf = false) => ({id:type+':'+name,type,name,direct,leaf,apps:[],version:'1'});
+      const library = {...pkg('formula','library',false), availableVersion:'2'};
+      setInventory({snapshotID:'scope',formulae:[pkg('formula','tool',true,true), library],
+        casks:[pkg('cask','app',true),pkg('cask','legacy',null)], taps:[],environment:{}});
+      const rows = () => [...document.querySelectorAll('.package-row')].map(r => r.dataset.key).join(',');
+      const tab = value => document.querySelector('[data-filter="' + value + '"]').click();
+      const options = () => [...document.querySelectorAll('#scope-menu button:not([hidden])')].map(o=>o.dataset.scope).join(',');
+      const choose = value => {
+        $('scope-toggle').click();
+        document.querySelector('[data-scope="' + value + '"]').click();
+      };
+      assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
+        $('scope-toggle').textContent === 'Direct' && rows() === 'formula:tool,cask:app','Initial tab and scope');
+      assert(options() === 'all,direct,leaf,dependency','All browsing scopes available');
+      const report = findings => ({status:'succeeded',report:{findings}});
+      setSecurityCheck(report([{formula:'library',vulnerabilities:[{id:'fixture'}]}]),'scope',1);
+      tab('security');
+      assert($('scope-picker').hidden && rows()==='formula:library','Security includes findings outside Direct');
+      setSecurityCheck(report([]),'scope',2);
+      assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-toggle').textContent==='Direct',
+        'Last finding removed restores browsing scope');
+      tab('updates');
+      assert($('scope-picker').hidden && rows()==='formula:library','Review includes dependency updates');
+      tab('cask');
+      assert(!$('scope-picker').hidden && options()==='all,direct' && rows()==='cask:app','Direct casks only');
+      choose('all');
+      assert(rows()==='cask:app,cask:legacy','All casks include unknown install origins');
+      tab('all');
+      choose('leaf');
+      assert(rows()==='formula:tool' && !document.getElementById('cask'),'Leaf is formula-only');
+      choose('dependency');
+      assert(rows()==='formula:library','Dependency excludes leaves and casks');
+      tab('cask');
+      assert($('scope-toggle').textContent==='All' && rows()==='cask:app,cask:legacy','Formula-only scope suspended for Cask');
+      tab('formula');
+      assert($('scope-toggle').textContent==='Dependency' && rows()==='formula:library','Previous scope restored');
+      return true;
+      """)
+  }
+
+  func testScopeMenuKeyboardAndNarrowLayout() throws {
+    let page = try WebTestPage(width: 480)
+    try page.run("""
+      setInventory({formulae:[],casks:[],taps:[],environment:{}});
+      const trigger=$('scope-toggle'), menu=$('scope-menu');
+      const keydown=(target,key)=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+      trigger.focus(); keydown(trigger,'ArrowDown');
+      assert(!menu.hidden && document.activeElement.dataset.scope==='direct','Menu opens on selected item');
+      keydown(document.activeElement,'ArrowDown');
+      assert(document.activeElement.dataset.scope==='leaf','Arrow moves to next option');
+      keydown(document.activeElement,'Escape');
+      assert(menu.hidden && document.activeElement===trigger && trigger.textContent==='Direct','Escape preserves selection and focus');
+      const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
+      assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');
+      return true;
+      """)
+  }
+
+  func testEmptyDirectSearchOffersMatchesInAllWithTheSameCategory() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const pkg = (type, name, category, direct) => ({id:type+':'+name, type, name, category, direct, version:'1', apps:[]});
+      const tool = pkg('formula', 'tool', 'CLI', true);
+      const library = pkg('formula', 'lib-one', 'CLI', false);
+      const helper = pkg('cask', 'lib-helper', 'Apps', false);
+      const snapshot = {formulae:[tool,library],casks:[helper],taps:[],environment:{}};
+      setInventory(snapshot);
+      const offer = () => $('show-all-matches');
+      const search = value => { $('search').value = value; $('search').dispatchEvent(new Event('input')); };
+      const category = value => { $('category').value = value; $('category').dispatchEvent(new Event('change')); };
+      category('Apps');
+      search('  ');
+      assert(!offer(), 'No suggestion for a blank search even when Direct is empty');
+      category('all');
+      search('tool');
+      assert(!offer(), 'Existing direct results need no suggestion');
+      search('missing');
+      assert(!offer(), 'No matches anywhere');
+      search(' LiB ');
+      assert(offer()?.textContent === 'Show 2 matches in all installs', 'Counts both package types');
+      assert($('packages').querySelectorAll('.empty').length === 1, 'One empty state');
+      category('CLI');
+      assert(offer()?.textContent === 'Show 1 match in all installs', 'Counts within category');
+      search('helper');
+      assert(!offer(), 'A match outside the category is excluded');
+      search(' LiB ');
+      document.querySelector('[data-filter="formula"]').click();
+      offer().focus();
+      setInventory({...snapshot,formulae:[tool,library,pkg('formula','lib-two','CLI',false)]});
+      assert(offer()?.textContent === 'Show 2 matches in all installs' && document.activeElement === offer(), 'Refresh updates count and preserves focus');
+      offer().click();
+      assert(document.querySelector('[data-filter="formula"]').getAttribute('aria-pressed') === 'true' &&
+        $('scope-toggle').textContent === 'All' && document.activeElement === $('scope-toggle'), 'Broadens scope within the same tab and focuses the control');
+      assert($('search').value === ' LiB ' && $('category').value === 'CLI', 'Preserves original search and category');
+      assert([...document.querySelectorAll('.package-row')].map(row => row.dataset.key).join(',') === 'formula:lib-one,formula:lib-two', 'Shown rows match the offer');
+      assert(!offer(), 'No further offer in All');
+      return true;
+      """)
+  }
 }

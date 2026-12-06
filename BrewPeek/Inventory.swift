@@ -284,6 +284,19 @@ final class Inventory {
     return result
   }
 
+  // brew info does not include the Cask install origin. Homebrew records it in the Cask tab.
+  static func directlyRequestedCask(_ token: String, caskroom: String) -> Bool {
+    guard HomebrewPackageName.isValid(token), !token.contains("/") else { return false }
+    let path = URL(fileURLWithPath: caskroom).appendingPathComponent(token)
+      .appendingPathComponent(".metadata/INSTALL_RECEIPT.json")
+    guard let data = try? Data(contentsOf: path),
+      let receipt = (try? JSONSerialization.jsonObject(with: data)) as? Record,
+      let requested = receipt["installed_on_request"] as? NSNumber,
+      CFGetTypeID(requested) == CFBooleanGetTypeID()
+    else { return false }
+    return requested.boolValue
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
     installedInfo: Record? = nil, includeSecurity: Bool = false, notesFile: URL? = nil
@@ -402,7 +415,8 @@ final class Inventory {
         "name": name, "displayName": names.joined(separator: " / "), "version": version,
         "availableVersion": nullable(updates.casks[name]),
         "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
-        "category": category, "leaf": false, "direct": null, "homepage": cask["homepage"] ?? null,
+        "category": category, "leaf": false,
+        "direct": Self.directlyRequestedCask(name, caskroom: caskroom), "homepage": cask["homepage"] ?? null,
         "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
         "paths": [caskroom + "/" + name], "size": null,
         "apps": apps, "appExpected": expected,

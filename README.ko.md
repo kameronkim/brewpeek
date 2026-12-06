@@ -35,22 +35,28 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 
 ## 패키지 검색과 필터
 
-**Search packages...** 에 이름이나 설명을 입력해 패키지를 찾습니다. **All categories**에서 카테고리를 선택하면 범위를 좁힐 수 있습니다. 검색어, 카테고리, 아래 필터는 함께 적용됩니다.
+패키지 이름이나 설명으로 검색하고, **All categories**에서 카테고리를 선택할 수 있습니다. 처음에는 **All** 탭이 열리고 카테고리 옆에서 **Direct**가 선택됩니다.
 
-| 필터 | 표시하는 항목 |
+| 탭 | 표시하는 항목 |
 |---|---|
-| All | 설치된 전체 패키지 |
-| Updates | 새 버전이 있는 패키지. 대상이 있을 때만 개수와 함께 표시 |
-| Security review | Homebrew가 보고한 미해결 취약점 항목이 있는 Formula |
-| Formula | Formula 패키지 |
-| Cask | Cask 패키지 |
-| Leaf | Leaf로 분류된 Formula |
+| All | Formula와 Cask |
+| Updates | 새 버전이 있는 패키지 |
+| Security review | Homebrew가 보고한 미해결 취약점이 있는 Formula |
+| Formula | Formula만 표시 |
+| Cask | Cask만 표시 |
+
+**All categories** 옆의 메뉴에서 설치 범위를 선택합니다.
+
+| 범위 | 표시하는 항목 |
+|---|---|
+| All | 설치 요청 기록이 없는 항목을 포함한 현재 탭의 전체 패키지 |
+| Direct | 직접 설치를 요청한 기록이 있는 Formula와 Cask |
+| Leaf | Homebrew가 Leaf로 분류한 Formula |
 | Dependency | Leaf로 분류되지 않은 Formula |
-| Direct | 직접 설치 요청한 것으로 기록된 Formula |
 
-Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데이트 대상이 없어지면 필터가 사라지고, Updates를 선택 중이었다면 All로 돌아갑니다.
+**Cask** 탭에서는 All과 Direct를 선택할 수 있습니다. Direct 검색 결과가 비어 있고 All에 일치하는 항목이 있으면, 안내 버튼으로 현재 탭과 검색어, 카테고리를 유지하면서 범위를 넓힐 수 있습니다.
 
-**Direct**는 설치 요청 여부, **Leaf**는 의존 관계에 따른 상태입니다. 하나의 Formula에 두 표시가 함께 나타날 수 있습니다.
+**Updates**와 **Security review**는 대상이 있을 때 나타납니다. 이 두 탭에서는 범위 메뉴가 숨겨지고 의존성도 함께 표시됩니다. 일반 목록으로 돌아오면 앞서 선택한 범위가 다시 적용됩니다.
 
 ## 패키지 상세 정보
 
@@ -67,7 +73,7 @@ Updates에는 Formula와 Cask가 함께 표시됩니다. 새로고침 후 업데
 
 | 항목 | 내용 |
 |---|---|
-| Category / Install origin | 패키지 카테고리와 Formula의 직접 설치 요청 여부 |
+| Category / Install origin | 패키지 카테고리와 직접 설치 요청 여부 |
 | Homepage / Source tap | 프로젝트 홈페이지와 패키지를 제공하는 저장소 |
 | Dependencies | 해당 패키지가 사용하는 의존 패키지 |
 | Used by · Installed formulae | 해당 패키지를 사용하는 설치된 Formula. 메모를 작성한 Formula는 이름 아래에 메모가 표시됩니다. |

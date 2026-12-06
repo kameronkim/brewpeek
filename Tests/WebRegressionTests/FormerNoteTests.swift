@@ -19,7 +19,10 @@ final class FormerNoteTests: XCTestCase {
       await wait(()=>notesReady);
       const row=()=>document.querySelector('.package-row');
       const search=value=>{$('search').value=value;$('search').dispatchEvent(new Event('input'))};
-      search('납품');assert(row().querySelector('.personal-note').textContent==='납품 <clip>', 'Previous note appears on the new package');
+      search('납품');
+      assert(!row() && $('show-all-matches'), 'Direct offers a matching former note from all installs');
+      $('show-all-matches').click();
+      assert(row().querySelector('.personal-note').textContent==='납품 <clip>', 'Previous note appears on the new package');
       row().querySelector('button').click();
       const details=()=>row().nextElementSibling;
       assert(details().textContent.includes('Saved as docker')&&!details().querySelector('clip'),'Old name and escaped text');
