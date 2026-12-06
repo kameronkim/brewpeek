@@ -131,6 +131,16 @@ enum InventoryStore {
     try action()
   }
 
+  static func markSecurityFailed(snapshotID: String, at url: URL) throws {
+    try withWriteLock(at: url) {
+      var snapshot = try load(url)
+      guard snapshot["snapshotID"] as? String == snapshotID else { return }
+      snapshot.removeValue(forKey: "securityRevision")
+      snapshot["securityCheck"] = ["scope": "formulae", "status": "failed"]
+      try write(snapshot, to: url)
+    }
+  }
+
   static func saveSecurity(_ report: Record, snapshotID: String, revision: String, to url: URL,
     isCurrent: () -> Bool) throws {
     try withWriteLock(at: url) {

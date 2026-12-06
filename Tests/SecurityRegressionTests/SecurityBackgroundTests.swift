@@ -136,13 +136,20 @@ final class SecurityBackgroundTests: XCTestCase {
   func testExecutionAndRefreshFailuresEndInterruptedCheckingState() throws {
     for kind in ["error","result"] {
       let f = try BackgroundSecurityFixture()
+      var cached = f.snapshot
+      cached["securityCheck"] = try SecurityFixture.check("complete-open", status: 1)
+      try SecurityFixture.saveSnapshot(cached, to: f.workspace.inventory)
       try f.workspace.write("cancellable",""); f.start(); try f.wait { f.scans == 1 }
       let request = "failed-"+kind
       _ = f.app.beginPackagePreparation(requestID:request)
       XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:request))
       XCTAssertTrue(f.app.finishPackageOperation(["kind":kind,"message":"fixture error","refreshError":"fixture refresh failed"],requestID:request))
       try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-      XCTAssertNil(try f.saved()["securityCheck"])
+      let reopened = InventoryStore.displaySnapshot(try f.saved())
+      let check = try XCTUnwrap(reopened["securityCheck"] as? Record)
+      XCTAssertEqual(check["status"] as? String, "failed")
+      XCTAssertNil(check["report"])
+      XCTAssertEqual(reopened["snapshotID"] as? String, cached["snapshotID"] as? String)
       XCTAssertNil(f.app.security.inventory); XCTAssertFalse(f.app.busy)
       XCTAssertEqual(f.app.security.latest?.report["error"] as? String,"The inventory could not be refreshed after the package operation. Refresh before checking security again.")
     }
@@ -154,7 +161,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:"before-scan"))
     XCTAssertTrue(f.app.finishPackageOperation(["kind":"error","message":"fixture failure"],requestID:"before-scan"))
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-    XCTAssertNil(try f.saved()["securityCheck"])
+    XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "failed")
   }
 
   func testReplacementInventoryAvoidsObsoleteInterruptionError() throws {

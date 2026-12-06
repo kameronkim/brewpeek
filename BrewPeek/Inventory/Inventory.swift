@@ -46,10 +46,13 @@ final class Inventory {
       if task.isRunning { kill(task.processIdentifier, SIGKILL) }
     }
   }
-  private func checkCancellation() throws {
+  var isCancelled: Bool {
     processLock.lock()
     defer { processLock.unlock() }
-    if cancelled {
+    return cancelled
+  }
+  private func checkCancellation() throws {
+    if isCancelled {
       throw InventoryError(
         message: NSLocalizedString("Inventory collection was cancelled.", comment: ""))
     }

@@ -73,6 +73,8 @@ extension DesktopApp {
     let context = security.interrupted
     security.interrupted = nil
     guard !hasFreshSnapshot, let context, !terminating else { return }
+    do { try InventoryStore.markSecurityFailed(snapshotID: context.id, at: output) }
+    catch { NSLog("Could not invalidate the stored security result: %@", error.localizedDescription) }
     let owner = security.begin(context)
     publishSecurityReport([
       "scope": "formulae", "status": "failed",
@@ -109,7 +111,7 @@ extension DesktopApp {
       if let revision = context.revision {
         do {
           try InventoryStore.saveSecurity(report, snapshotID: context.id, revision: revision, to: destination) {
-            DispatchQueue.main.sync { self.security.generation == owner }
+            !inventory.isCancelled
           }
         } catch { NSLog("Could not cache the security result after trust approval: %@", error.localizedDescription) }
       }
