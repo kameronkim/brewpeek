@@ -38,12 +38,12 @@ extension DesktopApp {
 
   @objc func checkForAppUpdates() { checkAppVersion(manual: true) }
 
-  func checkAppVersion(manual: Bool) {
+  func checkAppVersion(manual: Bool, notifyIfPending: Bool = false) {
     guard !installingAppUpdate else { return }
     appUpdates.check(manual: manual) { [weak self] result, notify in
       guard let self, !self.terminating else { return }
       self.syncAppUpdateControls()
-      guard notify else { return }
+      guard notify || (notifyIfPending && result == .pendingUpdate) else { return }
       let alert = NSAlert()
       switch result {
       case .available(let release):
@@ -62,6 +62,15 @@ extension DesktopApp {
         }
       case .current:
         alert.messageText = NSLocalizedString("No newer version of BrewPeek is available for this Mac.", comment: "")
+      case .pendingUpdate:
+        alert.messageText = NSLocalizedString("A previous BrewPeek update is pending.", comment: "")
+        alert.informativeText = NSLocalizedString("Finish or cancel the previous update, then check the current feed again.", comment: "")
+        alert.addButton(withTitle: NSLocalizedString("Check Again", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        alert.beginSheetModal(for: self.window) { response in
+          if response == .alertFirstButtonReturn { self.checkForAppUpdates() }
+        }
+        return
       case .unavailable:
         alert.messageText = NSLocalizedString("Couldn’t check for BrewPeek updates. Try again later.", comment: "")
       }
@@ -90,7 +99,7 @@ extension DesktopApp {
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
-    if offerAction == .recheck { checkAppVersion(manual: false) }
+    if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
     else if pageReady { loadReport() }
   }

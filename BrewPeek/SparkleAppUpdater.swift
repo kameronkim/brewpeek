@@ -193,7 +193,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     freshItem = nil
     if !fresh && !canResume(item) {
       if driver.requested != nil { driver.rejectResumedOffer() }
-      discoveryResult = .unavailable
+      discoveryResult = .pendingUpdate
       return
     }
     discoveryResult = AppUpdateResult(discovered: AppRelease(item: item),
@@ -232,6 +232,11 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
       let callback = checkCompletion
       checkCompletion = nil
       probeFeed = nil
+      if discoveryResult == .pendingUpdate && error == nil {
+        // Drop any in-memory deferred item before retrying; an external installer keeps ownership of its work.
+        self.updater = makeUpdater()
+        startedFeed = nil
+      }
       if error != nil {
         callback?(noUpdate ? .current : .unavailable)
       } else {

@@ -61,3 +61,6 @@
 "Update" = "Update";
 "The available update changed. BrewPeek will check again." = "The available update changed. BrewPeek will check again.";
 "The update feed signature could not be verified." = "The update feed signature could not be verified.";
+"A previous BrewPeek update is pending." = "A previous BrewPeek update is pending.";
+"Finish or cancel the previous update, then check the current feed again." = "Finish or cancel the previous update, then check the current feed again.";
+"Check Again" = "Check Again";

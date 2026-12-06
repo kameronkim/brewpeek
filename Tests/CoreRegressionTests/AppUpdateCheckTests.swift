@@ -140,6 +140,30 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(notifications.last, false)
   }
 
+  @MainActor func testPendingUpdateClearsOfferAndNextCheckProbesAgain() throws {
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let candidate = AppRelease(version: "0.6.2", build: "14", downloadable: true)
+    var result = AppUpdateResult.available(candidate)
+    var probes = 0
+    let check = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { "feed" }) {
+      probes += 1
+      $0(result)
+    }
+    check.check(manual: false) { _, _ in }
+    result = .pendingUpdate
+    check.check(manual: true) { value, notify in
+      XCTAssertEqual(value, .pendingUpdate)
+      XCTAssertTrue(notify)
+    }
+    XCTAssertNil(check.offerID)
+    XCTAssertNil(prefs.object(forKey: "feed"))
+    result = .available(candidate)
+    check.check(manual: false) { value, _ in XCTAssertEqual(value, .available(candidate)) }
+    XCTAssertEqual(probes, 3)
+  }
+
   @MainActor func testCacheFollowsTheFeedAndSigningConfigurationAcrossLaunches() throws {
     let suite = "BrewPeek.FeedConfiguration." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -307,7 +331,7 @@ final class AppUpdateCheckTests: XCTestCase {
     let candidate = AppRelease(version: "0.6.1", build: "12", downloadable: true)
     // Replay Sparkle's resume callback without a preceding fresh-feed callback.
     resumed.updater(spark, didFindValidUpdate: item)
-    XCTAssertEqual(resumed.discoveryResult, .unavailable)
+    XCTAssertEqual(resumed.discoveryResult, .pendingUpdate)
     app.sparkle.driver.requested = (candidate, try XCTUnwrap(spark.feedURL))
     app.sparkle.updater(spark, didDownloadUpdate: item)
     app.sparkle.driver.reset()
@@ -318,7 +342,7 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertNotNil(preferences.object(forKey: productionKey))
     preferences.set(address + "/test.xml", forKey: "SUFeedURL")
     resumed.updater(spark, didFindValidUpdate: item)
-    XCTAssertEqual(resumed.discoveryResult, .unavailable)
+    XCTAssertEqual(resumed.discoveryResult, .pendingUpdate)
     resumed.driver.requested = (candidate, try XCTUnwrap(spark.feedURL))
     resumed.updater(spark, didFindValidUpdate: item)
     XCTAssertEqual(resumed.driver.offerAction, .recheck)
@@ -354,7 +378,7 @@ final class AppUpdateCheckTests: XCTestCase {
     assertProbe(.available(candidate))
     let other = try XCTUnwrap(observer.last?.userInfo?["SUUpdaterAppcastItemNotificationKey"] as? SUAppcastItem)
     resumed.updater(spark, didFindValidUpdate: other)
-    XCTAssertEqual(resumed.discoveryResult, .unavailable)
+    XCTAssertEqual(resumed.discoveryResult, .pendingUpdate)
     try workspace.write("appcast.xml", update)
     assertProbe(.unavailable)
     XCTAssertNil(app.appUpdateControls.offerID)

@@ -61,3 +61,6 @@
 "Update" = "업데이트";
 "The available update changed. BrewPeek will check again." = "업데이트 대상이 변경되어 BrewPeek이 다시 확인합니다.";
 "The update feed signature could not be verified." = "업데이트 목록의 서명을 확인할 수 없습니다.";
+"A previous BrewPeek update is pending." = "이전 BrewPeek 업데이트가 대기 중입니다.";
+"Finish or cancel the previous update, then check the current feed again." = "이전 업데이트를 완료하거나 취소한 뒤 현재 배포처의 업데이트를 다시 확인해 주세요.";
+"Check Again" = "다시 확인";

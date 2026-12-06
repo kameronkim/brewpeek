@@ -9,6 +9,7 @@ struct AppRelease: Equatable, Codable {
 enum AppUpdateResult: Equatable {
   case available(AppRelease)
   case current
+  case pendingUpdate
   case unavailable
 
   var release: AppRelease? {
@@ -89,7 +90,7 @@ final class AppUpdateCheck {
         return
       }
       self.offeredRelease = result.release
-      if result == .unavailable {
+      if result == .unavailable || result == .pendingUpdate {
         self.preferences.removeObject(forKey: key)
       } else {
         var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
