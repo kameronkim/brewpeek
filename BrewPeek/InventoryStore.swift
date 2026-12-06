@@ -65,7 +65,8 @@ enum InventoryStore {
           }
         }
         package["category"] = try text(package, "category", fallback: "Other")
-        for field in ["displayName", "description", "homepage", "tap", "availableVersion"] {
+        for field in ["displayName", "description", "homepage", "tap", "availableVersion",
+          "deprecationReason", "replacementFormula", "replacementCask"] {
           if let raw = optional(package, field), !(raw is String) { throw invalid() }
         }
         for field in ["dependencies", "usedBy", "paths", "installedVersions"] {
