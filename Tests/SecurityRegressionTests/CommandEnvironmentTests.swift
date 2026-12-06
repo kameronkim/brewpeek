@@ -4,6 +4,27 @@ import XCTest
 
 /// Migrated from CommandEnvironmentChecks; only selected policy variables are printed.
 final class CommandEnvironmentTests: XCTestCase {
+  func testFailedPreparationKeepsOnlyTheDiagnosticTail() throws {
+    let workspace = try SecurityWorkspace()
+    try workspace.write("noisy", """
+      #!/bin/sh
+      echo stdout-marker
+      /usr/bin/awk 'BEGIN { for (i = 0; i < 7000; i++) print "large error line"; print "last diagnostic" }' >&2
+      exit 1
+      """)
+    let url = workspace.root.appendingPathComponent("noisy")
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+    for combined in [false, true] {
+      XCTAssertThrowsError(try BrewProcess(brew: url.path).readOnly(["info"], control: UpgradePreparation(),
+        combinedOutput: combined)) { error in
+        let message = error.localizedDescription
+        XCTAssertTrue(message.hasPrefix("…\n"))
+        XCTAssertTrue(message.hasSuffix("last diagnostic\n"))
+        XCTAssertLessThanOrEqual(message.utf8.count, 65540)
+      }
+    }
+  }
+
   func testInventoryPreparationAndCommandsRemoveInheritedTrustBypass() throws {
     let key = "HOMEBREW_NO_REQUIRE_TAP_TRUST"
     let previous = getenv(key).map { String(cString:$0) }
