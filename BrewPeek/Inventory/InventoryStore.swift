@@ -98,8 +98,19 @@ enum InventoryStore {
       environment[field] = try text(environment, field)
     }
     for field in ["cellarSize", "caskSize"] { environment[field] = try number(environment, field) }
-    // Ignore legacy scan results; every app session obtains its own report.
-    value.removeValue(forKey: "securityCheck")
+    if let check = value["securityCheck"] as? Record, check["scope"] as? String == "formulae",
+      let status = check["status"] as? String {
+      switch status {
+      case "succeeded", "incomplete":
+        if let report = check["report"] as? Record, FormulaSecurity.validReport(report) { break }
+        value.removeValue(forKey: "securityCheck")
+      case "failed", "unsupported":
+        value["securityCheck"] = ["scope": "formulae", "status": status]
+      default: value.removeValue(forKey: "securityCheck")
+      }
+    } else {
+      value.removeValue(forKey: "securityCheck")
+    }
     value["environment"] = environment
     return value
   }
@@ -118,7 +129,7 @@ enum InventoryStore {
   static func displaySnapshot(_ value: Record) -> Record {
     var snapshot = value
     snapshot.removeValue(forKey: "sizeCache")
-    snapshot["securityCheck"] = ["scope": "formulae", "status": "checking"]
+    snapshot.removeValue(forKey: "securityRevision")
     return snapshot
   }
   static func migrateLegacy(to url: URL) throws {

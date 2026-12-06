@@ -477,9 +477,11 @@ final class Inventory {
       "cellarSize": nullable(sizes.values[cellar]),
       "caskSize": nullable(sizes.values[caskroom]),
     ]
+    let security = FormulaSecurity.check(inventory: self, supportCache: FormulaSecurity.supportCache,
+      brewVersion: environment["brewVersion"] as? String)
     try checkCancellation()
     return [
-      "snapshotID": UUID().uuidString, "securityCheck": ["status": "checking", "scope": "formulae"],
+      "snapshotID": UUID().uuidString, "securityCheck": security,
       "formulae": formulas, "casks": applications, "taps": taps, "environment": environment,
       "updateCheck": updates.state, "sizeCache": sizes.cache,
     ]

@@ -3,6 +3,7 @@ import WebKit
 
 struct SecuritySnapshotContext {
   let id: String
+  var revision: String? = nil
 }
 
 struct SecurityScanState {
@@ -39,7 +40,8 @@ extension DesktopApp {
 
   /// Called under the package-operation lock immediately before approved trust writes.
   func invalidateSecurityForTrustChange() -> SecuritySnapshotContext? {
-    guard let context = security.context else { cancelSecurityRefresh(); return nil }
+    guard var context = security.context else { cancelSecurityRefresh(); return nil }
+    context.revision = UUID().uuidString
     let owner = security.begin(context)
     publishSecurityReport(["scope": "formulae", "status": "checking"], context: context, owner: owner)
     return context
@@ -78,11 +80,11 @@ extension DesktopApp {
     ], context: context, owner: owner)
   }
 
-  /// Reports live only in this app session; scans never write to the inventory file.
+  /// A separate scan is needed after an explicit trust change within the same snapshot.
   func startSecurityRefresh(_ snapshot: Record, using suppliedInventory: Inventory? = nil) {
     guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
       let snapshotID = snapshot["snapshotID"] as? String,
-      security.context?.id == snapshotID else { return }
+      let context = security.context, context.id == snapshotID else { return }
     if let latest = security.latest, latest.snapshotID == snapshotID {
       deliverSecurityReport(latest.report, snapshotID: snapshotID)
       return
@@ -90,7 +92,6 @@ extension DesktopApp {
     guard
       (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking",
       security.generation == nil else { return }
-    let context = SecuritySnapshotContext(id: snapshotID)
     let owner = security.begin(context)
     let inventory: Inventory
     do { inventory = try suppliedInventory ?? Inventory(brew: Inventory.locateBrew()) }
@@ -102,9 +103,22 @@ extension DesktopApp {
     }
     security.inventory = inventory
     let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
-    let cache = securitySupportCache
+    let destination = output
     DispatchQueue.global(qos: .utility).async {
-      let report = FormulaSecurity.check(inventory: inventory, supportCache: cache, brewVersion: version)
+      let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: version)
+      if let revision = context.revision {
+        do {
+          try HomebrewOperationLock.withLock(at: destination) {
+            var stored = try InventoryStore.load(destination)
+            guard DispatchQueue.main.sync(execute: { self.security.generation == owner }),
+              stored["snapshotID"] as? String == context.id,
+              stored["securityRevision"] as? String == revision else { return }
+            stored.removeValue(forKey: "securityRevision")
+            stored["securityCheck"] = report
+            try InventoryStore.save(stored, to: destination)
+          }
+        } catch { NSLog("Could not cache the security result after trust approval: %@", error.localizedDescription) }
+      }
       DispatchQueue.main.async {
         self.publishSecurityReport(report, context: context, owner: owner)
       }

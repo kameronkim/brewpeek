@@ -29,6 +29,15 @@ extension DesktopApp {
             return true
           }
           guard allowed else { return }
+          if let context = securityToRefresh, let revision = context.revision,
+            FileManager.default.fileExists(atPath: destination.path) {
+            var stored = try InventoryStore.load(destination)
+            if stored["snapshotID"] as? String == context.id {
+              stored.removeValue(forKey: "securityCheck")
+              stored["securityRevision"] = revision
+              try InventoryStore.save(stored, to: destination)
+            }
+          }
           for target in blocked {
             let result = try process.command(["trust", "--" + target.type, target.name])
             guard result.0 == 0 else {

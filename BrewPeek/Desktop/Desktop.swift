@@ -19,7 +19,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     didSet { if oldValue.inventory !== security.inventory { syncAppUpdateControls() } }
   }
   var securityDeliverySequence = 0
-  let securitySupportCache = FormulaSecurity.SupportCache()
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
@@ -184,7 +183,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   @objc func refresh() {
     guard !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
-    cancelSecurityRefresh()
+    security.reset(context: security.context)
     reportLoadID = nil
     recoveryChecked = false
     auxiliaryBusy = true
@@ -444,7 +443,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   func applicationWillTerminate(_ notification: Notification) {
     terminating = true
-    cancelSecurityRefresh()
+    security.reset(context: security.context)
     reportLoadID = nil
     collectingInventory?.cancel()
     operation.control?.cancelAndWait()

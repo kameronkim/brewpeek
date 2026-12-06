@@ -36,7 +36,7 @@ final class BackgroundSecurityFixture {
       """#)
     brew = w.root.appendingPathComponent("brew-background").path
     try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:brew)
-    snapshot = try Inventory(brew:brew).collect()
+    snapshot = SecurityFixture.snapshot(check: ["scope":"formulae", "status":"checking"])
     try SecurityFixture.saveSnapshot(snapshot,to:w.inventory)
     app = DesktopApp(output:w.inventory)
     app.recoveryChecked = true

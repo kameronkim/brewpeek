@@ -120,7 +120,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
     try f.workspace.write("release-scan", "")
     try f.wait { f.app.security.generation == nil && f.app.security.latest?.report["status"] as? String == "succeeded" }
     let saved = try Data(contentsOf: f.workspace.inventory)
-    XCTAssertNil(try InventoryStore.load(f.workspace.inventory)["securityCheck"])
+    XCTAssertEqual((try InventoryStore.load(f.workspace.inventory)["securityCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertNotEqual(f.app.security.generation,oldOwner)
     XCTAssertEqual(try p.run("releaseOld(); return brewData.securityCheck.status;") as? String, "succeeded")
     XCTAssertEqual(try Data(contentsOf: f.workspace.inventory), saved)

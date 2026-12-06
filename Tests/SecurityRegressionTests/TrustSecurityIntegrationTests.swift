@@ -49,7 +49,7 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     XCTAssertFalse(try XCTUnwrap(report["findings"] as? [Record]).isEmpty)
     XCTAssertEqual(fresh["status"] as? String,partial ? "incomplete":"succeeded")
     if let previous { XCTAssertNotEqual(f.app.security.generation,previous) }
-    XCTAssertNil(try InventoryStore.load(f.workspace.inventory)["securityCheck"])
+    XCTAssertEqual((try InventoryStore.load(f.workspace.inventory)["securityCheck"] as? Record)?["status"] as? String, partial ? "incomplete" : "succeeded")
     let scans = f.scans
     f.app.startSecurityRefresh(snapshot,using:Inventory(brew:f.brew))
     XCTAssertEqual(f.scans,scans)
