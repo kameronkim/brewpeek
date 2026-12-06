@@ -26,6 +26,19 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertNil(try f.saved()["securityCheck"])
   }
 
+  func testOrdinaryUpdatesRemainAvailableWhenBackgroundSecurityIsUnavailable() throws {
+    for (marker, status) in [("unsupported", "unsupported"), ("broken", "failed")] {
+      let f = try BackgroundSecurityFixture()
+      try f.workspace.write(marker, "")
+      f.start()
+      try f.wait { f.app.latestSecurityReport != nil && f.app.securityGeneration == nil }
+      XCTAssertEqual(f.app.latestSecurityReport?.report["status"] as? String, status)
+      let inventory = try f.saved()
+      XCTAssertEqual((inventory["updateCheck"] as? Record)?["status"] as? String, "succeeded")
+      XCTAssertEqual((inventory["formulae"] as? [Record])?.first?["availableVersion"] as? String, "2")
+    }
+  }
+
   func testCancelledScanCannotPublishIntoCurrentSession() throws {
     let f = try BackgroundSecurityFixture()
     f.snapshot["snapshotID"] = UUID().uuidString
