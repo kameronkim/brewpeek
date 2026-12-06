@@ -60,7 +60,7 @@ extension Upgrade {
     items.removeAll { cleanupOnlyIDs.contains($0.id) && !plannedIDs.contains($0.id) }
     var identities = Set<String>()
     items = items.filter { identities.insert($0.id).inserted }
-    for p in after where !items.contains(where: { $0.id == p.id }) {
+    for p in after where !identities.contains(p.id) {
       let old = beforeByID[p.id]
       if cleanupOnlyIDs.contains(p.id) { continue }
       if old == nil || !old!.hasSameInstallation(as: p) {
