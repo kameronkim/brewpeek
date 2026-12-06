@@ -51,7 +51,7 @@ final class AppUpdateCheckTests: XCTestCase {
     let new = AppRelease(version: "0.6.2", build: "14", downloadable: true)
     var probes = 0
     var reply: ((AppUpdateResult) -> Void)?
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "12") { probes += 1; reply = $0 }
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "12", cacheKey: { "appVersionCheck.fixture" }) { probes += 1; reply = $0 }
     app.checkAppVersion(manual: false)
     reply?(.available(old))
 
@@ -65,7 +65,7 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(probes, 2)
     XCTAssertTrue(app.appUpdates.checking)
     XCTAssertNil(app.appUpdates.release)
-    XCTAssertNil(defaults.object(forKey: "appVersionCheck"))
+    XCTAssertNil(defaults.object(forKey: "appVersionCheck.fixture"))
     XCTAssertFalse(app.appUpdateControls.canInstall)
     reply?(.available(new))
     XCTAssertEqual(app.appUpdates.release, new)
@@ -80,7 +80,7 @@ final class AppUpdateCheckTests: XCTestCase {
     app.finishAppUpdate(offerAction: .discard)
     XCTAssertEqual(probes, 2)
     XCTAssertNil(app.appUpdates.release)
-    XCTAssertNil(defaults.object(forKey: "appVersionCheck"))
+    XCTAssertNil(defaults.object(forKey: "appVersionCheck.fixture"))
     XCTAssertFalse(app.appUpdateControls.canInstall)
   }
 
@@ -95,7 +95,7 @@ final class AppUpdateCheckTests: XCTestCase {
     var results: [AppUpdateResult] = []
     var notifications: [Bool] = []
     let finished: (AppUpdateResult, Bool) -> Void = { results.append($0); notifications.append($1) }
-    let first = AppUpdateCheck(preferences: defaults, installedBuild: "11", probe: probe)
+    let first = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }, probe: probe)
     first.check(manual: false, completed: finished)
     first.check(manual: true, completed: finished)
     XCTAssertEqual(requests, 1)
@@ -103,7 +103,7 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(notifications, [true])
     XCTAssertEqual(first.release?.version, "0.6.1")
 
-    let reopened = AppUpdateCheck(preferences: defaults, installedBuild: "11", probe: probe)
+    let reopened = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }, probe: probe)
     reopened.check(manual: false, completed: finished)
     XCTAssertEqual(reopened.release, AppRelease(version: "0.6.1", build: "12", downloadable: true))
     XCTAssertEqual(notifications.last, false)
@@ -116,7 +116,7 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(results.last, .current)
     XCTAssertEqual(requests, 2)
 
-    let upgraded = AppUpdateCheck(preferences: defaults, installedBuild: "12", probe: probe)
+    let upgraded = AppUpdateCheck(preferences: defaults, installedBuild: "12", cacheKey: { "appVersionCheck.fixture" }, probe: probe)
     upgraded.check(manual: false, completed: finished)
     XCTAssertEqual(requests, 3)
     reply?(.unavailable)
@@ -124,9 +124,9 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(requests, 4)
     reply?(.available(AppRelease(version: "0.6.2", build: "13", downloadable: true)))
 
-    var cached = try XCTUnwrap(defaults.dictionary(forKey: "appVersionCheck"))
+    var cached = try XCTUnwrap(defaults.dictionary(forKey: "appVersionCheck.fixture"))
     cached["checked"] = Date().addingTimeInterval(-86401)
-    defaults.set(cached, forKey: "appVersionCheck")
+    defaults.set(cached, forKey: "appVersionCheck.fixture")
     upgraded.check(manual: false, completed: finished)
     XCTAssertEqual(requests, 5)
     reply?(.unavailable)
@@ -135,13 +135,69 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(notifications.last, false)
   }
 
+  @MainActor func testCacheFollowsTheFeedAndSigningConfigurationAcrossLaunches() throws {
+    let suite = "BrewPeek.FeedConfiguration." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let workspace = try CoreWorkspace()
+    let production: [String: Any] = ["CFBundleIdentifier": suite, "SUPublicEDKey": "production-key", "SUFeedURL": "https://example.com/feed",
+      "SURequireSignedFeed": true, "SUVerifyUpdateBeforeExtraction": true]
+    let offer = AppUpdateResult.available(AppRelease(version: "0.6.1", build: "13", downloadable: true))
+    var probes = 0
+    func launch(_ settings: [String: Any], result: AppUpdateResult) throws -> AppUpdateResult? {
+      let path = UUID().uuidString + ".app/Contents"
+      try FileManager.default.createDirectory(at: workspace.url(path), withIntermediateDirectories: true)
+      let plist = try PropertyListSerialization.data(fromPropertyList: settings, format: .xml, options: 0)
+      try plist.write(to: workspace.url(path + "/Info.plist"))
+      let bundle = try XCTUnwrap(Bundle(url: workspace.url(path).deletingLastPathComponent()))
+      let updater = SparkleAppUpdater(bundle: bundle)
+      let check = AppUpdateCheck(preferences: defaults, installedBuild: "12", cacheKey: { updater.cacheKey }) { reply in
+        probes += 1
+        reply(result)
+      }
+      var displayed: AppUpdateResult?
+      check.check(manual: false) { displayed = $0; XCTAssertFalse($1) }
+      return displayed
+    }
+    let changes: [String: Any] = ["SUPublicEDKey": "test-key", "SUFeedURL": "https://example.com/test",
+      "SURequireSignedFeed": false, "SUVerifyUpdateBeforeExtraction": false]
+    for (key, value) in changes {
+      defaults.removePersistentDomain(forName: suite)
+      let testing = production.merging([key: value]) { _, new in new }
+      let before = probes
+      XCTAssertEqual(try launch(testing, result: offer), offer)
+      XCTAssertEqual(try launch(production, result: .current), .current)
+      XCTAssertEqual(try launch(production, result: offer), .current)
+      XCTAssertEqual(try launch(testing, result: .current), offer)
+      XCTAssertEqual(probes - before, 2)
+    }
+  }
+
+  @MainActor func testLateFailureCannotEvictAnotherFeedsCache() throws {
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    var late: ((AppUpdateResult) -> Void)?
+    let testing = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { "test" }) { late = $0 }
+    testing.check(manual: true) { _, _ in }
+    var probes = 0
+    let production = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { "prod" }) { reply in
+      probes += 1
+      reply(.current)
+    }
+    production.check(manual: false) { _, _ in }
+    late?(.unavailable)
+    production.check(manual: false) { _, _ in }
+    XCTAssertEqual(probes, 1)
+  }
+
   @MainActor func testLegacyOffersAreRecheckedBeforeReuse() throws {
     let id = "BrewPeek.CacheMigration." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
     defer { defaults.removePersistentDomain(forName: id) }
     var probes = 0
     let info = AppRelease(version: "0.6.1", build: "12", downloadable: false)
-    let check = AppUpdateCheck(preferences: defaults, installedBuild: "11") { completed in
+    let check = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }) { completed in
       probes += 1
       completed(.available(info))
     }
@@ -151,6 +207,7 @@ final class AppUpdateCheckTests: XCTestCase {
     for var entry in oldEntries {
       entry["checked"] = Date()
       entry["installedBuild"] = "11"
+      defaults.removePersistentDomain(forName: id)
       defaults.set(entry, forKey: "appVersionCheck")
       for _ in 0..<2 {
         check.check(manual: false) { result, _ in XCTAssertEqual(result, .available(info)) }
@@ -206,8 +263,9 @@ final class AppUpdateCheckTests: XCTestCase {
       .write(to: contents.appendingPathComponent("Info.plist"))
     let preferences = try XCTUnwrap(UserDefaults(suiteName: id))
     let app = DesktopApp(preferences: preferences)
-    app.sparkle = SparkleAppUpdater(bundle: try XCTUnwrap(Bundle(url: appURL)))
-    app.appUpdates = AppUpdateCheck(preferences: preferences, installedBuild: "11", probe: app.sparkle.check)
+    let bundle = try XCTUnwrap(Bundle(url: appURL))
+    app.sparkle = SparkleAppUpdater(bundle: bundle)
+    app.appUpdates = AppUpdateCheck(preferences: preferences, installedBuild: "11", cacheKey: { [updater = app.sparkle] in updater.cacheKey }, probe: app.sparkle.check)
     func assertProbe(_ expected: AppUpdateResult, line: UInt = #line) {
       let done = expectation(description: "Sparkle finished reading the feed")
       app.appUpdates.check(manual: true) { result, notify in
@@ -235,12 +293,23 @@ final class AppUpdateCheckTests: XCTestCase {
     try writeSigned(update)
     assertProbe(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     XCTAssertTrue(app.appUpdateControls.canInstall)
-    XCTAssertNotNil(preferences.object(forKey: "appVersionCheck"))
+    let productionKey = app.sparkle.cacheKey
+    XCTAssertNotNil(preferences.object(forKey: productionKey))
+    preferences.set(address + "/test.xml", forKey: "SUFeedURL")
+    XCTAssertNotEqual(app.sparkle.cacheKey, productionKey)
+    XCTAssertFalse(app.appUpdateControls.canInstall)
+    assertProbe(.unavailable)
+    XCTAssertNotNil(preferences.object(forKey: productionKey))
+    preferences.removeObject(forKey: "SUFeedURL")
+    XCTAssertEqual(app.sparkle.cacheKey, productionKey)
+    app.appUpdates.check(manual: false) { result, _ in
+      XCTAssertEqual(result.release?.build, "12")
+    }
     try workspace.write("appcast.xml", update)
     assertProbe(.unavailable)
     XCTAssertNil(app.appUpdateControls.offeredBuild)
     XCTAssertFalse(app.appUpdateControls.canInstall)
-    XCTAssertNil(preferences.object(forKey: "appVersionCheck"))
+    XCTAssertNil(preferences.object(forKey: app.sparkle.cacheKey))
     try writeSigned(feed("11", "0.5.4"))
     assertProbe(.current)
     try writeSigned(feed("9", "0.5.2"))
@@ -248,6 +317,6 @@ final class AppUpdateCheckTests: XCTestCase {
     try writeSigned("invalid XML")
     assertProbe(.unavailable)
     let requests = try String(contentsOf: workspace.url("requests"), encoding: .utf8)
-    XCTAssertEqual(requests.split(separator: "\n"), Array(repeating: "/appcast.xml", count: 5))
+    XCTAssertEqual(requests.split(separator: "\n"), ["/appcast.xml", "/test.xml"] + Array(repeating: "/appcast.xml", count: 4))
   }
 }

@@ -8,7 +8,7 @@ final class InventoryRefreshTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: suite) }
     let app = DesktopApp(output: FileManager.default.temporaryDirectory.appendingPathComponent(suite),
       preferences: defaults)
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11") { $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true))) }
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }) { $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true))) }
     app.appUpdates.check(manual: false) { _, _ in }
     for _ in 0..<2 {
       let page = try WebTestPage()
@@ -78,7 +78,7 @@ final class InventoryRefreshTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: id) }
     let app = DesktopApp(output: directory.appendingPathComponent("inventory.json"), preferences: defaults)
     app.sparkle = SparkleAppUpdater(bundle: try XCTUnwrap(Bundle(url: contents.deletingLastPathComponent())))
-    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11") {
+    app.appUpdates = AppUpdateCheck(preferences: defaults, installedBuild: "11", cacheKey: { "appVersionCheck.fixture" }) {
       $0(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
     }
     app.appUpdates.check(manual: false) { _, _ in }

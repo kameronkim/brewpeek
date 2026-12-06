@@ -21,22 +21,29 @@ enum AppUpdateResult: Equatable {
 final class AppUpdateCheck {
   typealias Probe = (@escaping (AppUpdateResult) -> Void) -> Void
   private let preferences: UserDefaults
+  private let cacheKey: () -> String
+  private var offerKey: String?
   private let installedBuild: String
   private let probe: Probe
-  private let cacheKey = "appVersionCheck"
-  private(set) var release: AppRelease?
+  private var offeredRelease: AppRelease?
+  var release: AppRelease? {
+    guard let offeredRelease, offerKey == cacheKey() else { return nil }
+    return offeredRelease
+  }
   private(set) var checking = false
   private var manualRequested = false
 
-  init(preferences: UserDefaults, installedBuild: String, probe: @escaping Probe) {
+  init(preferences: UserDefaults, installedBuild: String, cacheKey: @escaping () -> String, probe: @escaping Probe) {
     self.preferences = preferences
+    self.cacheKey = cacheKey
     self.installedBuild = installedBuild
     self.probe = probe
   }
 
   func invalidateOffer() {
-    release = nil
-    preferences.removeObject(forKey: cacheKey)
+    if let offerKey { preferences.removeObject(forKey: offerKey) }
+    offeredRelease = nil
+    offerKey = nil
   }
 
   func check(manual: Bool, completed: @escaping (AppUpdateResult, Bool) -> Void) {
@@ -44,20 +51,22 @@ final class AppUpdateCheck {
       manualRequested = manualRequested || manual
       return
     }
-    if !manual, let cached = preferences.dictionary(forKey: cacheKey),
+    let key = cacheKey()
+    if offerKey != key { offeredRelease = nil }
+    offerKey = key
+    if !manual, let cached = preferences.dictionary(forKey: key),
       cached["installedBuild"] as? String == installedBuild,
       let checked = cached["checked"] as? Date,
       (0..<86400).contains(Date().timeIntervalSince(checked))
     {
       if let data = cached["checkedRelease"] as? Data,
         let cachedRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data) {
-        release = cachedRelease
+        offeredRelease = cachedRelease
         completed(.available(cachedRelease), false)
         return
       }
-      // Older offers predate the feed-signing check. Only reuse a cached negative in their absence.
-      if cached["checkedRelease"] == nil && cached["release"] == nil && cached["availableVersion"] == nil {
-        release = nil
+      if cached["checkedRelease"] == nil {
+        offeredRelease = nil
         completed(.current, false)
         return
       }
@@ -69,15 +78,20 @@ final class AppUpdateCheck {
       let notify = self.manualRequested
       self.checking = false
       self.manualRequested = false
-      self.release = result.release
+      guard self.cacheKey() == key else {
+        self.offeredRelease = nil
+        completed(.unavailable, notify)
+        return
+      }
+      self.offeredRelease = result.release
       if result == .unavailable {
-        self.preferences.removeObject(forKey: self.cacheKey)
+        self.preferences.removeObject(forKey: key)
       } else {
         var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
         if let release = result.release {
           saved["checkedRelease"] = try? PropertyListEncoder().encode(release)
         }
-        self.preferences.set(saved, forKey: self.cacheKey)
+        self.preferences.set(saved, forKey: key)
       }
       completed(result, notify)
     }

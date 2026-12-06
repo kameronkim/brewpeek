@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import Sparkle
 
 private extension AppRelease {
@@ -95,6 +96,16 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
 
   private var requiresSignedFeed: Bool {
     bundle.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool == true
+  }
+
+  var cacheKey: String {
+    let fields = [updater.feedURL?.absoluteString ?? "",
+      bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? "",
+      String(requiresSignedFeed),
+      String(bundle.object(forInfoDictionaryKey: "SUVerifyUpdateBeforeExtraction") as? Bool == true)]
+    let identity = fields.map { "\($0.utf8.count):\($0)" }.joined()
+    let digest = Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
+    return "appVersionCheck." + digest
   }
 
   private(set) lazy var installationConfigured: Bool = {

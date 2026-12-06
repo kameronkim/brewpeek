@@ -67,7 +67,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   lazy var appUpdates = AppUpdateCheck(
     preferences: preferences,
     installedBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-    probe: sparkle.check)
+    cacheKey: { [sparkle] in sparkle.cacheKey }, probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
     self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
