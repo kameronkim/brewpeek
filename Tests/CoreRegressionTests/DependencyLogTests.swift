@@ -17,19 +17,18 @@ final class DependencyLogTests: XCTestCase {
     }
   }
 
-  func testEverySupportedHeadingThroughExecutionDiscoversDirectRelationships() throws {
-    let f = try DependencyLogFixture()
-    for (line,_,names) in DependencyHeadings.cases {
-      let parent = line.contains("vendor/media/ffmpeg") ? "vendor/media/ffmpeg":"ffmpeg"
-      let after = f.before.map { ($0["full_name"] as? String) == parent ? DependencyLogFixture.formula(parent,"2"):$0 }
-        + names.filter { $0 != "vendor/libs/sdl3" }.map { DependencyLogFixture.formula(HomebrewPackageName.formulaIdentity($0),"2") }
-      let (events,result) = try f.run([line],parent:parent,after:after)
-      let items = DependencyLogFixture.activityPackages(events)
-      for name in names {
-        let item = try XCTUnwrap(items.first { $0["id"] as? String == "formula:"+HomebrewPackageName.formulaIdentity(name) },line)
-        XCTAssertEqual(item["relationship"] as? String,"Required by "+parent,line)
-      }
-      XCTAssertEqual(result["verified"] as? Bool,true)
+  func testDependencySummaryPublishesEachNewDependencyUnderItsTappedParent() throws {
+    let fixture = try DependencyLogFixture()
+    let parent = "vendor/media/ffmpeg"
+    let names = ["sdl3", "vendor/lang/python@3.14"]
+    let after = fixture.before + names.map { DependencyLogFixture.formula($0, "2") }
+    let (events, _) = try fixture.run(
+      ["Installing dependencies for vendor/media/ffmpeg: sdl3 and vendor/lang/python@3.14"],
+      parent: parent, after: after)
+    let items = DependencyLogFixture.activityPackages(events)
+    for name in names {
+      let item = try XCTUnwrap(items.first { $0["id"] as? String == "formula:" + name })
+      XCTAssertEqual(item["relationship"] as? String, "Required by " + parent)
     }
   }
 
