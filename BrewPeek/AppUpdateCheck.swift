@@ -22,7 +22,7 @@ final class AppUpdateCheck {
   typealias Probe = (@escaping (AppUpdateResult) -> Void) -> Void
   private let preferences: UserDefaults
   private let cacheKey: () -> String
-  private var offerKey: String?
+  private(set) var offerKey: String?
   private let installedBuild: String
   private let probe: Probe
   private(set) var offerID: String?

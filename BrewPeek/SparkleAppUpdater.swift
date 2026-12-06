@@ -41,7 +41,7 @@ enum AppInstallOfferAction {
 /// downloading this exact build and relaunching it when the verified installer is ready.
 @MainActor
 final class AppInstallDriver: SPUStandardUserDriver {
-  var requested: AppRelease?
+  var requested: (release: AppRelease, feedURL: URL)?
   private var accepted = false
   private(set) var offerAction: AppInstallOfferAction = .keep
 
@@ -52,8 +52,8 @@ final class AppInstallDriver: SPUStandardUserDriver {
         NSLocalizedDescriptionKey: NSLocalizedString("The update feed signature could not be verified.", comment: "")
       ])
     }
-    guard let requested, requested.downloadable else { throw CocoaError(.userCancelled) }
-    guard found == requested else {
+    guard let requested, requested.release.downloadable else { throw CocoaError(.userCancelled) }
+    guard found == requested.release else {
       offerAction = .recheck
       throw NSError(domain: "BrewPeek.AppUpdate", code: 1, userInfo: [
         NSLocalizedDescriptionKey: NSLocalizedString("The available update changed. BrewPeek will check again.", comment: "")
@@ -66,12 +66,16 @@ final class AppInstallDriver: SPUStandardUserDriver {
     // The standard offer normally closes its checking window. Our button replaces that offer.
     super.dismissUpdateInstallation()
     let found = AppRelease(item: appcastItem)
-    accepted = (try? validate(found, signatureVerified: appcastItem.signingValidationStatus == .succeeded)) != nil
+    accepted = offerAction == .keep && (try? validate(found, signatureVerified: appcastItem.signingValidationStatus == .succeeded)) != nil
     reply(accepted ? .install : .dismiss)
   }
 
   override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
     reply(accepted && requested != nil ? .install : .dismiss)
+  }
+
+  func rejectResumedOffer() {
+    offerAction = .recheck
   }
 
   func reset() {
@@ -84,22 +88,36 @@ final class AppInstallDriver: SPUStandardUserDriver {
 @MainActor
 final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
   private let bundle: Bundle
-  private lazy var driver = AppInstallDriver(hostBundle: bundle, delegate: nil)
-  private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle,
-    userDriver: driver, delegate: self)
-  private var started = false
+  private(set) lazy var driver = AppInstallDriver(hostBundle: bundle, delegate: nil)
+  private lazy var updater = makeUpdater()
+  private var startedFeed: URL?
+  private var probeFeed: URL?
+
+  private func makeUpdater() -> SPUUpdater {
+    SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: self)
+  }
   private var checkCompletion: ((AppUpdateResult) -> Void)?
   private var installCompletion: ((AppInstallOfferAction) -> Void)?
-  private var discoveryResult: AppUpdateResult = .unavailable
+  private(set) var discoveryResult: AppUpdateResult = .unavailable
 
-  init(bundle: Bundle = .main) { self.bundle = bundle }
+  private let preferences: UserDefaults
+  private var freshItem: SUAppcastItem?
+
+  init(bundle: Bundle = .main, preferences: UserDefaults = .standard) {
+    self.bundle = bundle
+    self.preferences = preferences
+  }
 
   private var requiresSignedFeed: Bool {
     bundle.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool == true
   }
 
   var cacheKey: String {
-    let fields = [updater.feedURL?.absoluteString ?? "",
+    cacheKey(for: updater.feedURL)
+  }
+
+  private func cacheKey(for feedURL: URL?) -> String {
+    let fields = [feedURL?.absoluteString ?? "",
       bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? "",
       String(requiresSignedFeed),
       String(bundle.object(forInfoDictionaryKey: "SUVerifyUpdateBeforeExtraction") as? Bool == true)]
@@ -115,31 +133,47 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
       bundle.object(forInfoDictionaryKey: "SUVerifyUpdateBeforeExtraction") as? Bool == true
   }()
 
-  private func start() throws {
-    guard !started else { return }
+  private func start(for feed: URL) throws {
+    guard startedFeed != feed else { return }
+    // Sparkle retains deferred downloads on the updater instance, ahead of its next feed lookup.
+    if startedFeed != nil {
+      updater = makeUpdater()
+      startedFeed = nil
+    }
     try updater.start()
-    started = true
+    startedFeed = feed
   }
 
   func check(_ completed: @escaping (AppUpdateResult) -> Void) {
-    do { try start() } catch { completed(.unavailable); return }
-    guard checkCompletion == nil, installCompletion == nil, !updater.sessionInProgress else { completed(.unavailable); return }
+    guard checkCompletion == nil, installCompletion == nil, !updater.sessionInProgress,
+      let feed = updater.feedURL else { completed(.unavailable); return }
+    do { try start(for: feed) } catch { completed(.unavailable); return }
+    probeFeed = feed
     checkCompletion = completed
     discoveryResult = .unavailable
     updater.checkForUpdateInformation()
   }
 
-  func install(_ release: AppRelease, completed: @escaping (AppInstallOfferAction) -> Void) throws {
+  func install(_ release: AppRelease, offerKey: String, completed: @escaping (AppInstallOfferAction) -> Void) throws {
     guard installationConfigured, release.downloadable, checkCompletion == nil,
-      installCompletion == nil else { throw CocoaError(.featureUnsupported) }
-    try start()
+      installCompletion == nil, !updater.sessionInProgress else { throw CocoaError(.featureUnsupported) }
+    guard let feedURL = updater.feedURL, cacheKey(for: feedURL) == offerKey else {
+      completed(.recheck)
+      return
+    }
+    try start(for: feedURL)
     guard updater.canCheckForUpdates else { throw CocoaError(.featureUnsupported) }
-    driver.requested = release
+    driver.requested = (release, feedURL)
     installCompletion = completed
     updater.checkForUpdates()
   }
 
+  func feedURLString(for updater: SPUUpdater) -> String? {
+    (driver.requested?.feedURL ?? probeFeed)?.absoluteString
+  }
+
   func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+    guard updater === self.updater else { throw CocoaError(.userCancelled) }
     if updateCheck == .updateInformation, checkCompletion != nil { return }
     if updateCheck == .updates, driver.requested != nil { return }
     throw CocoaError(.userCancelled)
@@ -147,16 +181,45 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
 
   func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
     updateCheck: SPUUpdateCheck) throws {
-    guard updateCheck == .updates else { return }
-    try driver.validate(AppRelease(item: item), signatureVerified: item.signingValidationStatus == .succeeded)
+    if updateCheck == .updates {
+      try driver.validate(AppRelease(item: item), signatureVerified: item.signingValidationStatus == .succeeded)
+    }
+    // Sparkle calls this for a freshly read feed and skips it when resuming.
+    freshItem = item
   }
 
   func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+    let fresh = freshItem === item
+    freshItem = nil
+    if !fresh && !canResume(item) {
+      if driver.requested != nil { driver.rejectResumedOffer() }
+      discoveryResult = .unavailable
+      return
+    }
     discoveryResult = AppUpdateResult(discovered: AppRelease(item: item),
       signingStatus: item.signingValidationStatus, requiresSignedFeed: requiresSignedFeed)
   }
 
+  private func downloadRecord(for item: SUAppcastItem) -> [String: String]? {
+    guard item.signingValidationStatus == .succeeded, let url = item.fileURL else { return nil }
+    let enclosure = item.propertiesDictionary["enclosure"] as? [String: Any]
+    return ["feed": cacheKey, "url": url.absoluteString, "build": item.versionString,
+      "version": item.displayVersionString, "signature": enclosure?["sparkle:edSignature"] as? String ?? ""]
+  }
+
+  func updater(_ updater: SPUUpdater, didDownloadUpdate item: SUAppcastItem) {
+    guard driver.requested != nil, let record = downloadRecord(for: item) else { return }
+    preferences.set(record, forKey: "appUpdate.lastDownload")
+  }
+
+  private func canResume(_ item: SUAppcastItem) -> Bool {
+    guard let record = downloadRecord(for: item) else { return false }
+    return record == preferences.dictionary(forKey: "appUpdate.lastDownload") as? [String: String]
+  }
+
   func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+    guard updater === self.updater else { return }
+    freshItem = nil
     let error = error as NSError?
     let noUpdate = error.map { $0.domain == SUSparkleErrorDomain && $0.code == SUError.noUpdateError.rawValue } ?? false
     if updateCheck == .updates {
@@ -168,6 +231,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     } else if updateCheck == .updateInformation {
       let callback = checkCompletion
       checkCompletion = nil
+      probeFeed = nil
       if error != nil {
         callback?(noUpdate ? .current : .unavailable)
       } else {

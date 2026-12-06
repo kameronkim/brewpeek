@@ -4,6 +4,11 @@ import Sparkle
 import XCTest
 @testable import BrewPeek
 
+private final class SparkleDiscoveryObserver: NSObject {
+  @objc func receive(_ notification: Notification) { last = notification }
+  private(set) var last: Notification?
+}
+
 final class AppUpdateCheckTests: XCTestCase {
   func testDiscoveryRejectsFailedOrMissingRequiredVerification() {
     let release = AppRelease(version: "0.6.1", build: "13", downloadable: true)
@@ -19,13 +24,13 @@ final class AppUpdateCheckTests: XCTestCase {
     let driver = AppInstallDriver(hostBundle: .main, delegate: nil)
     let approved = AppRelease(version: "0.6.1", build: "13", downloadable: true)
     let replacement = AppRelease(version: "0.6.1", build: "14", downloadable: true)
-    driver.requested = approved
+    driver.requested = (approved, try XCTUnwrap(URL(string: "https://example.com/feed")))
     try driver.validate(approved, signatureVerified: true)
     XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: false))
     XCTAssertEqual(driver.offerAction, .discard)
     XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: true))
     XCTAssertEqual(driver.offerAction, .recheck)
-    XCTAssertEqual(driver.requested, approved)
+    XCTAssertEqual(driver.requested?.release, approved)
     driver.reset()
     XCTAssertEqual(driver.offerAction, .keep)
     XCTAssertNil(driver.requested)
@@ -234,8 +239,8 @@ final class AppUpdateCheckTests: XCTestCase {
       class Feed(BaseHTTPRequestHandler):
           def do_GET(self):
               with open('requests', 'a') as log: print(self.path, file=log)
-              if self.path != '/appcast.xml': return self.send_error(404)
-              body = Path('appcast.xml').read_bytes()
+              if self.path not in ('/appcast.xml', '/test.xml'): return self.send_error(404)
+              body = Path(self.path[1:]).read_bytes()
               self.send_response(200)
               self.send_header('Cache-Control', 'no-store')
               self.send_header('Content-Length', str(len(body)))
@@ -264,7 +269,7 @@ final class AppUpdateCheckTests: XCTestCase {
     let preferences = try XCTUnwrap(UserDefaults(suiteName: id))
     let app = DesktopApp(preferences: preferences)
     let bundle = try XCTUnwrap(Bundle(url: appURL))
-    app.sparkle = SparkleAppUpdater(bundle: bundle)
+    app.sparkle = SparkleAppUpdater(bundle: bundle, preferences: preferences)
     app.appUpdates = AppUpdateCheck(preferences: preferences, installedBuild: "11", cacheKey: { [updater = app.sparkle] in updater.cacheKey }, probe: app.sparkle.check)
     func assertProbe(_ expected: AppUpdateResult, line: UInt = #line) {
       let done = expectation(description: "Sparkle finished reading the feed")
@@ -284,27 +289,72 @@ final class AppUpdateCheckTests: XCTestCase {
         </item></channel></rss>
         """
     }
-    func writeSigned(_ xml: String) throws {
+    func writeSigned(_ xml: String, to path: String = "appcast.xml") throws {
       let data = Data(xml.utf8)
       let signature = try key.signature(for: data).base64EncodedString()
-      try workspace.write("appcast.xml", xml + "<!-- sparkle-signatures:\nedSignature: \(signature)\nlength: \(data.count)\n-->")
+      try workspace.write(path, xml + "<!-- sparkle-signatures:\nedSignature: \(signature)\nlength: \(data.count)\n-->")
     }
     let update = feed("12", "0.6.1")
     try writeSigned(update)
+    let observer = SparkleDiscoveryObserver()
+    NotificationCenter.default.addObserver(observer, selector: #selector(SparkleDiscoveryObserver.receive(_:)),
+      name: Notification.Name("SUUpdaterDidFindValidUpdateNotification"), object: nil)
+    defer { NotificationCenter.default.removeObserver(observer) }
     assertProbe(.available(AppRelease(version: "0.6.1", build: "12", downloadable: true)))
+    let spark = try XCTUnwrap(observer.last?.object as? SPUUpdater)
+    let item = try XCTUnwrap(observer.last?.userInfo?["SUUpdaterAppcastItemNotificationKey"] as? SUAppcastItem)
+    let resumed = SparkleAppUpdater(bundle: bundle, preferences: preferences)
+    let candidate = AppRelease(version: "0.6.1", build: "12", downloadable: true)
+    // Replay Sparkle's resume callback without a preceding fresh-feed callback.
+    resumed.updater(spark, didFindValidUpdate: item)
+    XCTAssertEqual(resumed.discoveryResult, .unavailable)
+    app.sparkle.driver.requested = (candidate, try XCTUnwrap(spark.feedURL))
+    app.sparkle.updater(spark, didDownloadUpdate: item)
+    app.sparkle.driver.reset()
+    resumed.updater(spark, didFindValidUpdate: item)
+    XCTAssertEqual(resumed.discoveryResult, .available(candidate))
     XCTAssertTrue(app.appUpdateControls.canInstall)
     let productionKey = app.sparkle.cacheKey
     XCTAssertNotNil(preferences.object(forKey: productionKey))
     preferences.set(address + "/test.xml", forKey: "SUFeedURL")
+    resumed.updater(spark, didFindValidUpdate: item)
+    XCTAssertEqual(resumed.discoveryResult, .unavailable)
+    resumed.driver.requested = (candidate, try XCTUnwrap(spark.feedURL))
+    resumed.updater(spark, didFindValidUpdate: item)
+    XCTAssertEqual(resumed.driver.offerAction, .recheck)
+    resumed.driver.reset()
     XCTAssertNotEqual(app.sparkle.cacheKey, productionKey)
     XCTAssertFalse(app.appUpdateControls.canInstall)
-    assertProbe(.unavailable)
+    let release = AppRelease(version: "0.6.1", build: "12", downloadable: true)
+    var action: AppInstallOfferAction?
+    try app.sparkle.install(release, offerKey: productionKey) { action = $0 }
+    XCTAssertEqual(action, .recheck)
+    XCTAssertNil(app.sparkle.driver.requested)
+
+    // Model an already-approved session. Sparkle must keep resolving its original URL
+    // until the driver resets, even though the stored preference now names another feed.
+    app.sparkle.driver.requested = (release, try XCTUnwrap(URL(string: address + "/appcast.xml")))
+    XCTAssertEqual(app.sparkle.cacheKey, productionKey)
+    app.sparkle.driver.reset()
+    XCTAssertNotEqual(app.sparkle.cacheKey, productionKey)
+    try writeSigned(feed("13", "0.6.2"), to: "test.xml")
+    let testingOffer = AppUpdateResult.available(AppRelease(version: "0.6.2", build: "13", downloadable: true))
+    assertProbe(testingOffer)
+    let testingEngine = try XCTUnwrap(observer.last?.object as? SPUUpdater)
+    XCTAssertFalse(testingEngine === spark)
+    assertProbe(testingOffer)
+    XCTAssertTrue(observer.last?.object as? SPUUpdater === testingEngine)
     XCTAssertNotNil(preferences.object(forKey: productionKey))
     preferences.removeObject(forKey: "SUFeedURL")
     XCTAssertEqual(app.sparkle.cacheKey, productionKey)
     app.appUpdates.check(manual: false) { result, _ in
       XCTAssertEqual(result.release?.build, "12")
     }
+    try writeSigned(update.replacingOccurrences(of: "/BrewPeek.zip", with: "/replacement.zip"))
+    assertProbe(.available(candidate))
+    let other = try XCTUnwrap(observer.last?.userInfo?["SUUpdaterAppcastItemNotificationKey"] as? SUAppcastItem)
+    resumed.updater(spark, didFindValidUpdate: other)
+    XCTAssertEqual(resumed.discoveryResult, .unavailable)
     try workspace.write("appcast.xml", update)
     assertProbe(.unavailable)
     XCTAssertNil(app.appUpdateControls.offerID)
@@ -317,6 +367,6 @@ final class AppUpdateCheckTests: XCTestCase {
     try writeSigned("invalid XML")
     assertProbe(.unavailable)
     let requests = try String(contentsOf: workspace.url("requests"), encoding: .utf8)
-    XCTAssertEqual(requests.split(separator: "\n"), ["/appcast.xml", "/test.xml"] + Array(repeating: "/appcast.xml", count: 4))
+    XCTAssertEqual(requests.split(separator: "\n"), ["/appcast.xml", "/test.xml", "/test.xml"] + Array(repeating: "/appcast.xml", count: 5))
   }
 }

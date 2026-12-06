@@ -73,10 +73,10 @@ extension DesktopApp {
 
   func installAppUpdate(offerID: String) {
     let state = appUpdateControls
-    guard state.canInstall, let release = state.release, state.offerID == offerID else { return }
+    guard state.canInstall, let release = state.release, state.offerID == offerID, let key = appUpdates.offerKey else { return }
     installingAppUpdate = true
     do {
-      try sparkle.install(release) { [weak self] action in
+      try sparkle.install(release, offerKey: key) { [weak self] action in
         self?.finishAppUpdate(offerAction: action)
       }
     } catch {
