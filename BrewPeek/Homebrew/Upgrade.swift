@@ -153,6 +153,16 @@ final class Upgrade {
     try validateBlock()
     return names.sorted()
   }
+  /// Bare names are usable only when they identify one package within this preview.
+  static func previewMatch(_ name: String, in packages: [UpgradePackage]) throws -> UpgradePackage? {
+    let exact = packages.filter { $0.fullName == name || $0.argument == name }
+    let matches = exact.isEmpty ? packages.filter { $0.name == name } : exact
+    guard matches.count <= 1 else {
+      throw InventoryError(message: "Ambiguous package in Homebrew's update plan: " + name)
+    }
+    return matches.first
+  }
+
   func prepare(keys: [String], control: UpgradePreparation = UpgradePreparation()) throws
     -> UpgradePlan
   {
@@ -172,31 +182,56 @@ final class Upgrade {
     guard !selected.isEmpty, Set(keys).count == keys.count else {
       throw InventoryError(message: "Select at least one package.")
     }
-    let output = try UpgradeTrust.commands(selected, preview: true).map { args in
-      try homebrew.readOnly(args, control: control, combinedOutput: true)
-    }.joined(separator: "\n\n")
-    let names = try Self.plannedNames(output)
-    guard !names.isEmpty else {
-      throw InventoryError(
-        message:
-          "Homebrew found no changes to apply. The package may already be current or pinned. Refresh to check its status.\n"
-          + output)
+    var packages: [UpgradePackage] = []
+    var included = Set<String>()
+    var previews: [String] = []
+    for args in try UpgradeTrust.commands(selected, preview: true) {
+      let output = try homebrew.readOnly(args, control: control, combinedOutput: true)
+      previews.append(output)
+      let names = try Self.plannedNames(output)
+      guard !names.isEmpty else { continue }
+      let batch = selected.filter { args.contains($0.upgradeArgument) }
+      let targets = try names.map { try Self.previewMatch($0, in: batch) }
+      let arguments = zip(names, targets).map { name, target in target?.argument ?? name }
+      // A fully qualified external name may still denote both a Formula and a Cask.
+      var queries: [String: Set<String>] = [:]
+      for (argument, target) in zip(arguments, targets) {
+        let flag: String
+        if let target, selected.contains(where: { $0.argument == argument && $0.type != target.type }) {
+          flag = "--" + target.type
+        } else {
+          flag = ""
+        }
+        queries[flag, default: []].insert(argument)
+      }
+      var candidates: [UpgradePackage] = []
+      for flag in queries.keys.sorted() {
+        let options = flag.isEmpty ? [] : [flag]
+        let query = ["info", "--json=v2"] + options + queries[flag, default: []].sorted()
+        let metadata = try homebrew.readJSON(query, control: control)
+        candidates += try homebrew.resolvedPackages(metadata, control: control)
+      }
+      var resolved = Set<String>()
+      for (name, target) in zip(names, targets) {
+        let package: UpgradePackage?
+        if let target {
+          package = candidates.first { $0.id == target.id }
+        } else {
+          package = try Self.previewMatch(name, in: candidates)
+        }
+        guard let package, HomebrewPackageName.isValid(package.fullName), !package.next.isEmpty else {
+          throw InventoryError(message: "Could not resolve the versions in Homebrew's update plan.")
+        }
+        resolved.insert(package.id)
+        if included.insert(package.id).inserted { packages.append(package) }
+      }
+      guard resolved.count == candidates.count else {
+        throw InventoryError(message: "Homebrew returned unexpected packages for its update plan.")
+      }
     }
-    let arguments = names.flatMap { name -> [String] in
-      let matches = selected.filter { $0.fullName == name || $0.name == name }
-      return matches.isEmpty ? [name] : matches.map(\.argument)
-    }
-    let metadata = try homebrew.readJSON(["info", "--json=v2"] + arguments, control: control)
-    var packages = try homebrew.resolvedPackages(metadata, control: control)
-    func matches(_ package: UpgradePackage, _ name: String) -> Bool {
-      package.fullName == name || package.name == name || package.argument == name
-    }
-    guard !packages.isEmpty,
-      packages.allSatisfy({ HomebrewPackageName.isValid($0.fullName) && !$0.next.isEmpty }),
-      names.allSatisfy({ name in packages.contains { matches($0, name) } }),
-      packages.allSatisfy({ package in names.contains { matches(package, $0) } })
-    else {
-      throw InventoryError(message: "Could not resolve the versions in Homebrew's update plan.")
+    let output = previews.joined(separator: "\n\n")
+    guard !packages.isEmpty else {
+      throw InventoryError(message: "Homebrew found no changes to apply. The package may already be current or pinned. Refresh to check its status.\n" + output)
     }
     packages = packages.map { p in
       var p = p

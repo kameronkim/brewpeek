@@ -16,6 +16,20 @@ final class UpgradePreparationTests: XCTestCase {
     XCTAssertEqual(plan.selected.count,1); XCTAssertEqual(plan.excluded,["pinned"])
   }
 
+  func testPreviewPrefersExactIdentityAndRejectsAmbiguousShortNames() throws {
+    func package(_ name: String, type: String = "formula") -> UpgradePackage {
+      UpgradePackage(name: "demo", fullName: name, type: type, current: ["1"], next: "2",
+        receipt: "", apps: [], reason: "Selected")
+    }
+    let core = package("demo"), alpha = package("alpha/tools/demo"), beta = package("beta/tools/demo")
+    XCTAssertEqual(try Upgrade.previewMatch("demo", in: [alpha, core])?.id, core.id)
+    XCTAssertEqual(try Upgrade.previewMatch("beta/tools/demo", in: [alpha, beta])?.id, beta.id)
+    XCTAssertThrowsError(try Upgrade.previewMatch("demo", in: [alpha, beta]))
+    let commands = try UpgradeTrust.commands([core, package("demo", type: "cask")], preview: true)
+    XCTAssertEqual(commands.map { Array($0.suffix(2)) },
+      [["--formula", "homebrew/core/demo"], ["--cask", "homebrew/cask/demo"]])
+  }
+
   func testInvalidSelectionsAndEmptyPlansAreRejected() throws {
     let f = try UpgradeFixture()
     for name in ["--help","node;touch /tmp/oops","../node","a/b/c/d",""] { XCTAssertFalse(HomebrewPackageName.isValid(name),name) }

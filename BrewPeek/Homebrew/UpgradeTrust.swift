@@ -71,7 +71,9 @@ enum UpgradeTrust {
     guard !packages.isEmpty, packages.allSatisfy({ isSafeArgument($0.upgradeArgument) }) else {
       throw InventoryError(message: "Unsafe upgrade arguments. Review package trust again.")
     }
-    let groups = packages.contains { $0.type == "cask" && $0.upgradeArgument.hasPrefix("/") }
+    let formulaNames = Set(packages.filter { $0.type == "formula" }.map(\.name))
+    let hasSharedName = packages.contains { $0.type == "cask" && formulaNames.contains($0.name) }
+    let groups = hasSharedName || packages.contains { $0.type == "cask" && $0.upgradeArgument.hasPrefix("/") }
       ? [packages.filter { $0.type == "formula" }, packages.filter { $0.type == "cask" }].filter { !$0.isEmpty }
       : [packages]
     return groups.map { group in

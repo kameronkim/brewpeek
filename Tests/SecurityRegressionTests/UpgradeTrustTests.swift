@@ -21,6 +21,28 @@ final class UpgradeTrustTests: XCTestCase {
     }
   }
 
+  func testOnePreviewRowCannotAdmitBothSameNameFormulae() throws {
+    let f = try TrustTestFixture(state: "package")
+    try f.workspace.write("packages", #"[{"type":"formula","name":"alpha","full":"alpha"},{"type":"formula","name":"alpha","full":"vendor/tools/alpha"}]"#)
+    try f.workspace.write("preview-output", "==> Would upgrade 1 outdated package:\nalpha 1 -> 2")
+    let plan = try Upgrade(brew: f.brew).prepare(keys: ["formula:alpha", "formula:vendor/tools/alpha"])
+    XCTAssertEqual(plan.packages.map(\.id), ["formula:alpha"])
+    XCTAssertEqual(plan.selected.map(\.id), ["formula:alpha"])
+    XCTAssertTrue(f.commands.contains(["info", "--json=v2", "homebrew/core/alpha"]))
+  }
+
+  func testSameTapAndNameKeepTheirFormulaAndCaskPreviewBatches() throws {
+    let f = try TrustTestFixture(state: "package")
+    try f.workspace.write("packages", #"[{"type":"formula","name":"alpha","full":"vendor/tools/alpha"},{"type":"cask","name":"alpha","full":"vendor/tools/alpha"}]"#)
+    try f.workspace.write("states", #"{"formula:vendor/tools/alpha":"package","cask:vendor/tools/alpha":"package"}"#)
+    let keys = ["formula:vendor/tools/alpha", "cask:vendor/tools/alpha"]
+    let plan = try Upgrade(brew: f.brew).prepare(keys: keys)
+    XCTAssertEqual(plan.selected.map(\.id), keys)
+    for flag in ["--formula", "--cask"] {
+      XCTAssertTrue(f.commands.contains(["info", "--json=v2", flag, "vendor/tools/alpha"]))
+    }
+  }
+
   func testSeparateFormulaAndCaskBatchesVerifyActualSuccessAndPartialFailure() throws {
     for partial in [false,true] {
       let f = try TrustTestFixture(state:"package")
