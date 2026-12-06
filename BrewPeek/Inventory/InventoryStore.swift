@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The single persisted snapshot; UI assets always live in the app bundle.
@@ -115,6 +116,35 @@ enum InventoryStore {
     return value
   }
   static func save(_ value: [String: Any], to url: URL) throws {
+    try withWriteLock(at: url) { try write(value, to: url) }
+  }
+
+  /// Serialize snapshot writes independently of Homebrew command execution. The
+  /// parent directory remains stable across atomic file replacements.
+  private static func withWriteLock(at url: URL, _ action: () throws -> Void) throws {
+    let fd = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    defer { close(fd) }
+    while flock(fd, LOCK_EX) != 0 {
+      if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+    try action()
+  }
+
+  static func saveSecurity(_ report: Record, snapshotID: String, revision: String, to url: URL,
+    isCurrent: () -> Bool) throws {
+    try withWriteLock(at: url) {
+      guard isCurrent() else { return }
+      var snapshot = try load(url)
+      guard snapshot["snapshotID"] as? String == snapshotID,
+        snapshot["securityRevision"] as? String == revision else { return }
+      snapshot.removeValue(forKey: "securityRevision")
+      snapshot["securityCheck"] = report
+      try write(snapshot, to: url)
+    }
+  }
+
+  private static func write(_ value: Record, to url: URL) throws {
     var snapshot = value
     snapshot["schemaVersion"] = 1
     let normalized = try normalize(snapshot)

@@ -108,14 +108,8 @@ extension DesktopApp {
       let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: version)
       if let revision = context.revision {
         do {
-          try HomebrewOperationLock.withLock(at: destination) {
-            var stored = try InventoryStore.load(destination)
-            guard DispatchQueue.main.sync(execute: { self.security.generation == owner }),
-              stored["snapshotID"] as? String == context.id,
-              stored["securityRevision"] as? String == revision else { return }
-            stored.removeValue(forKey: "securityRevision")
-            stored["securityCheck"] = report
-            try InventoryStore.save(stored, to: destination)
+          try InventoryStore.saveSecurity(report, snapshotID: context.id, revision: revision, to: destination) {
+            DispatchQueue.main.sync { self.security.generation == owner }
           }
         } catch { NSLog("Could not cache the security result after trust approval: %@", error.localizedDescription) }
       }

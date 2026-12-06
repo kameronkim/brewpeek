@@ -41,8 +41,10 @@ final class TrustSecurityIntegrationTests: XCTestCase {
       XCTAssertFalse(f.app.operation.hasPlan)
     }
     try f.wait { f.scans >= baseline + (delayed ? 2:1) }
-    try f.workspace.write("release-scan","")
-    try f.wait { f.app.security.generation == nil && f.app.security.latest?.report["report"] != nil }
+    try HomebrewOperationLock.withLock(at: f.workspace.inventory) {
+      try f.workspace.write("release-scan","")
+      try f.wait { f.app.security.generation == nil && f.app.security.latest?.report["report"] != nil }
+    }
     let fresh = try XCTUnwrap(f.app.security.latest?.report)
     let report = try XCTUnwrap(fresh["report"] as? Record)
     XCTAssertEqual(report["checked"] as? Int,partial ? 1:2)
