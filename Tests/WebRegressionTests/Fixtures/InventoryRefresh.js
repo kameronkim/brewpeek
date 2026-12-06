@@ -32,7 +32,7 @@ const oldCaptures=captures;
 setInventory({...data,formulae:[{...alpha,availableVersion:null},beta]},{preserveView:false});
 assert(captures===oldCaptures,'Outer operation may own view restoration');
 assert($('update-all').hidden&&$('updates-filter').hidden,'Snapshot removes obsolete update actions');
-assert(state.filter==='direct'&&document.querySelector('[data-filter="direct"]').getAttribute('aria-pressed')==='true','Last update restores Direct');
+assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-toggle').textContent==='Direct','Last update restores All with the Direct scope');
 assert($('footer-updated').textContent==='Last updated · fixture','Refresh status rendered');
 search.focus();
 setInventory(data);

@@ -110,3 +110,77 @@ document.addEventListener('keydown', (event) => {
     window.focusPackageSearch();
   }
 });
+
+const scopePicker = $('scope-picker');
+const scopeToggle = $('scope-toggle');
+const scopeMenu = $('scope-menu');
+const scopeOptions = [...scopeMenu.querySelectorAll('[data-scope]')];
+
+function syncScopePicker() {
+  const scope = effectiveScope();
+  scopePicker.hidden = isReviewTab(state.filter);
+  for (const option of scopeOptions) {
+    const value = option.dataset.scope;
+    option.hidden = state.filter === 'cask' && (value === 'leaf' || value === 'dependency');
+    option.setAttribute('aria-checked', String(value === scope));
+    if (value === scope) scopeToggle.textContent = option.textContent;
+  }
+  if (scopePicker.hidden) closeScopeMenu();
+}
+
+function openScopeMenu() {
+  scopeMenu.hidden = false;
+  scopeToggle.setAttribute('aria-expanded', 'true');
+  scopeMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+}
+function closeScopeMenu() {
+  scopeMenu.hidden = true;
+  scopeToggle.setAttribute('aria-expanded', 'false');
+}
+scopeToggle.addEventListener('click', () => {
+  if (scopeMenu.hidden) openScopeMenu();
+  else closeScopeMenu();
+});
+scopeToggle.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    openScopeMenu();
+  }
+});
+scopeMenu.addEventListener('click', (event) => {
+  const option = event.target.closest('[data-scope]');
+  if (!option || option.hidden) return;
+  state.scope = option.dataset.scope;
+  closeScopeMenu();
+  render();
+  scopeToggle.focus({ preventScroll: true });
+});
+scopeMenu.addEventListener('keydown', (event) => {
+  const options = scopeOptions.filter(option => !option.hidden);
+  const index = options.indexOf(document.activeElement);
+  let next;
+  switch (event.key) {
+    case 'Tab':
+      scopeToggle.focus({ preventScroll: true });
+      closeScopeMenu();
+      return;
+    case 'Escape':
+      event.preventDefault();
+      closeScopeMenu();
+      scopeToggle.focus({ preventScroll: true });
+      return;
+    case 'ArrowDown': next = (index + 1) % options.length; break;
+    case 'ArrowUp': next = (index + options.length - 1) % options.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = options.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  options[next].focus({ preventScroll: true });
+});
+scopePicker.addEventListener('focusout', (event) => {
+  if (!scopeMenu.hidden && !scopePicker.contains(event.relatedTarget)) closeScopeMenu();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!scopeMenu.hidden && !scopePicker.contains(event.target)) closeScopeMenu();
+});

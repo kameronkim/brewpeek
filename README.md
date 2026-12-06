@@ -35,24 +35,28 @@ Below the overview, you can also see the number of explicitly requested formulae
 
 ## Finding and filtering packages
 
-Enter a package name or description in **Search packages...**. Use **All categories** to narrow the list by category. Search, category selection, and the following filters work together.
+Search by package name or description. Choose a category with **All categories**. The list opens on the **All** tab with **Direct** selected beside the category menu.
 
-| Filter | Shows |
+| Tab | Shows |
 |---|---|
-| Direct | Default view. Formulae and casks recorded as explicitly requested |
-| All | All installed packages |
-| Updates | Packages with an available update; shown with a count only when updates are available |
+| All | Formulae and casks |
+| Updates | Packages with an available update |
 | Security review | Formulae with open vulnerability findings reported by Homebrew |
-| Formula | Formula packages |
-| Cask | Cask packages |
-| Leaf | Formulae marked as leaves |
+| Formula | Formulae only |
+| Cask | Casks only |
+
+Use the menu beside **All categories** to choose which installations to show.
+
+| Scope | Shows |
+|---|---|
+| All | Every installation in the current tab, including those with no install-origin record |
+| Direct | Formulae and casks recorded as explicitly requested |
+| Leaf | Formulae marked as leaves by Homebrew |
 | Dependency | Formulae not marked as leaves |
 
-Updates and Security review cover the full inventory, including dependencies. When either filter empties, the list returns to the last selected Direct or All view. All also includes packages with no install-origin record.
+**Cask** offers All and Direct. If a search in Direct has matches in All, the suggested button switches scope and keeps your tab, search and category.
 
-If a search in **Direct** has no results, you can switch to matching packages in **All** with the same search and category.
-
-**Direct** describes how a package was installed; **Leaf** describes its dependency status. A formula can have both labels.
+**Updates** and **Security review** appear when they have items. Both include dependencies and hide the scope menu. Your scope is restored when you return to browsing.
 
 ## Inspecting a package
 
