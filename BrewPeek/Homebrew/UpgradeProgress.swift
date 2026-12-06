@@ -7,7 +7,7 @@ final class UpgradeProgress {
   private var states: [String: String]
   private var sentStates: [String: String]
   private var packagesChanged = false
-  private(set) var touched = Set<String>()
+  private var touched = Set<String>()
   private var activityMatcher = PackageActivityMatcher()
   private var activity = PackageActivityBuffer()
 
@@ -18,6 +18,11 @@ final class UpgradeProgress {
     states = Dictionary(uniqueKeysWithValues: items.map { ($0.id, "Waiting for Homebrew") })
     sentStates = states
     event(["kind": "progress", "packages": items.map(\.record), "states": states, "processed": 0])
+  }
+
+  func takeBatchActivity() -> Set<String> {
+    defer { touched.removeAll() }
+    return touched
   }
 
   func finish() {

@@ -41,12 +41,58 @@ final class UpgradeExecutionTests: XCTestCase {
       ("sudo: a password is required", "attention", "Administrator authentication did not complete. Review activity and retry."),
       (BrewProcess.authenticationCancelledLine, "attention", "Authentication cancelled. Retry when ready."),
     ] {
+      var command = UpgradeCommandResult()
+      command.record(status: 1, output: log, targets: [node], activity: [node.id])
       let result = f.engine.verifiedResult(plan: plan, before: [node], reportedItems: [node],
-        touched: [node.id], command: (1, log), quitApps: [])
+        command: command, quitApps: [])
       let row = try XCTUnwrap((result["packages"] as? [Record])?.first)
       XCTAssertEqual(row["outcome"] as? String, outcome, log)
       XCTAssertEqual(row["message"] as? String, message, log)
     }
+    var shared = UpgradeCommandResult()
+    shared.record(status: 1, output: BrewProcess.authenticationCancelledLine, targets: plan.packages)
+    XCTAssertTrue(shared.authenticationByID.isEmpty)
+    XCTAssertTrue(shared.warning.contains("Authentication cancelled"))
+  }
+
+  func testAuthenticationFromCaskBatchDoesNotOverrideFormulaFailure() throws {
+    let w = try CoreWorkspace()
+    try w.json("info.json", [
+      "formulae": [["name": "demo", "installed": [["version": "1"]]]],
+      "casks": [["token": "demo", "installed": "1"]],
+    ])
+    let brew = try w.brew(#"""
+      case "$1" in
+        --caskroom) pwd ;;
+        info) cat info.json ;;
+        upgrade)
+          case "$*" in
+            *--formula*)
+              echo '==> Upgrading homebrew/core/demo'
+              echo 'Installing demo dependency: helper (2)'
+              if test -f formula-ok; then exit 0; fi
+              echo 'download timed out' ;;
+            *--cask*) echo 'sudo: a password is required' ;;
+            *) exit 99 ;;
+          esac
+          exit 1 ;;
+        *) exit 99 ;;
+      esac
+      """#)
+    let engine = Upgrade(brew: brew)
+    let packages = ["formula", "cask"].map {
+      UpgradePackage(name: "demo", fullName: "demo", type: $0, current: ["1"],
+        next: "2", receipt: "", apps: [], reason: "Selected")
+    }
+    let plan = UpgradePlan(selected: packages, packages: packages, excluded: [])
+    let rows = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
+    XCTAssertEqual(rows.first { $0["type"] as? String == "formula" }?["outcome"] as? String, "failed")
+    XCTAssertEqual(rows.first { $0["type"] as? String == "cask" }?["message"] as? String,
+      "Administrator authentication did not complete. Review activity and retry.")
+    XCTAssertEqual(rows.first { $0["id"] as? String == "formula:helper" }?["outcome"] as? String, "failed")
+    try w.write("formula-ok", "")
+    let retried = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
+    XCTAssertEqual(retried.first { $0["id"] as? String == "formula:helper" }?["outcome"] as? String, "attention")
   }
 
   func testMixedFormulaAndCompoundCaskVersionsRequireChangedInstallation() throws {

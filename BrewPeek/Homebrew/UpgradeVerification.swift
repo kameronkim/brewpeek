@@ -1,5 +1,53 @@
 import Foundation
 
+struct UpgradeCommandResult {
+  private(set) var exitCode: Int32 = 0
+  private(set) var log = UpdateLogBuffer()
+  private(set) var statusByID: [String: Int32] = [:]
+  private(set) var authenticationByID: [String: String] = [:]
+  private var successfulActivity = Set<String>()
+  private var failedActivity = Set<String>()
+  func wasTouched(_ id: String) -> Bool { successfulActivity.contains(id) || failedActivity.contains(id) }
+
+  func commandFailed(for id: String) -> Bool? {
+    if let status = statusByID[id] { return status != 0 }
+    let success = successfulActivity.contains(id), failure = failedActivity.contains(id)
+    return success == failure ? nil : failure
+  }
+
+  private var unattributedMessages: [String] = []
+
+  var warning: String {
+    guard exitCode != 0 else { return "" }
+    return (["Homebrew exited with an error (code \(exitCode)). Review activity for details."]
+      + unattributedMessages).joined(separator: " ")
+  }
+
+  mutating func record(status: Int32, output: String, targets: [UpgradePackage], activity: Set<String> = []) {
+    if !log.isEmpty { log.append("\n") }
+    log.append(output)
+    for package in targets { statusByID[package.id] = status }
+    if status == 0 { successfulActivity.formUnion(activity); return }
+    failedActivity.formUnion(activity)
+    exitCode = status
+    let lines = output.split(whereSeparator: \.isNewline)
+    let message: String
+    if lines.contains(Substring(BrewProcess.authenticationCancelledLine)) {
+      message = "Authentication cancelled. Retry when ready."
+    } else if lines.contains(where: {
+      $0 == "sudo: a password is required" || $0 == "sudo: no password was provided"
+        || $0 == "sudo: 3 incorrect password attempts"
+    }) {
+      message = "Administrator authentication did not complete. Review activity and retry."
+    } else { return }
+    if targets.count == 1 {
+      authenticationByID[targets[0].id] = message
+    } else if !unattributedMessages.contains(message) {
+      unattributedMessages.append(message)
+    }
+  }
+}
+
 extension Upgrade {
   /// Removing old kegs changes the aggregate receipt, but does not install anything new.
   private static func onlyRemovedVersions(
@@ -17,16 +65,14 @@ extension Upgrade {
 
   func verifiedResult(
     plan: UpgradePlan, before: [UpgradePackage], reportedItems: [UpgradePackage],
-    touched: Set<String>, command result: (Int32, String), quitApps: Set<QuitCaskApp>
+    command: UpgradeCommandResult, quitApps: Set<QuitCaskApp>
   ) -> Record {
     let beforeByID = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
     var items = reportedItems
-    let commandWarning = result.0 == 0 ? ""
-      : "Homebrew exited with an error (code \(result.0)). Review activity for details."
     let after: [UpgradePackage]
     do { after = try homebrew.installed() } catch {
       var details = UpdateLogBuffer()
-      details.append(result.1)
+      details.append(command.log.text)
       details.append("\n" + error.localizedDescription)
       return [
         "kind": "result",
@@ -36,8 +82,8 @@ extension Upgrade {
           r["message"] = "Could not verify installed version"
           r["actualVersion"] = "Unknown"
           return r
-        }, "details": details.text, "verified": false, "exitCode": result.0,
-        "commandWarning": commandWarning,
+        }, "details": details.text, "verified": false, "exitCode": command.exitCode,
+        "commandWarning": command.warning,
       ]
     }
     let afterByID = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
@@ -73,22 +119,6 @@ extension Upgrade {
       }
     }
     items = Self.explainRelationships(items)
-    let authenticationMessage: String?
-    if result.0 == 0 {
-      authenticationMessage = nil
-    } else {
-      let lines = result.1.split(whereSeparator: \.isNewline)
-      if lines.contains(Substring(BrewProcess.authenticationCancelledLine)) {
-        authenticationMessage = "Authentication cancelled. Retry when ready."
-      } else if lines.contains(where: {
-        $0 == "sudo: a password is required" || $0 == "sudo: no password was provided"
-          || $0 == "sudo: 3 incorrect password attempts"
-      }) {
-        authenticationMessage = "Administrator authentication did not complete. Review activity and retry."
-      } else {
-        authenticationMessage = nil
-      }
-    }
     let records: [Record] = items.map { p in
       var r = p.record
       let actual = afterByID[p.id]
@@ -97,21 +127,23 @@ extension Upgrade {
       let verified =
         !cleanupOnlyIDs.contains(p.id) && actual?.current.contains(expected) == true
         && !p.hasSameInstallation(as: actual!)
+      let commandFailed = command.commandFailed(for: p.id)
+      let unstarted = commandFailed == nil && plan.selected.contains { $0.id == p.id } && command.exitCode != 0
       let outcome: String
       let message: String
       if verified {
         outcome = p.current.isEmpty ? "installed" : "updated"
         message = p.current.isEmpty ? "Installed" : "Updated"
-      } else if result.0 == 0 {
+      } else if commandFailed == false || (commandFailed == nil && !unstarted) {
         outcome = "attention"
         message = "Expected installed version could not be verified"
-      } else if let authenticationMessage {
+      } else if let authenticationMessage = command.authenticationByID[p.id] {
         outcome = "attention"
         message = authenticationMessage
       } else {
-        outcome = touched.contains(p.id) ? "failed" : "skipped"
+        outcome = command.wasTouched(p.id) ? "failed" : "skipped"
         message =
-          touched.contains(p.id)
+          command.wasTouched(p.id)
           ? "Update failed. Review activity."
           : "Not updated. Homebrew did not complete this package."
       }
@@ -121,8 +153,8 @@ extension Upgrade {
       return r
     }
     var completed: Record = [
-      "kind": "result", "packages": records, "details": result.1, "verified": true,
-      "exitCode": result.0, "commandWarning": commandWarning,
+      "kind": "result", "packages": records, "details": command.log.text, "verified": true,
+      "exitCode": command.exitCode, "commandWarning": command.warning,
     ]
     if !quitApps.isEmpty {
       let updated = records.compactMap { $0["outcome"] as? String == "updated" ? $0["id"] as? String : nil }

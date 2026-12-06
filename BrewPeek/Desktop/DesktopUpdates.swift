@@ -163,8 +163,8 @@ extension DesktopApp {
             to: &result, inventory: engine.homebrew.inventory, destination: destination,
             invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.homebrew.latestInstalledInfo)
           result["retryKeys"] = fresh.selected.map(\.id)
-          result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { arguments in
-            ([engine.homebrew.inventory.brew] + arguments).map {
+          result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { batch in
+            ([engine.homebrew.inventory.brew] + batch.arguments).map {
               "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
             }.joined(separator: " ")
           }.joined(separator: " && ")

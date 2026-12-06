@@ -16,9 +16,9 @@ final class UpgradeTrustTests: XCTestCase {
       XCTAssertFalse(FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("implicit-write").path))
       let commands = try UpgradeTrust.commands(plan.selected,preview:true)
       XCTAssertEqual(commands.count,2)
-      XCTAssertTrue(try XCTUnwrap(commands.first).contains("--formula"))
-      XCTAssertTrue(try XCTUnwrap(commands.last).contains("--cask"))
-      XCTAssertTrue(try UpgradeTrust.commands(plan.selected,preview:false).allSatisfy { !$0.contains("--dry-run") })
+      XCTAssertTrue(try XCTUnwrap(commands.first).arguments.contains("--formula"))
+      XCTAssertTrue(try XCTUnwrap(commands.last).arguments.contains("--cask"))
+      XCTAssertTrue(try UpgradeTrust.commands(plan.selected,preview:false).allSatisfy { !$0.arguments.contains("--dry-run") })
     }
   }
 

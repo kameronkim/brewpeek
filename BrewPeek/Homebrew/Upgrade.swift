@@ -230,12 +230,11 @@ final class Upgrade {
     var included = Set<String>()
     var actionableIDs = Set<String>()
     var previews: [String] = []
-    for args in try UpgradeTrust.commands(selected, preview: true) {
+    for (args, batch) in try UpgradeTrust.commands(selected, preview: true) {
       let output = try homebrew.readOnly(args, control: control, combinedOutput: true)
       previews.append(output)
       let names = try Self.plannedNames(output)
       guard !names.isEmpty else { continue }
-      let batch = selected.filter { args.contains($0.upgradeArgument) }
       let batchPackages = try resolvePreview(names, batch: batch, installed: installed, control: control)
       let batchIDs = Set(batch.map(\.id))
       for package in batchPackages {
@@ -271,23 +270,20 @@ final class Upgrade {
   func execute(_ plan: UpgradePlan, quitApps: Set<QuitCaskApp> = [], event: @escaping (Record) -> Void) throws -> Record {
     let before = try homebrew.installed()
     let progress = UpgradeProgress(items: plan.packages, before: before, event: event)
-    var commandLog = UpdateLogBuffer()
-    var exitCode: Int32 = 0
-    for arguments in try UpgradeTrust.commands(plan.selected, preview: false) {
+    var command = UpgradeCommandResult()
+    for (arguments, targets) in try UpgradeTrust.commands(plan.selected, preview: false) {
       do {
         let batch = try homebrew.command(arguments, streaming: progress.consume)
-        commandLog.append(batch.1)
-        if batch.0 != 0 { exitCode = batch.0 }
+        command.record(status: batch.0, output: batch.1, targets: targets, activity: progress.takeBatchActivity())
       } catch {
         // Earlier batches may have changed packages; always verify installed metadata.
-        commandLog.append("Homebrew could not finish execution: " + error.localizedDescription)
-        exitCode = -1
+        command.record(status: -1, output: "Homebrew could not finish execution: " + error.localizedDescription, targets: targets, activity: progress.takeBatchActivity())
         break
       }
     }
     progress.finish()
     event(["kind": "verifying"])
     return verifiedResult(plan: plan, before: before, reportedItems: progress.items,
-      touched: progress.touched, command: (exitCode, commandLog.text), quitApps: quitApps)
+      command: command, quitApps: quitApps)
   }
 }

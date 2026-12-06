@@ -26,7 +26,7 @@ final class UpgradePreparationTests: XCTestCase {
     XCTAssertEqual(try Upgrade.previewMatch("beta/tools/demo", in: [alpha, beta])?.id, beta.id)
     XCTAssertThrowsError(try Upgrade.previewMatch("demo", in: [alpha, beta]))
     let commands = try UpgradeTrust.commands([core, package("demo", type: "cask")], preview: true)
-    XCTAssertEqual(commands.map { Array($0.suffix(2)) },
+    XCTAssertEqual(commands.map { Array($0.arguments.suffix(2)) },
       [["--formula", "homebrew/core/demo"], ["--cask", "homebrew/cask/demo"]])
   }
 
