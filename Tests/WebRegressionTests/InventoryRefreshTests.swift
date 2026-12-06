@@ -35,6 +35,10 @@ final class InventoryRefreshTests: XCTestCase {
       assert($('updates-filter').hidden && document.activeElement === $('search'), 'Independent of package filters and focus');
       setInventory({...data,formulae:[{...pkg,availableVersion:'2'}]});
       assert(!label.hidden && $('updates-filter').textContent === 'Updates 1', 'Survives inventory replacement');
+      setAppUpdateVersion('0.6.1', '13', true);
+      const install = $('app-update-install');
+      assert(!install.hidden && install.textContent === 'Update' && install.getAttribute('aria-label') === 'Update BrewPeek',
+        'Name the app update separately from package updates');
       setAppUpdateVersion(null);
       assert(label.hidden && label.textContent === '' && !$('updates-filter').hidden, 'Clears only the app version');
       return true;
