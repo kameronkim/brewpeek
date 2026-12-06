@@ -413,6 +413,26 @@ $('packages').addEventListener(
   true
 );
 bulk.onclick = () => checkChanges(allPackages.filter((p) => p.availableVersion).map(key), bulk);
+function showOperationError(event) {
+  clearProgressData();
+  if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
+    showCheckError(event.message, event.runningApps, event.retryUpdateToken);
+    return;
+  }
+  updatePlan = null;
+  activeRequest = null;
+  setUpdateMode(previousResult ? 'result' : 'ready');
+  if (previousResult) paintResult(previousResult);
+  else {
+    clearOperationSummary();
+    $('operation').innerHTML =
+      `<section class="operation"><div class="eyebrow">OPERATION FAILED</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
+  }
+  if ($('retry-check'))
+    $('retry-check').onclick = () => retryOperation($('retry-check'));
+  if (previousResult) showNotice('Could not complete the operation', event.message);
+  finishNotice();
+}
 window.receiveUpdate = function (event) {
   if (event.requestID && event.requestID !== activeRequest) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
@@ -517,24 +537,7 @@ window.receiveUpdate = function (event) {
       }
       break;
     case 'error':
-      clearProgressData();
-      if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
-        showCheckError(event.message, event.runningApps, event.retryUpdateToken);
-        break;
-      }
-      updatePlan = null;
-      activeRequest = null;
-      setUpdateMode(previousResult ? 'result' : 'ready');
-      if (previousResult) paintResult(previousResult);
-      else {
-        clearOperationSummary();
-        $('operation').innerHTML =
-          `<section class="operation"><div class="eyebrow">OPERATION FAILED</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
-      }
-      if ($('retry-check'))
-        $('retry-check').onclick = () => retryOperation($('retry-check'));
-      if (previousResult) showNotice(operationKind === 'uninstall' ? 'Could not uninstall package' : 'Could not check updates', event.message);
-      finishNotice();
+      showOperationError(event);
       break;
     case 'closeBlocked':
       showNotice('Operation in progress', event.message, '', 'exit');
