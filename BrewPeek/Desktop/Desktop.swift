@@ -376,7 +376,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         return
       }
       do {
-        self.cancelSecurityRefresh()
         try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
         self.auxiliaryBusy = false
         NSApp.terminate(nil)
