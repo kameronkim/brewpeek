@@ -412,16 +412,17 @@ final class Inventory {
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
     let formulaNames = Dictionary(grouping: formulae, by: \.name)
+    let relationships = formulae.map { (formula: $0, dependencies: dependencies($0.raw)) }
     var reverse: [String: Set<String>] = [:]
-    for item in formulae {
+    for (item, installedDependencies) in relationships {
       let label = (formulaNames[item.name]?.count ?? 0) > 1 ? item.fullName : item.name
-      for dep in dependencies(item.raw) {
+      for dep in installedDependencies {
         reverse[HomebrewPackageName.formulaIdentity(dep), default: []].insert(label)
       }
     }
     var sizeRequests: [InventorySizeRequest] = []
     var formulas: [Record] = []
-    for item in formulae {
+    for (item, installedDependencies) in relationships {
       let formula = item.raw
       let name = item.name
       let receipts = item.receipts
@@ -440,7 +441,7 @@ final class Inventory {
         "category": category(name, formula["desc"] as? String ?? ""),
         "leaf": leaves.contains(HomebrewPackageName.formulaIdentity(item.fullName)),
         "direct": receipts.contains { $0["installed_on_request"] as? Bool == true },
-        "homepage": formula["homepage"] ?? null, "dependencies": dependencies(formula),
+        "homepage": formula["homepage"] ?? null, "dependencies": installedDependencies,
         "usedBy": Array(reverse[HomebrewPackageName.formulaIdentity(item.fullName)] ?? []).sorted(),
         "paths": versions.map { cellar + "/" + name + "/" + $0 },
         "size": null, "apps": [Record](),
