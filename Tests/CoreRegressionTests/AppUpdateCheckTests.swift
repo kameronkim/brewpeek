@@ -15,20 +15,31 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(discover(.skipped, requiresSignedFeed: false), .available(release))
   }
 
-  @MainActor func testOnlyVerifiedReplacementInvalidatesInstallApproval() throws {
+  @MainActor func testInstallValidationDiscardsUnverifiedOffersAndRechecksReplacements() throws {
     let driver = AppInstallDriver(hostBundle: .main, delegate: nil)
     let approved = AppRelease(version: "0.6.1", build: "13", downloadable: true)
     let replacement = AppRelease(version: "0.6.1", build: "14", downloadable: true)
     driver.requested = approved
     try driver.validate(approved, signatureVerified: true)
     XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: false))
-    XCTAssertFalse(driver.offerChanged)
+    XCTAssertEqual(driver.offerAction, .discard)
     XCTAssertThrowsError(try driver.validate(replacement, signatureVerified: true))
-    XCTAssertTrue(driver.offerChanged)
+    XCTAssertEqual(driver.offerAction, .recheck)
     XCTAssertEqual(driver.requested, approved)
     driver.reset()
-    XCTAssertFalse(driver.offerChanged)
+    XCTAssertEqual(driver.offerAction, .keep)
     XCTAssertNil(driver.requested)
+  }
+
+  func testInstallErrorsOnlyDiscardTheOfferForFeedVerificationFailure() {
+    let validation = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.validationError.rawValue))
+    let parse = Int(SUError.appcastParseError.rawValue)
+    let signature = NSError(domain: SUSparkleErrorDomain, code: parse, userInfo: [NSUnderlyingErrorKey: validation])
+    XCTAssertEqual(AppInstallOfferAction.forCompletion(error: signature, driverAction: .keep), .discard)
+    for error in [NSError(domain: SUSparkleErrorDomain, code: parse), validation,
+      URLError(.notConnectedToInternet) as NSError, CocoaError(.userCancelled) as NSError] {
+      XCTAssertEqual(AppInstallOfferAction.forCompletion(error: error, driverAction: .keep), .keep)
+    }
   }
 
   @MainActor func testChangedInstallOfferTriggersOneFreshCheckWithoutInstalling() throws {
@@ -45,12 +56,12 @@ final class AppUpdateCheckTests: XCTestCase {
     reply?(.available(old))
 
     app.installingAppUpdate = true
-    app.finishAppUpdate(offerChanged: false)
+    app.finishAppUpdate(offerAction: .keep)
     XCTAssertEqual(probes, 1)
     XCTAssertEqual(app.appUpdates.release, old)
 
     app.installingAppUpdate = true
-    app.finishAppUpdate(offerChanged: true)
+    app.finishAppUpdate(offerAction: .recheck)
     XCTAssertEqual(probes, 2)
     XCTAssertTrue(app.appUpdates.checking)
     XCTAssertNil(app.appUpdates.release)
@@ -64,6 +75,13 @@ final class AppUpdateCheckTests: XCTestCase {
       XCTAssertFalse(notify)
     }
     XCTAssertEqual(probes, 2)
+
+    app.installingAppUpdate = true
+    app.finishAppUpdate(offerAction: .discard)
+    XCTAssertEqual(probes, 2)
+    XCTAssertNil(app.appUpdates.release)
+    XCTAssertNil(defaults.object(forKey: "appVersionCheck"))
+    XCTAssertFalse(app.appUpdateControls.canInstall)
   }
 
   @MainActor func testLaunchCacheManualOverrideAndSingleInFlightProbe() throws {

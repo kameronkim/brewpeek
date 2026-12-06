@@ -19,23 +19,41 @@ extension AppUpdateResult {
   }
 }
 
+enum AppInstallOfferAction {
+  case keep, discard, recheck
+
+  static func forCompletion(error: NSError?, driverAction: Self) -> Self {
+    if driverAction != .keep { return driverAction }
+    guard let error, error.domain == SUSparkleErrorDomain else { return .keep }
+    if error.code == SUError.noUpdateError.rawValue { return .recheck }
+    // Sparkle wraps feed signature failures in an appcast parse error.
+    if error.code == SUError.appcastParseError.rawValue,
+      let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError,
+      cause.domain == SUSparkleErrorDomain, cause.code == SUError.validationError.rawValue {
+      return .discard
+    }
+    return .keep
+  }
+}
+
 /// Keep Sparkle's download, cancellation and error windows. One explicit approval covers
 /// downloading this exact build and relaunching it when the verified installer is ready.
 @MainActor
 final class AppInstallDriver: SPUStandardUserDriver {
   var requested: AppRelease?
   private var accepted = false
-  private(set) var offerChanged = false
+  private(set) var offerAction: AppInstallOfferAction = .keep
 
   func validate(_ found: AppRelease, signatureVerified: Bool) throws {
     guard signatureVerified else {
+      offerAction = .discard
       throw NSError(domain: "BrewPeek.AppUpdate", code: 2, userInfo: [
         NSLocalizedDescriptionKey: NSLocalizedString("The update feed signature could not be verified.", comment: "")
       ])
     }
     guard let requested, requested.downloadable else { throw CocoaError(.userCancelled) }
     guard found == requested else {
-      offerChanged = true
+      offerAction = .recheck
       throw NSError(domain: "BrewPeek.AppUpdate", code: 1, userInfo: [
         NSLocalizedDescriptionKey: NSLocalizedString("The available update changed. BrewPeek will check again.", comment: "")
       ])
@@ -58,7 +76,7 @@ final class AppInstallDriver: SPUStandardUserDriver {
   func reset() {
     accepted = false
     requested = nil
-    offerChanged = false
+    offerAction = .keep
   }
 }
 
@@ -70,7 +88,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     userDriver: driver, delegate: self)
   private var started = false
   private var checkCompletion: ((AppUpdateResult) -> Void)?
-  private var installCompletion: ((_ offerChanged: Bool) -> Void)?
+  private var installCompletion: ((AppInstallOfferAction) -> Void)?
   private var discoveryResult: AppUpdateResult = .unavailable
 
   init(bundle: Bundle = .main) { self.bundle = bundle }
@@ -100,7 +118,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     updater.checkForUpdateInformation()
   }
 
-  func install(_ release: AppRelease, completed: @escaping (_ offerChanged: Bool) -> Void) throws {
+  func install(_ release: AppRelease, completed: @escaping (AppInstallOfferAction) -> Void) throws {
     guard installationConfigured, release.downloadable, checkCompletion == nil,
       installCompletion == nil else { throw CocoaError(.featureUnsupported) }
     try start()
@@ -133,9 +151,9 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     if updateCheck == .updates {
       let completed = installCompletion
       installCompletion = nil
-      let offerChanged = driver.offerChanged || noUpdate
+      let action = AppInstallOfferAction.forCompletion(error: error, driverAction: driver.offerAction)
       driver.reset()
-      completed?(offerChanged)
+      completed?(action)
     } else if updateCheck == .updateInformation {
       let callback = checkCompletion
       checkCompletion = nil
