@@ -8,6 +8,17 @@ private extension AppRelease {
   }
 }
 
+extension AppUpdateResult {
+  init(discovered release: AppRelease, signingStatus: SPUAppcastSigningValidationStatus, requiresSignedFeed: Bool) {
+    // Sparkle can still report an item after a feed signature failure.
+    if signingStatus == .succeeded || (signingStatus == .skipped && !requiresSignedFeed) {
+      self = .available(release)
+    } else {
+      self = .unavailable
+    }
+  }
+}
+
 /// Keep Sparkle's download, cancellation and error windows. One explicit approval covers
 /// downloading this exact build and relaunching it when the verified installer is ready.
 @MainActor
@@ -60,14 +71,18 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
   private var started = false
   private var checkCompletion: ((AppUpdateResult) -> Void)?
   private var installCompletion: ((_ offerChanged: Bool) -> Void)?
-  private var candidate: AppRelease?
+  private var discoveryResult: AppUpdateResult = .unavailable
 
   init(bundle: Bundle = .main) { self.bundle = bundle }
+
+  private var requiresSignedFeed: Bool {
+    bundle.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool == true
+  }
 
   private(set) lazy var installationConfigured: Bool = {
     guard let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
       Data(base64Encoded: key)?.count == 32 else { return false }
-    return bundle.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool == true &&
+    return requiresSignedFeed &&
       bundle.object(forInfoDictionaryKey: "SUVerifyUpdateBeforeExtraction") as? Bool == true
   }()
 
@@ -81,7 +96,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
     do { try start() } catch { completed(.unavailable); return }
     guard checkCompletion == nil, installCompletion == nil, !updater.sessionInProgress else { completed(.unavailable); return }
     checkCompletion = completed
-    candidate = nil
+    discoveryResult = .unavailable
     updater.checkForUpdateInformation()
   }
 
@@ -108,7 +123,8 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
   }
 
   func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-    candidate = AppRelease(item: item)
+    discoveryResult = AppUpdateResult(discovered: AppRelease(item: item),
+      signingStatus: item.signingValidationStatus, requiresSignedFeed: requiresSignedFeed)
   }
 
   func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
@@ -126,7 +142,7 @@ final class SparkleAppUpdater: NSObject, SPUUpdaterDelegate {
       if error != nil {
         callback?(noUpdate ? .current : .unavailable)
       } else {
-        callback?(candidate.map(AppUpdateResult.available) ?? .unavailable)
+        callback?(discoveryResult)
       }
     }
   }

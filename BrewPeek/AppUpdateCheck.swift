@@ -49,14 +49,14 @@ final class AppUpdateCheck {
       let checked = cached["checked"] as? Date,
       (0..<86400).contains(Date().timeIntervalSince(checked))
     {
-      if let data = cached["release"] as? Data,
+      if let data = cached["checkedRelease"] as? Data,
         let cachedRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data) {
         release = cachedRelease
         completed(.available(cachedRelease), false)
         return
       }
-      // Older positive entries have no build identity. Resolve them again before offering installation.
-      if cached["release"] == nil && cached["availableVersion"] == nil {
+      // Older offers predate the feed-signing check. Only reuse a cached negative in their absence.
+      if cached["checkedRelease"] == nil && cached["release"] == nil && cached["availableVersion"] == nil {
         release = nil
         completed(.current, false)
         return
@@ -75,7 +75,7 @@ final class AppUpdateCheck {
       } else {
         var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
         if let release = result.release {
-          saved["release"] = try? PropertyListEncoder().encode(release)
+          saved["checkedRelease"] = try? PropertyListEncoder().encode(release)
         }
         self.preferences.set(saved, forKey: self.cacheKey)
       }
