@@ -116,6 +116,6 @@ notesList.onclick = async event => {
     noteDeleteError = 'Could not delete the note. Try again.';
   }
   deletingNote = false;
-  refreshPackageNotes();
+  refreshPackageNotes(id);
   ($(actionID + '-delete') || notesSearch).focus({preventScroll:true});
 };
