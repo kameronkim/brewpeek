@@ -262,14 +262,14 @@ $('quit-update-apps').onclick = () => {
 };
 $('retry-plan').onclick = () => retryOperation($('retry-plan'));
 // IDs remain the execution/state keys; qualify only names shared by distinct targets.
-function operationPackageNotes(packages) {
+function operationPackageNotes(packages, { includeReason = true } = {}) {
   const identities = new Map();
   for (const p of packages) {
     if (!identities.has(p.name)) identities.set(p.name, new Set());
     identities.get(p.name).add(p.id || p.name);
   }
   return new Map(packages.map(p => {
-    const reason = p.relationship || p.reason;
+    const reason = includeReason ? p.relationship || p.reason : '';
     if (identities.get(p.name).size < 2) return [p.id, reason];
     const [kind, fullName = ''] = (p.id || '').split(':');
     const type = p.type || kind;
