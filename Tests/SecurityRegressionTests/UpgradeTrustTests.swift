@@ -29,6 +29,9 @@ final class UpgradeTrustTests: XCTestCase {
     XCTAssertEqual(plan.packages.map(\.id), ["formula:alpha"])
     XCTAssertEqual(plan.selected.map(\.id), ["formula:alpha"])
     XCTAssertTrue(f.commands.contains(["info", "--json=v2", "homebrew/core/alpha"]))
+    XCTAssertThrowsError(try Upgrade(brew: f.brew).prepare(keys: ["formula:vendor/tools/alpha"])) { error in
+      XCTAssertTrue(error.localizedDescription.contains("excluded the selected packages"))
+    }
   }
 
   func testSameTapAndNameKeepTheirFormulaAndCaskPreviewBatches() throws {
@@ -38,6 +41,8 @@ final class UpgradeTrustTests: XCTestCase {
     let keys = ["formula:vendor/tools/alpha", "cask:vendor/tools/alpha"]
     let plan = try Upgrade(brew: f.brew).prepare(keys: keys)
     XCTAssertEqual(plan.selected.map(\.id), keys)
+    let caskOnly = try Upgrade(brew: f.brew).prepare(keys: [keys[1]])
+    XCTAssertEqual(caskOnly.packages.map(\.id), [keys[1]])
     for flag in ["--formula", "--cask"] {
       XCTAssertTrue(f.commands.contains(["info", "--json=v2", flag, "vendor/tools/alpha"]))
     }

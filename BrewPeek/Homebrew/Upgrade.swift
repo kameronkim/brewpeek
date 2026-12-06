@@ -154,13 +154,60 @@ final class Upgrade {
     return names.sorted()
   }
   /// Bare names are usable only when they identify one package within this preview.
-  static func previewMatch(_ name: String, in packages: [UpgradePackage]) throws -> UpgradePackage? {
-    let exact = packages.filter { $0.fullName == name || $0.argument == name }
-    let matches = exact.isEmpty ? packages.filter { $0.name == name } : exact
+  static func previewMatch(
+    _ name: String, in packages: [UpgradePackage], installed: [UpgradePackage] = []
+  ) throws -> UpgradePackage? {
+    func exact(_ p: UpgradePackage) -> Bool { p.fullName == name || p.argument == name }
+    var matches = packages.filter(exact)
+    if matches.isEmpty { matches = installed.filter(exact) }
+    if matches.isEmpty { matches = packages.filter { $0.name == name } }
     guard matches.count <= 1 else {
       throw InventoryError(message: "Ambiguous package in Homebrew's update plan: " + name)
     }
     return matches.first
+  }
+
+  private func resolvePreview(
+    _ names: [String], batch: [UpgradePackage], installed: [UpgradePackage], control: UpgradePreparation
+  ) throws -> [UpgradePackage] {
+    let targets = try names.map { try Self.previewMatch($0, in: batch, installed: installed) }
+    let arguments = zip(names, targets).map { name, target in target?.argument ?? name }
+    // A fully qualified external name may still denote both a Formula and a Cask.
+    var queries: [String: Set<String>] = [:]
+    for (argument, target) in zip(arguments, targets) {
+      let flag: String
+      if let target, installed.contains(where: { $0.argument == argument && $0.type != target.type }) {
+        flag = "--" + target.type
+      } else {
+        flag = ""
+      }
+      queries[flag, default: []].insert(argument)
+    }
+    var candidates: [UpgradePackage] = []
+    for flag in queries.keys.sorted() {
+      let options = flag.isEmpty ? [] : [flag]
+      let query = ["info", "--json=v2"] + options + queries[flag, default: []].sorted()
+      let metadata = try homebrew.readJSON(query, control: control)
+      candidates += try homebrew.resolvedPackages(metadata, control: control)
+    }
+    var resolved = Set<String>()
+    var packages: [UpgradePackage] = []
+    for (name, target) in zip(names, targets) {
+      let package: UpgradePackage?
+      if let target {
+        package = candidates.first { $0.id == target.id }
+      } else {
+        package = try Self.previewMatch(name, in: candidates)
+      }
+      guard let package, HomebrewPackageName.isValid(package.fullName), !package.next.isEmpty else {
+        throw InventoryError(message: "Could not resolve the versions in Homebrew's update plan.")
+      }
+      if resolved.insert(package.id).inserted { packages.append(package) }
+    }
+    guard resolved.count == candidates.count else {
+      throw InventoryError(message: "Homebrew returned unexpected packages for its update plan.")
+    }
+    return packages
   }
 
   func prepare(keys: [String], control: UpgradePreparation = UpgradePreparation()) throws
@@ -184,6 +231,7 @@ final class Upgrade {
     }
     var packages: [UpgradePackage] = []
     var included = Set<String>()
+    var actionableIDs = Set<String>()
     var previews: [String] = []
     for args in try UpgradeTrust.commands(selected, preview: true) {
       let output = try homebrew.readOnly(args, control: control, combinedOutput: true)
@@ -191,42 +239,11 @@ final class Upgrade {
       let names = try Self.plannedNames(output)
       guard !names.isEmpty else { continue }
       let batch = selected.filter { args.contains($0.upgradeArgument) }
-      let targets = try names.map { try Self.previewMatch($0, in: batch) }
-      let arguments = zip(names, targets).map { name, target in target?.argument ?? name }
-      // A fully qualified external name may still denote both a Formula and a Cask.
-      var queries: [String: Set<String>] = [:]
-      for (argument, target) in zip(arguments, targets) {
-        let flag: String
-        if let target, selected.contains(where: { $0.argument == argument && $0.type != target.type }) {
-          flag = "--" + target.type
-        } else {
-          flag = ""
-        }
-        queries[flag, default: []].insert(argument)
-      }
-      var candidates: [UpgradePackage] = []
-      for flag in queries.keys.sorted() {
-        let options = flag.isEmpty ? [] : [flag]
-        let query = ["info", "--json=v2"] + options + queries[flag, default: []].sorted()
-        let metadata = try homebrew.readJSON(query, control: control)
-        candidates += try homebrew.resolvedPackages(metadata, control: control)
-      }
-      var resolved = Set<String>()
-      for (name, target) in zip(names, targets) {
-        let package: UpgradePackage?
-        if let target {
-          package = candidates.first { $0.id == target.id }
-        } else {
-          package = try Self.previewMatch(name, in: candidates)
-        }
-        guard let package, HomebrewPackageName.isValid(package.fullName), !package.next.isEmpty else {
-          throw InventoryError(message: "Could not resolve the versions in Homebrew's update plan.")
-        }
-        resolved.insert(package.id)
+      let batchPackages = try resolvePreview(names, batch: batch, installed: installed, control: control)
+      let batchIDs = Set(batch.map(\.id))
+      for package in batchPackages {
+        if batchIDs.contains(package.id) { actionableIDs.insert(package.id) }
         if included.insert(package.id).inserted { packages.append(package) }
-      }
-      guard resolved.count == candidates.count else {
-        throw InventoryError(message: "Homebrew returned unexpected packages for its update plan.")
       }
     }
     let output = previews.joined(separator: "\n\n")
@@ -236,11 +253,11 @@ final class Upgrade {
     packages = packages.map { p in
       var p = p
       p.reason =
-        selected.contains(where: { $0.id == p.id })
+        actionableIDs.contains(p.id)
         ? "Selected" : p.current.isEmpty ? "New dependency" : "Related package"
       return p
     }
-    let actionable = selected.filter { p in packages.contains(where: { $0.id == p.id }) }
+    let actionable = selected.filter { actionableIDs.contains($0.id) }
     guard !actionable.isEmpty else {
       throw InventoryError(
         message:
