@@ -14,14 +14,15 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     f.app.observeSecuritySnapshot(snapshot)
     f.app.security.latest = (id,old)
     let baseline = f.scans
-    f.app.startSecurityRefresh(snapshot,using:Inventory(brew:f.brew))
+    f.app.startSecurityRefresh(snapshot)
     XCTAssertEqual(f.scans,baseline); XCTAssertNil(f.app.security.inventory)
     try f.workspace.write("delay-scan","")
     var previous:UUID?
     if delayed {
       f.app.security.latest = nil
       var pending = snapshot; pending["securityCheck"] = ["scope":"formulae","status":"checking"]
-      f.app.startSecurityRefresh(pending,using:Inventory(brew:f.brew))
+      f.app.observeSecuritySnapshot(pending, brew: f.brew)
+      f.app.startSecurityRefresh(pending)
       try f.wait { FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("scan-started").path) }
       previous = f.app.security.generation
     }
@@ -53,7 +54,7 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     if let previous { XCTAssertNotEqual(f.app.security.generation,previous) }
     XCTAssertEqual((try InventoryStore.load(f.workspace.inventory)["securityCheck"] as? Record)?["status"] as? String, partial ? "incomplete" : "succeeded")
     let scans = f.scans
-    f.app.startSecurityRefresh(snapshot,using:Inventory(brew:f.brew))
+    f.app.startSecurityRefresh(snapshot)
     XCTAssertEqual(f.scans,scans)
     XCTAssertFalse(f.commands.contains { $0.first == "upgrade" && !$0.contains("--dry-run") })
     XCTAssertEqual(f.writes.count,partial ? 1:2)

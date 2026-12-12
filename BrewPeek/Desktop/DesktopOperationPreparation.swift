@@ -83,6 +83,14 @@ extension DesktopApp {
     return true
   }
 
+  /// Validate on the main queue, then wait only on the worker that will modify Homebrew.
+  func authorizeMutation(_ start: () -> Bool) -> Bool {
+    dispatchPrecondition(condition: .notOnQueue(.main))
+    guard DispatchQueue.main.sync(execute: start) else { return false }
+    securityCommands.wait()
+    return true
+  }
+
   /// Call after the operation-specific checks, immediately before mutation.
   func beginPackageExecution(record: Record, requestID: String) -> Bool {
     guard isCurrentPreparation(requestID) else {

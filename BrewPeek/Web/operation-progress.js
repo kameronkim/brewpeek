@@ -1,6 +1,7 @@
 const activityByteLimit = 1_000_000;
 const activityEncoder = new TextEncoder();
 const activityDecoder = new TextDecoder();
+let paintedActivityCount = 0;
 function appendActivity(line) {
   let bytes = activityEncoder.encode(line);
   if (bytes.length > activityByteLimit) {
@@ -16,6 +17,7 @@ function appendActivity(line) {
   while (activity.length > 1500 || activityBytes - 1 > activityByteLimit) {
     activityBytes -= activitySizes.shift();
     activity.shift();
+    paintedActivityCount = 0;
   }
   activityDirty = true;
 }
@@ -23,11 +25,17 @@ function paintActivity() {
   const log = $('activity-log');
   if (!activityDirty || !log || !$('progress-log').open) return;
   const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-  log.textContent = activity.join('\n');
+  if (paintedActivityCount) {
+    log.append('\n' + activity.slice(paintedActivityCount).join('\n'));
+  } else {
+    log.textContent = activity.join('\n');
+  }
+  paintedActivityCount = activity.length;
   activityDirty = false;
   if (bottom) log.scrollTop = log.scrollHeight;
 }
 function clearProgressData() {
+  paintedActivityCount = 0;
   activity = [];
   activitySizes = [];
   activityBytes = 0;

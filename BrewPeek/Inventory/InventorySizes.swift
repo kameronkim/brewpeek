@@ -27,10 +27,18 @@ enum InventorySizes {
       Int64(info.st_ctimespec.tv_sec), Int64(info.st_ctimespec.tv_nsec),
     ]
   }
+  private static let hexDigits = Array("0123456789abcdef".utf8)
+
   private static func digest(_ object: Any) -> String? {
     guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     else { return nil }
-    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    var bytes: [UInt8] = []
+    bytes.reserveCapacity(64)
+    for byte in SHA256.hash(data: data) {
+      bytes.append(hexDigits[Int(byte >> 4)])
+      bytes.append(hexDigits[Int(byte & 0x0f)])
+    }
+    return String(decoding: bytes, as: UTF8.self)
   }
   private static func signature(_ request: InventorySizeRequest) -> String? {
     guard let state = fileState(request.path) else { return nil }

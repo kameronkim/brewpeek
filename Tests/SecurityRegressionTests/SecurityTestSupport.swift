@@ -73,10 +73,7 @@ final class SecurityCommandFixture {
         'help vulns') /bin/cat help.txt; exit "$(/bin/cat help-status)" ;;
         'vulns --json')
           if [ -f slow ]; then exec /bin/sleep 2; fi
-          /bin/cp report.json captured.json
-          /usr/bin/touch scan-started
-          while [ -f delayed ] && [ ! -f release ]; do /bin/sleep 0.02; done
-          /bin/cat captured.json
+          /bin/cat report.json
           /bin/cat stderr.txt >&2
           exit "$(/bin/cat status)" ;;
         *) exit 98 ;;

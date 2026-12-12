@@ -105,6 +105,9 @@ enum InventoryStore {
       case "succeeded", "incomplete":
         if let report = check["report"] as? Record, FormulaSecurity.validReport(report) { break }
         value.removeValue(forKey: "securityCheck")
+      case "checking" where value["securityRevision"] is String &&
+        value["securityRevision"] as? String == value["snapshotID"] as? String:
+        value["securityCheck"] = ["scope": "formulae", "status": status]
       case "failed", "unsupported":
         value["securityCheck"] = ["scope": "formulae", "status": status]
       default: value.removeValue(forKey: "securityCheck")
@@ -170,8 +173,7 @@ enum InventoryStore {
     var snapshot = value
     snapshot["schemaVersion"] = 1
     let normalized = try normalize(snapshot)
-    let data = try JSONSerialization.data(
-      withJSONObject: normalized, options: [.sortedKeys, .prettyPrinted])
+    let data = try JSONSerialization.data(withJSONObject: normalized)
     try data.write(to: url, options: .atomic)
   }
   static func load(_ url: URL) throws -> [String: Any] {

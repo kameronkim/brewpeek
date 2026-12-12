@@ -16,6 +16,7 @@ const state = {
   expanded: new Set()
 };
 let lastBrowseTab = 'all';
+let securityReturnTab = 'all';
 let allPackages = [];
 let usedByFormulaIDs = new Map();
 let securityFindings = new Map();
@@ -91,12 +92,10 @@ function matches(p, query, scope) {
       (scope === 'dependency' && p.type === 'formula' && !p.leaf))
   );
 }
+const packageCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 function compare(a, b) {
   const get = (p) => (state.sort === 'status' ? status(p) : (p[state.sort] ?? ''));
-  const v = String(get(a)).localeCompare(String(get(b)), undefined, {
-    numeric: true,
-    sensitivity: 'base'
-  });
+  const v = packageCollator.compare(String(get(a)), String(get(b)));
   return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
 }
 function field(label, content, wide = false) {
@@ -117,7 +116,7 @@ function updateSecurityFindings(check) {
   const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
   securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
   securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security') state.filter = lastBrowseTab;
+  if (!securityReviewCount && state.filter === 'security' && check?.status !== 'checking') state.filter = securityReturnTab;
 }
 function securityDetail(p) {
   if (p.type !== 'formula') return '';
@@ -222,19 +221,30 @@ function section(type, items) {
 function refreshSecurityFilter() {
   const button = $('security-filter');
   const count = securityReviewCount;
-  button.hidden = count === 0;
-  button.textContent = `Security review ${count}`;
+  button.hidden = count === 0 && state.filter !== 'security';
+  button.textContent = count ? `Security review · ${count}` : 'Security review';
 }
 function refreshInventoryControls() {
   refreshSecurityFilter();
   syncPackageActions();
 }
+let visiblePackages = [];
+let pendingSearch = false;
+const searchQueue = new MessageChannel();
+function applySearch() {
+  pendingSearch = false;
+  renderPackageList(true);
+  syncActionAvailability();
+}
+searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
+
 function render() {
+  pendingSearch = false;
   syncScopePicker();
   renderPackageList();
   refreshInventoryControls();
 }
-function renderPackageList() {
+function renderPackageList(searchOnly = false) {
   if (
     !sortedPackages ||
     sortedPackages.sort !== state.sort ||
@@ -249,6 +259,17 @@ function renderPackageList() {
   const query = state.query.trim().toLowerCase();
   const scope = effectiveScope();
   const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
+  if (searchOnly && filtered.length && filtered.length === visiblePackages.length &&
+      filtered.every((p, i) => p === visiblePackages[i])) {
+    // Only search highlighting changes when the same rows remain in the same order.
+    for (const label of $('packages').querySelectorAll('.package-name, .description')) {
+      const text = label.textContent;
+      if (label.firstElementChild || (query && text.toLowerCase().includes(query)))
+        label.innerHTML = highlighted(text);
+    }
+    return;
+  }
+  visiblePackages = filtered;
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
@@ -258,12 +279,15 @@ function renderPackageList() {
       : (state.filter === 'formula' || state.filter === 'security' || scope === 'leaf' || scope === 'dependency')
         ? ['formula']
         : ['formula', 'cask'];
-  $('packages').innerHTML = allMatchCount
+  const checking = state.filter === 'security' && brewData.securityCheck?.status === 'checking';
+  $('packages').innerHTML = checking
+    ? '<p class="empty" role="status">Checking formulae…</p>'
+    : allMatchCount
     ? `<p class="empty scope-empty">No matching direct installs.
          <button type="button" class="subtle-btn" id="show-all-matches">Show ${allMatchCount} ${allMatchCount === 1 ? 'match' : 'matches'} in all installs</button></p>`
     : visibleTypes.map((t) => section(t, filtered.filter((p) => p.type === t))).join('');
   $('results').textContent =
-    filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
+    checking ? '' : filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
     .querySelectorAll('[data-filter]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === state.filter)));
@@ -311,20 +335,28 @@ $('refresh').addEventListener('click', () => {
 });
 $('search').addEventListener('input', (event) => {
   state.query = event.target.value;
-  render();
+  // Yield on large tables so queued input can share the latest search.
+  if (visiblePackages.length >= 250) {
+    if (!pendingSearch) {
+      pendingSearch = true;
+      searchQueue.port2.postMessage(null);
+    }
+  } else {
+    applySearch();
+  }
 });
 $('category').addEventListener('change', (event) => {
   state.category = event.target.value;
   render();
 });
-document.querySelector('.segments').addEventListener('click', (event) => {
-  const b = event.target.closest('[data-filter]');
-  if (b) {
+document.querySelectorAll('[data-filter]').forEach((b) => {
+  b.addEventListener('click', () => {
     closeScopeMenu();
-    state.filter = b.dataset.filter;
+    if (b.dataset.filter === 'security' && state.filter !== 'security') securityReturnTab = state.filter;
+    state.filter = b.dataset.filter === 'security' && state.filter === 'security' ? securityReturnTab : b.dataset.filter;
     if (!isReviewTab(state.filter)) lastBrowseTab = state.filter;
     render();
-  }
+  });
 });
 $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
@@ -374,6 +406,7 @@ window.setInventory = function (data, { preserveView = true } = {}) {
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
   updates.hidden = updateCount === 0;
   updates.textContent = `Updates ${updateCount}`;
+  if (!updateCount && securityReturnTab === 'updates') securityReturnTab = lastBrowseTab;
   if (!updateCount && state.filter === 'updates') state.filter = lastBrowseTab;
 
   const category = $('category');
@@ -424,13 +457,18 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   // Do not reset for setInventory: revisiting a snapshot must not revive queued calls.
   lastSecurityDeliverySequence = deliverySequence;
   const view = captureInventoryView();
-  brewData.securityCheck = report;
   const previousFilter = state.filter;
+  const wasChecking = brewData.securityCheck?.status === 'checking';
+  brewData.securityCheck = report;
   updateSecurityFindings(report);
   const visible = new Set([...document.querySelectorAll('.package-row')].map(row => row.dataset.key));
   const filtered = state.filter === 'security'
     ? allPackages.filter(p => matches(p, state.query.trim().toLowerCase(), 'all')) : null;
-  if (state.filter !== previousFilter || (filtered && (filtered.length !== visible.size || filtered.some(p => !visible.has(key(p))))))
+  const reviewChanged = filtered && (
+    wasChecking || report?.status === 'checking' ||
+    filtered.length !== visible.size || filtered.some(p => !visible.has(key(p)))
+  );
+  if (state.filter !== previousFilter || reviewChanged)
     render();
   else {
     patchSecurityRows();

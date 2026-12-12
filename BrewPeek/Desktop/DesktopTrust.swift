@@ -22,7 +22,7 @@ extension DesktopApp {
             }
             return
           }
-          let allowed = DispatchQueue.main.sync { () -> Bool in
+          let allowed = self.authorizeMutation {
             guard self.isCurrentPreparation(requestID) else { _ = self.finishPreparation(requestID); return false }
             displayed = self.invalidateSecurityForTrustChange(revision: revision)
             self.operation.phase = .running

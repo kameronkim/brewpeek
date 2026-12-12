@@ -21,7 +21,7 @@ final class BackgroundSecurityFixture {
           if test -f unsupported; then echo 'Unknown command: vulns' >&2; exit 1; fi
           echo 'Output --json findings and scan'; echo 'coverage as JSON' ;;
         vulns)
-          touch scan-started
+          if test -f stubborn; then trap "" TERM; echo $$ > ready; exec /bin/sleep 5; fi
           if test -f cancellable; then exec /bin/sleep 3; fi
           while test -f delayed && test ! -f release; do /bin/sleep 0.02; done
           echo '{"findings":[],"checked":1,"complete":true,"skipped_formulae":[],"outdated_without_sbom":[],"unscanned_formulae":{}}' ;;
@@ -40,7 +40,7 @@ final class BackgroundSecurityFixture {
     try SecurityFixture.saveSnapshot(snapshot,to:w.inventory)
     app = DesktopApp(output:w.inventory)
     app.recoveryChecked = true
-    app.observeSecuritySnapshot(snapshot)
+    app.observeSecuritySnapshot(snapshot, brew: brew)
   }
   deinit { app.cancelSecurityRefresh() }
   var commands:[String] {
@@ -52,8 +52,8 @@ final class BackgroundSecurityFixture {
     if FileManager.default.fileExists(atPath:path.path) { try FileManager.default.removeItem(at:path) }
   }
   func start() {
-    app.observeSecuritySnapshot(snapshot)
-    app.startSecurityRefresh(snapshot,using:Inventory(brew:brew))
+    app.observeSecuritySnapshot(snapshot, brew: brew)
+    app.startSecurityRefresh(snapshot)
   }
   func saved() throws -> Record { try InventoryStore.load(workspace.inventory) }
   func wait(_ condition:()->Bool,file:StaticString = #filePath,line:UInt = #line) throws {

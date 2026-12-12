@@ -66,11 +66,30 @@ function confirmationNote(id) {
   return `<small class="confirmation-note" data-confirmation-note="${esc(id)}"${note ? '' : ' hidden'}>${esc(note || '')}</small>`;
 }
 
-function refreshPackageNotes() {
+function patchPackageNote(id) {
+  for (const p of visiblePackages) {
+    const pkgID = key(p);
+    const ownNote = pkgID === id || p.formerNoteIDs?.includes(id);
+    const open = state.expanded.has(pkgID);
+    if (!ownNote && !(open && p.usedBy?.some(name => usedByFormulaIDs.get(name) === id))) continue;
+    const cell = document.getElementById('detail-' + encodeURIComponent(pkgID));
+    if (ownNote) {
+      const description = cell.previousElementSibling.querySelector('.description');
+      const note = listNote(p);
+      description.classList.toggle('personal-note', Boolean(note));
+      description.textContent = note || (packageDescription(p) ?? '—');
+    }
+    if (open) cell.firstElementChild.innerHTML = detail(p);
+  }
+  syncActionAvailability();
+}
+
+function refreshPackageNotes(changedID) {
   renderNotesLibrary();
   if (!brewData) return;
   const view = captureInventoryView();
-  render();
+  if (changedID && !state.query.trim() && !pendingSearch) patchPackageNote(changedID);
+  else render();
   restoreInventoryView(view);
   for (const element of document.querySelectorAll('[data-confirmation-note]')) {
     const note = packageNotes.get(element.dataset.confirmationNote);
@@ -155,7 +174,7 @@ $('packages').addEventListener('click', async event => {
   }
   const wasSavingHere = document.activeElement?.dataset.noteAction === 'save' &&
     document.activeElement.closest('.detail-row')?.previousElementSibling.dataset.key === id;
-  refreshPackageNotes();
+  refreshPackageNotes(id);
   if (wasSavingHere) selectNoteControl(id, draft.error ? 'input' : 'edit');
 });
 
