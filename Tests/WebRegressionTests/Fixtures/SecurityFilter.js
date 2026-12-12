@@ -21,6 +21,8 @@ assert(document.getElementById('security-filter').textContent==='Security review
 select('security');
 assert(state.filter==='all','Selecting the security link again restores browsing');
 select('updates');assert(rows()==='formula:beta,cask:delta','Updates unchanged');
+select('security');select('security');
+assert(state.filter==='updates' && rows()==='formula:beta,cask:delta','Return to Updates when closing review');
 select('formula');assert(rows()==='formula:alpha,formula:beta,formula:gamma','Formula unchanged');
 select('security');
 const search=document.getElementById('search'),category=document.getElementById('category');
@@ -79,4 +81,10 @@ assert(rows()==='formula:alpha' && state.filter==='security','Show current findi
 setSecurityCheck({status:'checking'},'pending',11);
 setSecurityCheck(check([]),'pending',12);
 assert(filter.hidden && state.filter==='all','An empty completed scan closes review');
+select('formula');select('updates');
+setSecurityCheck(check([finding('alpha')]),'pending',13);
+select('security');
+setInventory({...data,snapshotID:'done',formulae:[alpha],casks:[],securityCheck:{status:'checking'}});
+setSecurityCheck(check([]),'done',14);
+assert(state.filter==='formula','Return to browsing when Updates also disappears');
 return 'PASS WebKit: four fixtures, combined filters, stale snapshot, async updates, hidden failed findings, zero-result reset, and scrolled row anchor/focus';

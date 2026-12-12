@@ -16,6 +16,7 @@ const state = {
   expanded: new Set()
 };
 let lastBrowseTab = 'all';
+let securityReturnTab = 'all';
 let allPackages = [];
 let usedByFormulaIDs = new Map();
 let securityFindings = new Map();
@@ -115,7 +116,7 @@ function updateSecurityFindings(check) {
   const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
   securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
   securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security' && check?.status !== 'checking') state.filter = lastBrowseTab;
+  if (!securityReviewCount && state.filter === 'security' && check?.status !== 'checking') state.filter = securityReturnTab;
 }
 function securityDetail(p) {
   if (p.type !== 'formula') return '';
@@ -351,7 +352,8 @@ $('category').addEventListener('change', (event) => {
 document.querySelectorAll('[data-filter]').forEach((b) => {
   b.addEventListener('click', () => {
     closeScopeMenu();
-    state.filter = b.dataset.filter === 'security' && state.filter === 'security' ? lastBrowseTab : b.dataset.filter;
+    if (b.dataset.filter === 'security' && state.filter !== 'security') securityReturnTab = state.filter;
+    state.filter = b.dataset.filter === 'security' && state.filter === 'security' ? securityReturnTab : b.dataset.filter;
     if (!isReviewTab(state.filter)) lastBrowseTab = state.filter;
     render();
   });
@@ -404,6 +406,7 @@ window.setInventory = function (data, { preserveView = true } = {}) {
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
   updates.hidden = updateCount === 0;
   updates.textContent = `Updates ${updateCount}`;
+  if (!updateCount && securityReturnTab === 'updates') securityReturnTab = lastBrowseTab;
   if (!updateCount && state.filter === 'updates') state.filter = lastBrowseTab;
 
   const category = $('category');
