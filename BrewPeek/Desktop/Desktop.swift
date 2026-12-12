@@ -121,7 +121,9 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     guard message.frameInfo.isMainFrame,
       message.frameInfo.request.url?.standardizedFileURL == page.standardizedFileURL
     else { return }
-    if message.name == "packageUpdate" {
+    if message.name == "revealPackage" {
+      if let request = FinderRequest(message.body) { revealPackage(request) }
+    } else if message.name == "packageUpdate" {
       handleUpdate(message.body)
     } else if message.name == "refreshInventory" {
       refresh()

@@ -22,6 +22,7 @@ final class WebTestPage {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.userContentController.add(messages, name: "packageUpdate")
+    configuration.userContentController.add(messages, name: "revealPackage")
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let base = root.appendingPathComponent("BrewPeek/Web")
     if let notesDirectory {
@@ -39,6 +40,7 @@ final class WebTestPage {
   }
   deinit {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "packageUpdate")
+    web.configuration.userContentController.removeScriptMessageHandler(forName: "revealPackage")
     window.close()
   }
   func resize(width: CGFloat, height: CGFloat = 800) {

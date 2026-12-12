@@ -536,6 +536,17 @@ td:first-child {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.finder-link {
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.finder-link:hover { color: var(--accent); }
 .detail-field.wide {
   grid-column: span 2;
 }
