@@ -31,8 +31,9 @@ function syncPackageActions() {
   bulk.hidden = !allPackages.some((p) => p.availableVersion);
   syncActionAvailability();
 }
+const packageActionsUnavailable = () => installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
 function syncActionAvailability() {
-  const unavailable = installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
+  const unavailable = packageActionsUnavailable();
   appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
   bulk.disabled = unavailable;
   $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';

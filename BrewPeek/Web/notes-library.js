@@ -110,7 +110,6 @@ notesList.onclick = async event => {
   renderNotesLibrary();
   try {
     await savePackageNote(id, '');
-    noteDrafts.delete(id);
     confirmNoteID = null;
   } catch {
     noteDeleteError = 'Could not delete the note. Try again.';

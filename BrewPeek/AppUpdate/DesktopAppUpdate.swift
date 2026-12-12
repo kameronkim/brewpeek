@@ -11,7 +11,7 @@ struct AppUpdateControls: Equatable {
 extension DesktopApp {
   var homebrewBlocksAppUpdate: Bool {
     auxiliaryBusy || operation.phase != .idle || operation.hasPlan || operation.requestID != nil ||
-      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty || security.inventory != nil
+      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty
   }
 
   var appUpdateControls: AppUpdateControls {
@@ -30,8 +30,9 @@ extension DesktopApp {
     }
     guard pageReady, force || lastAppUpdateControls != state else { return }
     lastAppUpdateControls = state
-    web.callAsyncJavaScript("window.setAppUpdateVersion(version, offerID, enabled, installing)",
-      arguments: ["version": state.release?.version as Any? ?? NSNull(),
+    web.callAsyncJavaScript("window.setAppUpdateVersion(version, offerID, enabled, installing, currentVersion)",
+      arguments: ["currentVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        "version": state.release?.version as Any? ?? NSNull(),
         "offerID": state.offerID as Any? ?? NSNull(),
         "enabled": state.canInstall, "installing": state.installing], in: nil, in: .page) { _ in }
   }
@@ -83,7 +84,30 @@ extension DesktopApp {
   func installAppUpdate(offerID: String) {
     let state = appUpdateControls
     guard state.canInstall, let release = state.release, state.offerID == offerID, let key = appUpdates.offerKey else { return }
+    prepareForAppUpdate { [weak self] in
+      guard let self else { return }
+      guard self.appUpdateControls.offerID == offerID, !self.homebrewBlocksAppUpdate else {
+        self.finishAppUpdate(offerAction: .keep)
+        return
+      }
+      self.startAppInstallation(release, key: key)
+    }
+  }
+
+  func prepareForAppUpdate(_ start: @escaping () -> Void) {
     installingAppUpdate = true
+    security.pauseForRefresh()
+    securityCommands.notify(queue: .main) { [weak self] in
+      guard let self, self.installingAppUpdate, !self.terminating else { return }
+      start()
+    }
+  }
+
+  private func startAppInstallation(_ release: AppRelease, key: String) {
+    sparkle.driver.beforeRelaunch = { [weak self] resume in
+      guard let self else { resume(); return }
+      self.captureViewForRelaunch(build: release.build, resume: resume)
+    }
     do {
       try sparkle.install(release, offerKey: key) { [weak self] action in
         self?.finishAppUpdate(offerAction: action)
@@ -96,11 +120,60 @@ extension DesktopApp {
   }
 
   func finishAppUpdate(offerAction: AppInstallOfferAction) {
+    sparkle.driver.beforeRelaunch = nil
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    preferences.removeObject(forKey: Self.relaunchKey)
+    runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
-    else if pageReady { loadReport() }
+    else if pageReady { restorePendingRemoval() }
+  }
+}
+
+extension DesktopApp {
+  private static let relaunchKey = "appUpdate.relaunchView"
+
+  // Let native saves finish before starting the WebKit timeout.
+  func captureViewForRelaunch(build: String, resume: @escaping () -> Void) {
+    if let notesBridge {
+      notesBridge.afterPendingWrites { [weak self] in
+        guard let self else { resume(); return }
+        self.readRelaunchView(build: build, resume: resume)
+      }
+    } else {
+      readRelaunchView(build: build, resume: resume)
+    }
+  }
+
+  private func readRelaunchView(build: String, resume: @escaping () -> Void) {
+    var finished = false
+    let finish: (Record?) -> Void = { [weak self] view in
+      guard !finished else { return }
+      finished = true
+      defer { resume() }
+      guard let self, self.installingAppUpdate else { return }
+      let snapshot: Record
+      if let view, PropertyListSerialization.propertyList(view, isValidFor: .binary) {
+        snapshot = view
+      } else if let backup = self.notesBridge?.relaunchBackup, !backup.drafts.isEmpty {
+        snapshot = ["drafts": backup.drafts, "scope": backup.scope]
+      } else { return }
+      self.preferences.set(["build": build, "saved": Date(), "view": snapshot], forKey: Self.relaunchKey)
+    }
+    guard pageReady, hasDisplayedData, !webRecovery.isRecovering else { finish(nil); return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(nil) }
+    web.callAsyncJavaScript("return await window.captureRelaunchView()", arguments: [:], in: nil, in: .page) {
+      finish((try? $0.get()) as? Record)
+    }
+  }
+
+  func takeRelaunchView(build: String?) -> Record? {
+    guard let entry = preferences.dictionary(forKey: Self.relaunchKey) else { return nil }
+    preferences.removeObject(forKey: Self.relaunchKey)
+    guard let build, entry["build"] as? String == build,
+      let saved = entry["saved"] as? Date, (0..<300).contains(Date().timeIntervalSince(saved)) else { return nil }
+    return entry["view"] as? Record
   }
 }

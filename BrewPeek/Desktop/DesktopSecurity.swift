@@ -114,7 +114,7 @@ extension DesktopApp {
     }
   }
 
-  private func runPendingSecurityScan() {
+  func runPendingSecurityScan() {
     guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
       let context = security.context, security.generation == nil, let request = security.pendingScan else { return }
     let owner = security.begin(context)

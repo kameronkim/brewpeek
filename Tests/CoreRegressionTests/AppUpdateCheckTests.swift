@@ -148,6 +148,21 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(notifications, [false, true, true, false, false])
   }
 
+  @MainActor func testRefreshRetryOnlyAfterFailedVersionCheck() throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var reply: ((AppUpdateResult) -> Void)?
+    let check = AppUpdateCheck(preferences: defaults, installedBuild: "13", cacheKey: { "feed" }) { reply = $0 }
+    for result in [AppUpdateResult.unavailable, .unavailable, .current, .pendingUpdate,
+      .available(AppRelease(version: "0.6.2", build: "14", downloadable: true))] {
+      check.check(manual: false) { _, notify in XCTAssertFalse(notify) }
+      XCTAssertFalse(check.retryOnRefresh)
+      try XCTUnwrap(reply)(result)
+      XCTAssertEqual(check.retryOnRefresh, result == .unavailable)
+    }
+  }
+
   @MainActor func testPendingUpdateClearsOfferAndNextCheckProbesAgain() throws {
     let suite = UUID().uuidString
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -210,14 +225,21 @@ final class AppUpdateCheckTests: XCTestCase {
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { prefs.removePersistentDomain(forName: suite) }
     var late: ((AppUpdateResult) -> Void)?
-    let testing = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { "test" }) { late = $0 }
-    testing.check(manual: true) { _, _ in }
+    var feed = "test"
+    let testing = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { feed }) { late = $0 }
+    testing.check(manual: true) { result, _ in XCTAssertEqual(result, .unavailable) }
+    feed = "prod"
     let production = AppUpdateCheck(preferences: prefs, installedBuild: "12", cacheKey: { "prod" }) {
       $0(.available(AppRelease(version: "0.6.1", build: "13", downloadable: true)))
     }
     production.check(manual: false) { _, _ in }
-    late?(.unavailable)
+    try XCTUnwrap(late)(.current)
+    XCTAssertTrue(testing.retryOnRefresh)
     XCTAssertNotNil(prefs.dictionary(forKey: "prod")?["checkedRelease"])
+    testing.check(manual: false) { result, _ in XCTAssertEqual(result, .current) }
+    XCTAssertEqual(testing.offerKey, "prod")
+    try XCTUnwrap(late)(.current)
+    XCTAssertFalse(testing.retryOnRefresh)
   }
 
   @MainActor func testLegacyOfferIsNotDisplayedBeforeVerification() throws {

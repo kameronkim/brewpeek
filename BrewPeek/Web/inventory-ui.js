@@ -7,9 +7,22 @@ const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
   if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
-window.setAppUpdateVersion = function (version, offerID, enabled, installing = false) {
+function setReleaseLink(link, version, current) {
+  link.textContent = version ? version + (current ? '' : ' available') : '';
+  if (version && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(version)) {
+    link.href = 'https://github.com/kameronkim/brewpeek/releases/tag/v' + version;
+    link.setAttribute('aria-label', 'View ' + (current ? 'current' : 'available') + ' BrewPeek ' + version + ' release notes');
+  } else {
+    link.removeAttribute('href');
+    link.removeAttribute('aria-label');
+  }
+}
+window.setAppUpdateVersion = function (version, offerID, enabled, installing = false, currentVersion) {
+  const current = $('app-current-version');
+  current.hidden = !currentVersion;
+  setReleaseLink(current, currentVersion, true);
   const label = $('app-update-version');
-  label.textContent = version ? version + ' available' : '';
+  setReleaseLink($('app-release-notes'), version, false);
   label.hidden = !version;
   appInstallButton.hidden = !version || !offerID;
   appInstallButton.dataset.offerId = offerID || '';
@@ -18,6 +31,7 @@ window.setAppUpdateVersion = function (version, offerID, enabled, installing = f
   appInstallButton.textContent = installing ? 'Updating…' : 'Update';
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;
+    if (installing) backUpRelaunchDrafts();
     syncActionAvailability();
   }
 };
@@ -32,7 +46,7 @@ function captureInventoryFocus(element = document.activeElement) {
     uninstall: element.hasAttribute('data-uninstall'),
     versions: element.hasAttribute('data-version-cleanup'),
     noteAction: element.dataset.noteAction,
-    selection: element.matches('textarea[data-note-action]') ? [element.selectionStart, element.selectionEnd] : null,
+    selection: element.matches('.note-editor') ? [element.selectionStart, element.selectionEnd] : null,
     sort: element.dataset.sort,
     section: element.closest('.section')?.id
   };
@@ -59,9 +73,9 @@ function restoreInventoryFocus(focus) {
   }
   if (!element || element.disabled || !element.getClientRects().length) return;
   element.focus({ preventScroll: true });
-  if (focus.selection && element.matches('textarea')) element.setSelectionRange(...focus.selection);
+  if (focus.selection && element.matches('.note-editor')) element.setSelectionRange(...focus.selection);
 }
-function captureInventoryView() {
+function captureInventoryView(maxAnchors = Infinity) {
   const view = { x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus() };
   if (view.y <= 0) return view;
   const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
@@ -86,16 +100,67 @@ function captureInventoryView() {
   };
   const focused = document.activeElement?.closest('.package-row');
   const index = focused && visible(focused) ? rows.indexOf(focused) : rows.findIndex(visible);
-  view.anchors =
-    index < 0
-      ? []
-      : rows
-          .slice(index)
-          .concat(rows.slice(0, index).reverse())
-          .map((row) => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
+  if (index < 0) return view;
+  // Prefer following rows, then work backwards if the anchor is near the end.
+  const anchors = rows.slice(index, index + maxAnchors);
+  for (let i = index - 1; i >= 0 && anchors.length < maxAnchors; i--) anchors.push(rows[i]);
+  view.anchors = anchors.map(row => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
   return view;
 }
+window.captureRelaunchView = async function () {
+  while (pendingNoteWrites.size) await Promise.allSettled(pendingNoteWrites);
+  const drafts = currentNoteDrafts();
+  const { x, y, anchors } = captureInventoryView(3);
+  const { query, filter, scope, category, sort, direction } = state;
+  return { query, filter, scope, category, sort, direction, drafts, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
+    x, y, anchors };
+};
+
+function applyRelaunchView(saved) {
+  const tabs = ['all', 'formula', 'cask'];
+  if (tabs.includes(saved.lastBrowseTab)) lastBrowseTab = saved.lastBrowseTab;
+  if ([...tabs, 'updates'].includes(saved.securityReturnTab)) securityReturnTab = saved.securityReturnTab;
+  if ([...tabs, 'updates', 'security'].includes(saved.filter)) state.filter = saved.filter;
+  if (['all', 'direct', 'leaf', 'dependency'].includes(saved.scope)) state.scope = saved.scope;
+  if (['name', 'version', 'status'].includes(saved.sort)) state.sort = saved.sort;
+  if (['asc', 'desc'].includes(saved.direction)) state.direction = saved.direction;
+  if (typeof saved.category === 'string') state.category = saved.category;
+  if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
+  if (Array.isArray(saved.expanded)) state.expanded = new Set(saved.expanded);
+  const view = { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
+    anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
+  if (view.anchors.length) pendingRelaunchPosition = {view, filter: state.filter};
+  return view;
+}
+
+// A filtered list can initially be empty while its notes or security report load.
+let pendingRelaunchPosition = null;
+function cancelRelaunchPosition() {
+  pendingRelaunchPosition = null;
+}
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+document.addEventListener('keydown', event => {
+  if (pendingRelaunchPosition && scrollKeys.has(event.key) && !event.isComposing &&
+      !event.target.closest?.('input, textarea, select, [contenteditable]')) cancelRelaunchPosition();
+}, true);
+for (const event of ['wheel', 'pointerdown', 'input']) {
+  document.addEventListener(event, cancelRelaunchPosition, {capture: true, passive: true});
+}
+window.addEventListener('scroll', () => {
+  if (pendingRelaunchPosition && scrollY !== pendingRelaunchPosition.y) cancelRelaunchPosition();
+});
+
 function restoreInventoryView(view) {
+  if (pendingRelaunchPosition) {
+    const pending = pendingRelaunchPosition;
+    const waiting = (state.query.trim() && !notesReady && !notesLoadFailed) ||
+      (state.filter === 'security' && brewData.securityCheck?.status === 'checking');
+    if (pending.filter !== state.filter) cancelRelaunchPosition();
+    else if (!waiting) {
+      view = pending.view;
+      cancelRelaunchPosition();
+    }
+  }
   let y = view.y;
   if (view.anchors.length) {
     const rows = new Map([...document.querySelectorAll('.package-row')].map(r => [r.dataset.key, r]));
@@ -103,6 +168,7 @@ function restoreInventoryView(view) {
     if (anchor) y = scrollY + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
   }
   scrollTo(view.x, y);
+  if (pendingRelaunchPosition) pendingRelaunchPosition.y = scrollY;
   restoreInventoryFocus(view.focus);
 }
 function refreshInventoryStatus() {
