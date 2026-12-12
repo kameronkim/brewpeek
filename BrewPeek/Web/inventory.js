@@ -164,6 +164,10 @@ function deprecationDetail(p) {
   return (reason ? field('DEPRECATION', esc(reason), replacements.length ? true : 'full') : '') +
     (replacements.length ? field('REPLACEMENT', replacements.join('<br>')) : '');
 }
+function finderLink(path, kind, index) {
+  if (!brewData?.snapshotID || !path?.startsWith('/')) return esc(path);
+  return `<button type="button" class="finder-link" data-reveal="${kind}" data-index="${index}" title="Show in Finder" aria-label="Show in Finder: ${esc(path)}">${esc(path)}</button>`;
+}
 function detail(p) {
   let fields =
     deprecationDetail(p) + field('CATEGORY', esc(p.category)) +
@@ -176,15 +180,15 @@ function detail(p) {
     field('DEPENDENCIES', list(p.dependencies)) +
     field('USED BY · INSTALLED FORMULAE', usedByWithNotes(p.usedBy)) +
     field('DISK USAGE', size(p.size)) +
-    field('INSTALLED PATH', list(p.paths), true) + securityDetail(p);
+    field('INSTALLED PATH', p.paths?.map((path, i) => finderLink(path, 'paths', i)).join('<br>') || '—', true) + securityDetail(p);
   if (p.type === 'cask') {
     fields += field(
       'ACTUAL APP',
       p.apps.length
         ? p.apps
             .map(
-              (a) =>
-                `${esc(a.version)}<br>${esc(a.path)}<br>${size(a.kib == null ? null : a.kib * 1024)}`
+              (a, i) =>
+                `${esc(a.version)}<br>${finderLink(a.path, 'apps', i)}<br>${size(a.kib == null ? null : a.kib * 1024)}`
             )
             .join('<br>')
         : p.appExpected
@@ -362,6 +366,14 @@ document.querySelectorAll('[data-filter]').forEach((b) => {
   });
 });
 $('packages').addEventListener('click', (event) => {
+  const reveal = event.target.closest('[data-reveal]');
+  if (reveal) {
+    const id = reveal.closest('.detail-row').previousElementSibling.dataset.key;
+    window.webkit.messageHandlers.revealPackage.postMessage({
+      snapshotID: brewData.snapshotID, id, kind: reveal.dataset.reveal, index: Number(reveal.dataset.index)
+    });
+    return;
+  }
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();

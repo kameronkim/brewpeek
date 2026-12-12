@@ -19,6 +19,7 @@ extension DesktopApp {
     config.preferences.tabFocusesLinks = true
     config.userContentController.add(self, name: "refreshInventory")
     config.userContentController.add(self, name: "packageUpdate")
+    config.userContentController.add(self, name: "revealPackage")
     let notes = PackageNotesBridge(page: page, directory: output.deletingLastPathComponent())
     notesBridge = notes
     config.userContentController.addScriptMessageHandler(notes, contentWorld: .page, name: "packageNotes")
