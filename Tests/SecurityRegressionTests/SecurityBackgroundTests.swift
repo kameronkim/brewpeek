@@ -201,6 +201,24 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertNil(f.app.security.inventory, "A completed scan needs no retry")
   }
 
+  func testFailedSecondRefreshResumesBeforeFirstWebCallback() throws {
+    let f = try BackgroundSecurityFixture()
+    var first = f.snapshot
+    first["snapshotID"] = UUID().uuidString
+    first["securityRevision"] = first["snapshotID"]
+    try SecurityFixture.saveSnapshot(first, to: f.workspace.inventory)
+    let displayed = InventoryStore.displaySnapshot(first)
+    f.app.observeSecuritySnapshot(displayed, brew: f.brew)
+    f.app.security.pauseForRefresh()
+    XCTAssertEqual(f.scans, 0)
+    f.app.inventoryRefreshState = "failed"
+    f.app.finishSecurityForRefresh(succeeded: false)
+    f.app.startSecurityRefresh(displayed, using: Inventory(brew: f.brew))
+    try f.wait { f.app.security.latest != nil }
+    XCTAssertEqual(f.scans, 1)
+    XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+  }
+
   func testObsoleteDeliveryCannotCancelNewOwnerOrRestartDuringRefresh() throws {
     let f = try BackgroundSecurityFixture(), obsolete = f.snapshot
     f.snapshot["snapshotID"] = UUID().uuidString

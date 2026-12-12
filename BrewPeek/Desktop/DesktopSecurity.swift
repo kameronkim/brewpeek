@@ -69,9 +69,13 @@ extension DesktopApp {
   }
 
   /// Record the inventory before handing it to WebKit; execution can start before its callback.
-  func observeSecuritySnapshot(_ snapshot: Record) {
+  func observeSecuritySnapshot(_ snapshot: Record, brew: String? = nil) {
     guard let id = snapshot["snapshotID"] as? String, security.context?.id != id else { return }
     security.reset(context: SecuritySnapshotContext(id: id))
+    // Another refresh can invalidate the WebKit completion before the scanner starts.
+    if (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking" {
+      security.pendingScan = (brew, (snapshot["environment"] as? Record)?["brewVersion"] as? String)
+    }
   }
 
   func suspendSecurityForOperation() {
@@ -107,7 +111,7 @@ extension DesktopApp {
       (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking",
       security.generation == nil else { return }
     let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
-    if security.pendingScan == nil { security.pendingScan = (suppliedInventory?.brew, version) }
+    if security.pendingScan == nil || suppliedInventory != nil { security.pendingScan = (suppliedInventory?.brew, version) }
     runPendingSecurityScan(using: suppliedInventory)
   }
 
