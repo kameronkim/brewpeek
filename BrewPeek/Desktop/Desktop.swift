@@ -100,9 +100,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       web.trailingAnchor.constraint(equalTo: root.trailingAnchor),
     ])
-    window.center()
-    window.setFrameAutosaveName("BrewPeekMain")
-    window.makeKeyAndOrderFront(nil)
+    showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
     do {
       let legacy = output.deletingLastPathComponent().deletingLastPathComponent()
@@ -386,6 +384,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       do {
         try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
         self.auxiliaryBusy = false
+        self.terminating = true // Do not recreate preferences after removal.
         NSApp.terminate(nil)
       } catch {
         self.auxiliaryBusy = false
@@ -445,11 +444,57 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func showMainWindow() {
+    restoreWindowFrame()
+    let placement = window.frame
+    window.makeKeyAndOrderFront(nil)
+    // Ordering front can constrain a spanning frame to a single screen.
+    if window.frame != placement,
+      Self.frameFitsDisplays(placement, visibleFrames: NSScreen.screens.map(\.visibleFrame)) {
+      window.setFrame(placement, display: true)
+    }
+  }
+
+  private func restoreWindowFrame() {
+    window.center()
+    guard let saved = preferences.string(forKey: "mainWindowFrame"),
+      let screen = window.screen ?? NSScreen.main else { return }
+    let frame = NSRectFromString(saved)
+    guard frame.width >= window.minSize.width, frame.height >= window.minSize.height,
+      frame.width.isFinite, frame.height.isFinite else { return }
+    // AppKit can remap autosaved coordinates onto the launch display.
+    if Self.frameFitsDisplays(frame, visibleFrames: NSScreen.screens.map(\.visibleFrame)) {
+      window.setFrame(frame, display: false)
+    } else {
+      let bounds = screen.visibleFrame
+      let size = NSSize(width: min(frame.width, bounds.width), height: min(frame.height, bounds.height))
+      window.setFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+        width: size.width, height: size.height), display: false)
+    }
+  }
+
+  static func frameFitsDisplays(_ frame: NSRect, visibleFrames: [NSRect]) -> Bool {
+    // A window spanning adjacent displays may fit without belonging to either one alone.
+    let area = frame.width * frame.height
+    let visible = visibleFrames.reduce(CGFloat.zero) { total, screen in
+      let part = screen.intersection(frame)
+      return total + part.width * part.height
+    }
+    return area.isFinite && area > 0 && abs(visible - area) < 0.01
+  }
+
+  private func saveWindowFrame() {
+    guard !terminating, let window, !window.styleMask.contains(.fullScreen) else { return }
+    preferences.set(NSStringFromRect(window.frame), forKey: "mainWindowFrame")
+  }
+
   func windowWillClose(_ notification: Notification) {
+    saveWindowFrame()
     pageReady = false
     reportLoadID = nil
   }
   func applicationWillTerminate(_ notification: Notification) {
+    saveWindowFrame()
     terminating = true
     security.reset(context: security.context)
     reportLoadID = nil
