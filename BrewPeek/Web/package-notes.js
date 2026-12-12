@@ -90,10 +90,7 @@ function refreshPackageNotes(changedID) {
   const view = captureInventoryView();
   if (!changedID || pendingSearch) render();
   else if (state.query.trim()) applySearch(changedID);
-  else {
-    patchPackageNote(changedID);
-    syncActionAvailability();
-  }
+  else patchPackageNote(changedID);
   restoreInventoryView(view);
   for (const element of document.querySelectorAll('[data-confirmation-note]')) {
     const note = packageNotes.get(element.dataset.confirmationNote);
@@ -121,7 +118,6 @@ function refreshNoteEditor(id) {
   if (!cell || cell.hidden || !pkg) return;
   const focus = captureInventoryFocus();
   cell.firstElementChild.innerHTML = detail(pkg);
-  syncActionAvailability();
   restoreInventoryFocus(focus);
 }
 

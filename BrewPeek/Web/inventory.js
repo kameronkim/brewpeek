@@ -194,11 +194,12 @@ function detail(p) {
     );
   }
   fields += packageNoteFields(p);
+  const disabled = packageActionsUnavailable() ? ' disabled' : '';
   const actions = p.type === 'cask' || p.direct === true
-    ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}">Uninstall</button>`
+    ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}"${disabled}>Uninstall</button>`
     : '';
   const versions = p.type === 'formula' && p.installedVersions?.length > 1
-    ? `<button class="subtle-btn" data-version-cleanup="${esc(key(p))}">Manage versions</button>` : '';
+    ? `<button class="subtle-btn" data-version-cleanup="${esc(key(p))}"${disabled}>Manage versions</button>` : '';
   return `<div class="details-grid"><dl style="display:contents">${fields}</dl>${versions || actions ? `<div class="detail-actions">${versions}${actions}</div>` : ''}</div>`;
 }
 function packageDescription(p) {
@@ -208,7 +209,7 @@ function row(p) {
   const id = 'detail-' + encodeURIComponent(key(p)),
     open = state.expanded.has(key(p));
   const note = listNote(p);
-  return `<tr class="package-row" data-key="${esc(key(p))}"><td><button class="package-button" aria-expanded="${open}" aria-controls="${esc(id)}"><span class="chevron" aria-hidden="true">${open ? '−' : '+'}</span><span class="package-name">${highlighted(p.name)}</span>${p.deprecated === true ? '<span class="deprecated-label">DEPRECATED</span>' : ''}${needsSecurityReview(p) ? '<span class="security-label">SECURITY REVIEW</span>' : ''}<span class="sr-only"> details</span></button><p class="description${note ? ' personal-note' : ''}">${highlighted(note || packageDescription(p))}</p></td><td class="version"><div class="version-content"><span class="installed-value" title="${esc(p.version)}">${esc(p.version)}</span>${p.availableVersion ? `<span class="available-version"><span class="available-value" title="${esc(p.availableVersion)}">Available: ${esc(p.availableVersion)}</span></span><button class="update-btn row-update" data-update="${esc(key(p))}">Update</button>` : ''}</div></td>${p.type === 'formula' ? `<td><span class="status ${p.leaf ? 'leaf' : ''}">${status(p)}</span>${p.direct ? '<span class="direct-label">DIRECT</span>' : ''}</td>` : ''}</tr><tr class="detail-row" id="${esc(id)}" ${open ? '' : 'hidden'}><td colspan="${p.type === 'formula' ? 3 : 2}">${open ? detail(p) : ''}</td></tr>`;
+  return `<tr class="package-row" data-key="${esc(key(p))}"><td><button class="package-button" aria-expanded="${open}" aria-controls="${esc(id)}"><span class="chevron" aria-hidden="true">${open ? '−' : '+'}</span><span class="package-name">${highlighted(p.name)}</span>${p.deprecated === true ? '<span class="deprecated-label">DEPRECATED</span>' : ''}${needsSecurityReview(p) ? '<span class="security-label">SECURITY REVIEW</span>' : ''}<span class="sr-only"> details</span></button><p class="description${note ? ' personal-note' : ''}">${highlighted(note || packageDescription(p))}</p></td><td class="version"><div class="version-content"><span class="installed-value" title="${esc(p.version)}">${esc(p.version)}</span>${p.availableVersion ? `<span class="available-version"><span class="available-value" title="${esc(p.availableVersion)}">Available: ${esc(p.availableVersion)}</span></span><button class="update-btn row-update" data-update="${esc(key(p))}"${packageActionsUnavailable() ? ' disabled' : ''}>Update</button>` : ''}</div></td>${p.type === 'formula' ? `<td><span class="status ${p.leaf ? 'leaf' : ''}">${status(p)}</span>${p.direct ? '<span class="direct-label">DIRECT</span>' : ''}</td>` : ''}</tr><tr class="detail-row" id="${esc(id)}" ${open ? '' : 'hidden'}><td colspan="${p.type === 'formula' ? 3 : 2}">${open ? detail(p) : ''}</td></tr>`;
 }
 function countLabel(count, total) {
   return count === total ? `${count} total` : `${count} of ${total}`;
@@ -234,7 +235,6 @@ const searchQueue = new MessageChannel();
 function applySearch(changedNoteID) {
   pendingSearch = false;
   renderPackageList({ searchOnly: true, changedNoteID });
-  syncActionAvailability();
 }
 searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
 
@@ -387,7 +387,6 @@ $('packages').addEventListener('click', (event) => {
   target.hidden = !open;
   if (open) {
     target.firstElementChild.innerHTML = detail(p);
-    syncActionAvailability();
   }
 });
 window.captureRelaunchView = async function () {
