@@ -100,24 +100,45 @@ final class Upgrade {
     var names = Set<String>()
     var block = false
     var expected = 0
-    var count = 0
-    func validateBlock() throws {
-      if block && count < expected {
-        throw InventoryError(
-          message: "Homebrew returned an incomplete update plan. Refresh and try again.\n" + text)
+    var allowsNameList = false
+    var rows: [[String]] = []
+    func finishBlock() throws {
+      guard block else { return }
+      defer { rows.removeAll(keepingCapacity: true) }
+      // Formula versions can start with letters. Cask plans can put all names on one line.
+      let candidates: [String]
+      if allowsNameList, expected > 1, rows.count == 1, rows[0].count == expected {
+        candidates = rows[0]
+      } else {
+        guard rows.count == expected else {
+          throw InventoryError(
+            message: "Homebrew returned an incomplete update plan. Refresh and try again.\n" + text)
+        }
+        candidates = try rows.map { row in
+          let hasSize = row.last?.hasPrefix("(") == true && row.last?.hasSuffix(")") == true
+          let fields = row.count - (hasSize ? 1 : 0)
+          guard let name = row.first, fields == 1 || fields == 2 || (fields == 4 && row[2] == "->") else {
+            throw InventoryError(message: "Could not read Homebrew's update plan.\n" + text)
+          }
+          return name
+        }
       }
+      guard candidates.allSatisfy(HomebrewPackageName.isValid) else {
+        throw InventoryError(message: "Could not read Homebrew's update plan.\n" + text)
+      }
+      names.formUnion(candidates)
     }
     for raw in text.components(separatedBy: .newlines) {
       let line = raw.trimmingCharacters(in: .whitespaces)
       if line.hasPrefix("==>") {
-        try validateBlock()
+        try finishBlock()
         block =
           line.range(
             of:
               #"Would (upgrade|install|reinstall) \d+ (requested |outdated |dependent )*(package|formula|formulae|cask|dependen)"#,
             options: .regularExpression) != nil
         expected = block ? Int(line.split(separator: " ").dropFirst(3).first ?? "0") ?? 0 : 0
-        count = 0
+        allowsNameList = line.contains(" casks") || line.contains(" dependencies for ")
         if !block
           && line.range(
             of: #"^==> Would (upgrade|install|reinstall) "#, options: .regularExpression) != nil
@@ -128,7 +149,7 @@ final class Upgrade {
         continue
       }
       if line.isEmpty {
-        try validateBlock()
+        try finishBlock()
         block = false
         continue
       }
@@ -138,19 +159,11 @@ final class Upgrade {
       if line.hasPrefix("Error:") {
         throw InventoryError(message: "Homebrew reported an error in the update plan.\n" + text)
       }
-      let parts = line.split(whereSeparator: \.isWhitespace).map(String.init)
-      let candidates =
-        parts.contains("->") || (parts.count > 1 && parts[1].first?.isNumber == true)
-        ? Array(parts.prefix(1)) : parts
-      for name in candidates {
-        guard HomebrewPackageName.isValid(name) else {
-          throw InventoryError(message: "Could not read Homebrew's update plan.\n" + text)
-        }
-        names.insert(name)
-        count += 1
-      }
+      // Formatter aligns multi-row versions with two spaces. Compact Cask lists use one.
+      if line.contains("  ") { allowsNameList = false }
+      rows.append(line.split(whereSeparator: \.isWhitespace).map(String.init))
     }
-    try validateBlock()
+    try finishBlock()
     return names.sorted()
   }
   /// Bare names are usable only when they identify one package within this preview.

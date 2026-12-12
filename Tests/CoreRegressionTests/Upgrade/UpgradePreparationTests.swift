@@ -38,6 +38,24 @@ final class UpgradePreparationTests: XCTestCase {
     XCTAssertThrowsError(try f.engine.prepare(keys:["formula:node"]))
   }
 
+  func testPlanDistinguishesVersionRowsFromCompactCaskNames() throws {
+    let text = """
+      ==> Would install 2 dependencies for tool:
+      sample HEAD-abc (1MB)
+      owner/tap/other v2.0
+      ==> Would install 2 dependencies for demo:
+      foo 7zip
+      ==> Would install 2 casks:
+      alpha vendor/tap/beta
+      """
+    XCTAssertEqual(try Upgrade.plannedNames(text),
+      ["7zip", "alpha", "foo", "owner/tap/other", "sample", "vendor/tap/beta"])
+    XCTAssertEqual(try Upgrade.plannedNames("==> Would install 1 dependency:\nsample v2.0"), ["sample"])
+    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 2 dependencies for demo:\nsample  v2.0"))
+    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 2 dependencies:\nsample 1.0"))
+    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 1 dependency:\nsample 1.0\nextra 2.0"))
+  }
+
   func testHomebrewPlanParsingKeepsWarningsAndRejectsTruncationOrErrors() throws {
     XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 1 dependent\nssl 2.0 -> 3.0\n"),["ssl"])
     XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 2 outdated packages:\na 1 -> 2\nvendor/tap/b 1 -> 2\n"),["a","vendor/tap/b"])
