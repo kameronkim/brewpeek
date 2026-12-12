@@ -74,6 +74,7 @@ class Formula
 end
 module Formulary
   def self.factory(name)
+    raise "tap trust required" if name == "untrusted"
     Formula.installed.find { |formula| formula.full_name == name } || raise(FormulaUnavailableError, name)
   end
 end
@@ -116,7 +117,14 @@ $scenario, phase, capability, projection_path = ARGV
 $LOADED_FEATURES.concat(["cleanup.rb", "cask/caskroom.rb", "utils/autoremove.rb", "installed_dependents.rb", "cask_dependent.rb"])
 load File.join(__dir__, "autoremove.rb")
 load File.join(__dir__, "installed_dependents.rb")
-if capability == "missing"
+# Simulate the 7.0.16 move without duplicating the pinned safety algorithm.
+if capability == "moved"
+  def InstalledDependents.find_installed_build_dependents(kegs)
+    [kegs, ["bar"]] if kegs.map(&:name) == ["cmake"]
+  end
+  InstalledDependents.define_singleton_method(:formulae_safe_to_remove, &Utils::Autoremove.method(:formulae_safe_to_remove))
+  Utils::Autoremove.singleton_class.send(:remove_method, :formulae_safe_to_remove)
+elsif capability == "missing"
   Utils::Autoremove.singleton_class.send(:remove_method, :formulae_safe_to_remove)
 elsif capability == "broken"
   Utils::Autoremove.define_singleton_method(:formulae_safe_to_remove) { |*args| raise "fixture safety API failure" }
@@ -130,6 +138,11 @@ Cask::Caskroom.casks = [selected]
 case $scenario
 when "cask-kept", "bottle"
   Cask::Caskroom.casks << Cask::Cask.new("keep-me", ["bar"])
+when "missing-only", "missing-mixed", "untrusted"
+  names = $scenario == "untrusted" ? ["untrusted"] : ["unavailable"]
+  names << "bar" if $scenario == "missing-mixed"
+  selected = Cask::Cask.new("remove-me", names)
+  Cask::Caskroom.casks = [selected]
 when "outside-scope"
   selected = Cask::Cask.new("remove-me", ["cmake"])
   Cask::Caskroom.casks = [selected]
@@ -147,6 +160,10 @@ end
 if $scenario == "selected-formula"
   selected = Formula.new("remove-me", runtime: ["cmake"], build: ["cmake"], source: true, requested: true)
   Formula.installed = [selected, cmake]
+  Cask::Caskroom.casks = []
+end
+if $scenario == "build-tool"
+  selected = cmake
   Cask::Caskroom.casks = []
 end
 if phase == "after"

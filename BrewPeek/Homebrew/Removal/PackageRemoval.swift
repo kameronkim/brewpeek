@@ -45,7 +45,11 @@ struct PackageRemoval {
     blocked = []
     if selected_formula
       blocked << "Pinned Formula" if selected_formula.pinned?
-      parents = InstalledDependents.find_some_installed_dependents(selected_formula.installed_kegs)
+      selected_kegs = selected_formula.installed_kegs
+      parents = InstalledDependents.find_some_installed_dependents(selected_kegs)
+      if !parents && InstalledDependents.respond_to?(:find_installed_build_dependents)
+        parents = InstalledDependents.find_installed_build_dependents(selected_kegs)
+      end
       blocked.concat(parents[1]) if parents
     end
     scope = request["scope"]
@@ -57,6 +61,9 @@ struct PackageRemoval {
         selected_cask.depends_on.formula.flat_map do |dependency|
           f = Formulary.factory(dependency)
           [f.full_name, *f.installed_runtime_formula_dependencies.map(&:full_name)]
+        rescue FormulaUnavailableError
+          # An unavailable Formula cannot establish a safe cleanup scope.
+          []
         end
       end.uniq
     end
@@ -84,9 +91,10 @@ struct PackageRemoval {
     end
     # Candidates may have been kept by scope, pins, exclusions or dependent checks.
     # Preserve their build dependencies too, using the complete post-selection set.
-    # Older Homebrew cannot verify this final rule: skip dependency removal there.
-    removable = if Utils::Autoremove.respond_to?(:formulae_safe_to_remove)
-      Utils::Autoremove.formulae_safe_to_remove(removable, Formula.installed - [selected_formula])
+    # Homebrew 7.0.16 moved the final check. Without it, keep all dependencies.
+    safety = [InstalledDependents, Utils::Autoremove].find { |mod| mod.respond_to?(:formulae_safe_to_remove) }
+    removable = if safety
+      safety.formulae_safe_to_remove(removable, Formula.installed - [selected_formula])
     else
       []
     end
