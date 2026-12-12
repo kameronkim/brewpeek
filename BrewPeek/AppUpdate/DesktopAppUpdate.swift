@@ -122,6 +122,6 @@ extension DesktopApp {
     runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
-    else if pageReady { loadReport() }
+    else if pageReady { restorePendingRemoval() }
   }
 }

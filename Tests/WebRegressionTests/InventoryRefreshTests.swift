@@ -169,7 +169,11 @@ final class InventoryRefreshTests: XCTestCase {
     XCTAssertEqual(try page.run("return $('refresh').disabled && $('app-update-install').textContent === 'Updating…'") as? Bool, true)
     try page.run("$('app-update-install').click(); return true;")
     XCTAssertEqual(page.messages.values.count, 1)
-    app.installingAppUpdate = false
+    app.recoveryChecked = true
+    let loadID = UUID()
+    app.reportLoadID = loadID
+    app.finishAppUpdate(offerAction: .keep)
+    XCTAssertEqual(app.reportLoadID, loadID, "Cancellation must not reload the inventory")
     try verifyBlocked(false)
 
     // Both feeds offer the same release. Only the newly displayed offer can be approved.
