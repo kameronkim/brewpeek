@@ -145,14 +145,16 @@ extension DesktopApp {
         let engine = Upgrade(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
-          let closedApps: Set<QuitCaskApp>? = DispatchQueue.main.sync {
+          var closedApps: Set<QuitCaskApp>?
+          let allowed = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .update(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
-            ) else { return nil }
-            return self.beginPreparedUpdate(fresh, requestID: requestID)
+            ) else { return false }
+            closedApps = self.beginPreparedUpdate(fresh, requestID: requestID)
+            return closedApps != nil
           }
-          guard let closedApps else { return }
+          guard allowed, let closedApps else { return }
           var result = try engine.execute(fresh, quitApps: closedApps) { event in
             var event = event
             event["requestID"] = requestID
@@ -220,14 +222,16 @@ extension DesktopApp {
   }
 
   private func matchingRunningApps(for packages: [UpgradePackage]) -> [(app: NSRunningApplication, packageID: String, path: String)] {
-    NSWorkspace.shared.runningApplications.compactMap { app in
-      guard let url = app.bundleURL else { return nil }
-      for package in packages where package.type == "cask" {
-        if let path = package.apps.first(where: { CaskApps.matches($0, running: url) }) {
-          return (app, package.id, path)
-        }
+    let targets = packages.filter { $0.type == "cask" }.flatMap { package in
+      package.apps.compactMap { path in
+        CaskApps.AppIdentity(path: path).map { (id: package.id, path: path, identity: $0) }
       }
-      return nil
+    }
+    guard !targets.isEmpty else { return [] }
+    return NSWorkspace.shared.runningApplications.compactMap { app in
+      guard let url = app.bundleURL, let running = CaskApps.AppIdentity(url),
+        let target = targets.first(where: { $0.identity.matches(running) }) else { return nil }
+      return (app, target.id, target.path)
     }
   }
 

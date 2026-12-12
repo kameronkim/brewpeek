@@ -76,17 +76,27 @@ enum CaskApps {
       return seen.insert(path).inserted ? path : nil
     }
   }
-  static func matches(_ path: String, running url: URL) -> Bool {
-    guard path.hasPrefix("/"), url.isFileURL else { return false }
-    let installed = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-    let running = url.standardizedFileURL.resolvingSymlinksInPath()
-    if installed == running { return true }
-    // File identity also handles equivalent spellings on case-insensitive volumes.
-    var expected = stat()
-    var actual = stat()
-    guard stat(installed.path, &expected) == 0, stat(running.path, &actual) == 0 else {
-      return false
+  /// File identity is valid only for this check; rebuild it when the user retries.
+  struct AppIdentity {
+    private let resolved: URL
+    private let file: (device: dev_t, inode: ino_t)?
+
+    init?(_ url: URL) {
+      guard url.isFileURL else { return nil }
+      resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+      var info = stat()
+      file = stat(resolved.path, &info) == 0 ? (info.st_dev, info.st_ino) : nil
     }
-    return expected.st_dev == actual.st_dev && expected.st_ino == actual.st_ino
+
+    init?(path: String) {
+      guard path.hasPrefix("/") else { return nil }
+      self.init(URL(fileURLWithPath: path))
+    }
+
+    func matches(_ other: Self) -> Bool {
+      if resolved == other.resolved { return true }
+      guard let file, let otherFile = other.file else { return false }
+      return file == otherFile
+    }
   }
 }

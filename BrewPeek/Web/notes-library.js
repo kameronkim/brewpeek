@@ -5,9 +5,11 @@ let confirmNoteID = null;
 let deletingNote = false;
 let noteDeleteError = '';
 
-function renderNotesLibrary() {
-  if (!notesDialog.open) return;
-  const focus = document.activeElement;
+// setInventory replaces allPackages when installed identities or former names change.
+const installedNoteIndexes = new WeakMap();
+function installedPackagesForNotes() {
+  const cached = installedNoteIndexes.get(allPackages);
+  if (cached) return cached;
   const installed = new Map();
   for (const pkg of allPackages) {
     installed.set(key(pkg), pkg);
@@ -15,6 +17,14 @@ function renderNotesLibrary() {
       if (!installed.has(formerID)) installed.set(formerID, pkg);
     }
   }
+  installedNoteIndexes.set(allPackages, installed);
+  return installed;
+}
+
+function renderNotesLibrary() {
+  if (!notesDialog.open) return;
+  const focus = document.activeElement;
+  const installed = installedPackagesForNotes();
   const query = notesSearch.value.trim().toLowerCase();
   const entries = [...packageNotes].filter(([id, text]) => {
     const pkg = installed.get(id);
@@ -106,6 +116,6 @@ notesList.onclick = async event => {
     noteDeleteError = 'Could not delete the note. Try again.';
   }
   deletingNote = false;
-  refreshPackageNotes();
+  refreshPackageNotes(id);
   ($(actionID + '-delete') || notesSearch).focus({preventScroll:true});
 };

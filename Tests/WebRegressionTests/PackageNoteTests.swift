@@ -51,8 +51,10 @@ final class PackageNoteTests: XCTestCase {
         input.value = text; input.dispatchEvent(new Event('input',{bubbles:true}));
         detail(jq.id).querySelector('[data-note-action="save"]').click();
       };
+      const previousRow = row(library.id);
       edit('Updated note');
       await waitFor(() => entries()[1]?.textContent.endsWith('Updated note'));
+      assert(row(library.id) === previousRow, 'Saving preserves the existing package rows');
       edit('');
       await waitFor(() => entries()[1]?.textContent === 'vendor/tools/jq');
       refresh([], []);

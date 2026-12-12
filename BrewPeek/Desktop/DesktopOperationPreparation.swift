@@ -83,6 +83,14 @@ extension DesktopApp {
     return true
   }
 
+  /// Validate on the main queue, then wait only on the worker that will modify Homebrew.
+  func authorizeMutation(_ start: () -> Bool) -> Bool {
+    dispatchPrecondition(condition: .notOnQueue(.main))
+    guard DispatchQueue.main.sync(execute: start) else { return false }
+    securityCommands.wait()
+    return true
+  }
+
   /// Call after the operation-specific checks, immediately before mutation.
   func beginPackageExecution(record: Record, requestID: String) -> Bool {
     guard isCurrentPreparation(requestID) else {
@@ -118,6 +126,22 @@ extension DesktopApp {
     }
     OperationInventory.append(to: &result, inventory: inventory, destination: destination,
       invalidatingSizes: invalidatingSizes, installedInfo: installedInfo)
+  }
+
+  func deliverPackageResult(_ result: Record, requestID: String) {
+    DispatchQueue.main.async {
+      self.finishPackageOperation(result, requestID: requestID)
+    }
+  }
+
+  func deliverPackageError(_ error: Error, requestID: String, recoverRemoval: Bool) {
+    DispatchQueue.main.async {
+      let event: Record = ["kind": "error", "message": error.localizedDescription]
+      let accepted = self.finishPackageOperation(event, requestID: requestID)
+      guard accepted && recoverRemoval else { return }
+      self.recoveryChecked = false
+      self.restorePendingRemoval()
+    }
   }
 
   /// Complete only the operation that still owns the native state, on the main queue.

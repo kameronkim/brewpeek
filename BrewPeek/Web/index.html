@@ -42,7 +42,10 @@
         </div>
       </header>
       <section class="overview" aria-label="Installation overview" id="overview"></section>
-      <p class="note" id="overview-note"></p>
+      <div class="note">
+        <span id="overview-note"></span>
+        <button id="security-filter" data-filter="security" aria-pressed="false" hidden>Security review</button>
+      </div>
       <div class="toolbar">
         <div class="search-line">
           <label class="searchbox"
@@ -75,8 +78,6 @@
             <button data-filter="all" aria-pressed="true">All</button
             ><button id="updates-filter" data-filter="updates" aria-pressed="false" hidden>
               Updates</button
-            ><button id="security-filter" data-filter="security" aria-pressed="false" hidden>
-              Security review</button
             ><button data-filter="formula" aria-pressed="false">Formula</button
             ><button data-filter="cask" aria-pressed="false">Cask</button>
           </div>

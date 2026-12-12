@@ -31,14 +31,18 @@ final class Inventory {
   private var cancelled = false
   private var currentProcess: Process?
   init(brew: String) { self.brew = brew }
-  func cancel() {
+  func cancel(waitForExit: Bool = true) {
     processLock.lock()
     cancelled = true
     let task = currentProcess
     if let task, task.isRunning { task.terminate() }
     processLock.unlock()
-    // App termination must not leave the current read-only command running.
-    if let task, task.isRunning {
+    guard let task, task.isRunning else { return }
+    if !waitForExit {
+      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.2) {
+        if task.isRunning { kill(task.processIdentifier, SIGKILL) }
+      }
+    } else {
       let deadline = ProcessInfo.processInfo.systemUptime + 0.2
       while task.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
         Thread.sleep(forTimeInterval: 0.01)
@@ -97,15 +101,8 @@ final class Inventory {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: executable)
     task.arguments = arguments
-    var env = ProcessInfo.processInfo.environment
-    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
-    env["HOMEBREW_NO_API_AUTO_UPDATE"] = "1"
-    env["HOMEBREW_NO_ANALYTICS"] = "1"
+    var env = HomebrewEnvironment.base(brew: brew)
     env["HOMEBREW_NO_UPDATE_CLEANUP"] = "1"
-    // Keep background inspection under the same explicit trust policy as package operations.
-    env.removeValue(forKey: "HOMEBREW_NO_REQUIRE_TAP_TRUST")
-    env["PATH"] =
-      URL(fileURLWithPath: brew).deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin"
     task.environment = env
     task.standardOutput = stdout
     task.standardError = stderr
@@ -300,6 +297,38 @@ final class Inventory {
     return requested.boolValue
   }
 
+  private func formulaRecord(
+    _ item: InstalledFormulaInfo, cellar: String, availableVersion: String?, leaf: Bool,
+    dependencies installedDependencies: [String], usedBy: Set<String>, noteIDs: [String]?,
+    invalidateSize: Bool, sizeRequests: inout [InventorySizeRequest]
+  ) -> Record {
+    let formula = item.raw
+    let name = item.name
+    let receipts = item.receipts
+    let versions = item.versions
+    let id = "formula:" + item.fullName
+    sizeRequests.append(
+      InventorySizeRequest(
+        path: cellar + "/" + name, metadata: ["installed": receipts],
+        force: invalidateSize))
+    var record: Record = [
+      "id": id,
+      "name": name, "displayName": name, "version": versions.joined(separator: ", "),
+      "installedVersions": versions,
+      "availableVersion": nullable(availableVersion),
+      "type": "formula", "description": formula["desc"] ?? null, "tap": formula["tap"] ?? null,
+      "category": category(name, formula["desc"] as? String ?? ""),
+      "leaf": leaf,
+      "direct": receipts.contains { $0["installed_on_request"] as? Bool == true },
+      "homepage": formula["homepage"] ?? null, "dependencies": installedDependencies,
+      "usedBy": usedBy.sorted(),
+      "paths": versions.map { cellar + "/" + name + "/" + $0 },
+      "size": null, "apps": [Record](),
+    ]
+    if let ids = noteIDs { record["formerNoteIDs"] = ids }
+    return withDeprecation(record, from: formula)
+  }
+
   private func caskRecord(
     _ item: InstalledCaskInfo, caskroom: String, availableVersion: String?, noteIDs: [String]?,
     invalidateSize: Bool, sizeRequests: inout [InventorySizeRequest]
@@ -367,6 +396,24 @@ final class Inventory {
     return withDeprecation(record, from: cask)
   }
 
+  private typealias MacEnvironment = (architecture: String, version: String, build: String)
+  private static var cachedMacEnvironment: MacEnvironment?
+  private static let macEnvironmentLock = NSLock()
+
+  private func macEnvironment() throws -> MacEnvironment {
+    Self.macEnvironmentLock.lock()
+    defer { Self.macEnvironmentLock.unlock() }
+    try checkCancellation()
+    if let cached = Self.cachedMacEnvironment { return cached }
+    let value: MacEnvironment = (
+      try run("/usr/bin/uname", ["-m"]),
+      try run("/usr/bin/sw_vers", ["-productVersion"]),
+      try run("/usr/bin/sw_vers", ["-buildVersion"])
+    )
+    Self.cachedMacEnvironment = value
+    return value
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
     installedInfo: Record? = nil, notesFile: URL? = nil
@@ -394,41 +441,23 @@ final class Inventory {
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
     let formulaNames = Dictionary(grouping: formulae, by: \.name)
+    let relationships = formulae.map { (formula: $0, dependencies: dependencies($0.raw)) }
     var reverse: [String: Set<String>] = [:]
-    for item in formulae {
+    for (item, installedDependencies) in relationships {
       let label = (formulaNames[item.name]?.count ?? 0) > 1 ? item.fullName : item.name
-      for dep in dependencies(item.raw) {
+      for dep in installedDependencies {
         reverse[HomebrewPackageName.formulaIdentity(dep), default: []].insert(label)
       }
     }
     var sizeRequests: [InventorySizeRequest] = []
-    var formulas: [Record] = []
-    for item in formulae {
-      let formula = item.raw
-      let name = item.name
-      let receipts = item.receipts
-      let versions = item.versions
+    var formulas = relationships.map { item, installedDependencies in
       let id = "formula:" + item.fullName
-      sizeRequests.append(
-        InventorySizeRequest(
-          path: cellar + "/" + name, metadata: ["installed": receipts],
-          force: invalidatingSizes.contains(id)))
-      var record: Record = [
-        "id": id,
-        "name": name, "displayName": name, "version": versions.joined(separator: ", "),
-        "installedVersions": versions,
-        "availableVersion": nullable(updates.formulae[formula["full_name"] as? String ?? name]),
-        "type": "formula", "description": formula["desc"] ?? null, "tap": formula["tap"] ?? null,
-        "category": category(name, formula["desc"] as? String ?? ""),
-        "leaf": leaves.contains(HomebrewPackageName.formulaIdentity(item.fullName)),
-        "direct": receipts.contains { $0["installed_on_request"] as? Bool == true },
-        "homepage": formula["homepage"] ?? null, "dependencies": dependencies(formula),
-        "usedBy": Array(reverse[HomebrewPackageName.formulaIdentity(item.fullName)] ?? []).sorted(),
-        "paths": versions.map { cellar + "/" + name + "/" + $0 },
-        "size": null, "apps": [Record](),
-      ]
-      if let ids = formerNotes[id] { record["formerNoteIDs"] = ids }
-      formulas.append(withDeprecation(record, from: formula))
+      let identity = HomebrewPackageName.formulaIdentity(item.fullName)
+      return formulaRecord(
+        item, cellar: cellar, availableVersion: updates.formulae[item.fullName],
+        leaf: leaves.contains(identity), dependencies: installedDependencies,
+        usedBy: reverse[identity] ?? [], noteIDs: formerNotes[id],
+        invalidateSize: invalidatingSizes.contains(id), sizeRequests: &sizeRequests)
     }
     var applications = casks.map { item in
       let id = "cask:" + item.fullName
@@ -471,20 +500,21 @@ final class Inventory {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy.MM.dd HH:mm z"
+    let mac = try macEnvironment()
     let environment: Record = [
       "updated": formatter.string(from: Date()), "prefix": prefix,
       "brewVersion": try run(brew, ["--version"]),
-      "architecture": try run("/usr/bin/uname", ["-m"]),
-      "macOS": try run("/usr/bin/sw_vers", ["-productVersion"]),
-      "build": try run("/usr/bin/sw_vers", ["-buildVersion"]),
+      "architecture": mac.architecture,
+      "macOS": mac.version,
+      "build": mac.build,
       "cellarSize": nullable(sizes.values[cellar]),
       "caskSize": nullable(sizes.values[caskroom]),
     ]
-    let security = FormulaSecurity.check(inventory: self, supportCache: FormulaSecurity.supportCache,
-      brewVersion: environment["brewVersion"] as? String)
+    let snapshotID = UUID().uuidString
     try checkCancellation()
     return [
-      "snapshotID": UUID().uuidString, "securityCheck": security,
+      "snapshotID": snapshotID, "securityRevision": snapshotID,
+      "securityCheck": ["scope": "formulae", "status": "checking"],
       "formulae": formulas, "casks": applications, "taps": taps, "environment": environment,
       "updateCheck": updates.state, "sizeCache": sizes.cache,
     ]

@@ -27,7 +27,7 @@ extension DesktopApp {
               message: "Another saved cleanup task exists. Review it before continuing.")
           }
           let fresh = try removal.prepare(key: plan.package.id, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .uninstall(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -57,7 +57,6 @@ extension DesktopApp {
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["retryKeys"] = [fresh.package.id]
-          result["requestID"] = requestID
           var command = [
             removal.engine.inventory.brew, "uninstall",
             fresh.package.type == "cask" ? "--cask" : "--formula",
@@ -76,19 +75,10 @@ extension DesktopApp {
           {
             result.removeValue(forKey: "command")
           }
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-          self.recoveryChecked = false
-          self.restorePendingRemoval()
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true)
       }
     }
   }
@@ -148,7 +138,7 @@ extension DesktopApp {
             throw InventoryError(message: "The saved cleanup task changed. Review it again.")
           }
           let fresh = try removal.prepareCleanup(task, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .cleanup(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -166,20 +156,10 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
-          result["requestID"] = requestID
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-          self.recoveryChecked = false
-          self.restorePendingRemoval()
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true)
       }
     }
   }

@@ -20,7 +20,7 @@ extension DesktopApp {
         let cleanup = VersionCleanup(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try cleanup.prepare(key: plan.key, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .versions(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -40,18 +40,10 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: cleanup.engine.inventory, destination: destination,
             invalidatingSizes: [fresh.key], installedInfo: cleanup.engine.latestInstalledInfo)
-          result["requestID"] = requestID
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: false)
       }
     }
   }

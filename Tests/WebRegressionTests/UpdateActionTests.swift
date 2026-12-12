@@ -1,6 +1,30 @@
 import XCTest
 
 final class UpdateActionTests: XCTestCase {
+  func testActivityLogCatchesUpWithoutReplacingPreviouslyDisplayedText() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      beginProgress({packages:[{id:'formula:sample',name:'sample'}]});
+      const details=$('progress-log'), log=$('activity-log');
+      details.open=true;
+      for(let i=0;i<100;i++) appendActivity('entry '+i);
+      paintActivity();
+      const first=log.firstChild;
+      log.scrollTop=0;
+      details.open=false;
+      appendActivity('<new output>');paintActivity();
+      assert(!log.textContent.includes('<new output>'),'Collapsed log skips painting');
+      details.open=true;paintActivity();
+      assert(first===log.firstChild && log.scrollTop===0,'Reopen preserves earlier text and reading position');
+      assert(log.textContent===activity.join(String.fromCharCode(10)) && !log.querySelector('*'),'Exact literal output');
+      for(let i=0;i<1500;i++) appendActivity(String(i));
+      paintActivity();
+      assert(log.textContent===activity.join(String.fromCharCode(10)) && activity.length===1500 &&
+        activity[0]==='0','Trimmed entries disappear from the displayed log');
+      return true;
+      """)
+  }
+
   func testResultRetryTracksCurrentInventoryAndRequestsOnlyItsRow() throws {
     let page = try WebTestPage()
     try page.run("""
