@@ -8,7 +8,7 @@ plist="$app/Info.plist"
 
 for binary in "$app/MacOS/BrewPeek" "$app/MacOS/BrewPeekAskpass" "$app/Frameworks/Sparkle.framework/Sparkle"; do
   [[ -x "$binary" ]] || { echo "Missing executable: $binary" >&2; exit 1; }
-  xcrun lipo -verify_arch arm64 "$binary"
+  xcrun lipo "$binary" -verify_arch arm64
 done
 for file in BrewPeek/Web/*; do
   cmp "$file" "$resources/${file##*/}"
