@@ -244,6 +244,9 @@ function render() {
   renderPackageList();
   refreshInventoryControls();
 }
+function sameVisiblePackages(items) {
+  return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
+}
 function renderPackageList(searchOnly = false) {
   if (
     !sortedPackages ||
@@ -259,8 +262,7 @@ function renderPackageList(searchOnly = false) {
   const query = state.query.trim().toLowerCase();
   const scope = effectiveScope();
   const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
-  if (searchOnly && filtered.length && filtered.length === visiblePackages.length &&
-      filtered.every((p, i) => p === visiblePackages[i])) {
+  if (searchOnly && filtered.length && sameVisiblePackages(filtered)) {
     // Only search highlighting changes when the same rows remain in the same order.
     for (const label of $('packages').querySelectorAll('.package-name, .description')) {
       const text = label.textContent;
@@ -484,14 +486,13 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   const wasChecking = brewData.securityCheck?.status === 'checking';
   brewData.securityCheck = report;
   updateSecurityFindings(report);
-  const visible = new Set([...document.querySelectorAll('.package-row')].map(row => row.dataset.key));
-  const filtered = state.filter === 'security'
-    ? allPackages.filter(p => matches(p, state.query.trim().toLowerCase(), 'all')) : null;
-  const reviewChanged = filtered && (
-    wasChecking || report?.status === 'checking' ||
-    filtered.length !== visible.size || filtered.some(p => !visible.has(key(p)))
-  );
-  if (state.filter !== previousFilter || reviewChanged)
+  let needsRender = state.filter !== previousFilter;
+  if (state.filter === 'security') {
+    const query = state.query.trim().toLowerCase();
+    needsRender ||= wasChecking || report?.status === 'checking' ||
+      !sameVisiblePackages(sortedPackages.items.filter(p => matches(p, query, 'all')));
+  }
+  if (needsRender)
     render();
   else {
     patchSecurityRows();
