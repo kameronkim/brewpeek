@@ -44,6 +44,14 @@ final class InventoryRefreshTests: XCTestCase {
       $('search').focus();
       setAppUpdateVersion('0.6.1');
       assert(!label.hidden && label.textContent === '0.6.1 available', 'New app release');
+      const notes = label.querySelector('a');
+      assert(notes.href === 'https://github.com/kameronkim/brewpeek/releases/tag/v0.6.1',
+        'Open the exact release, not the latest one');
+      assert(notes.getAttribute('aria-label').includes('release notes'), 'Identify release notes');
+      setAppUpdateVersion('../other');
+      assert(!notes.hasAttribute('href'), 'Unexpected version stays plain text');
+      setAppUpdateVersion('0.6.2');
+      assert(notes.href.endsWith('/tag/v0.6.2'), 'Refresh the link when the offer changes');
       assert(label.getBoundingClientRect().left >= brand.getBoundingClientRect().right &&
         label.getBoundingClientRect().top < brand.getBoundingClientRect().bottom, 'Beside BREWPEEK');
       assert($('updates-filter').hidden && document.activeElement === $('search'), 'Independent of package filters and focus');
@@ -54,6 +62,7 @@ final class InventoryRefreshTests: XCTestCase {
       assert(!install.hidden && install.textContent === 'Update' && install.getAttribute('aria-label') === 'Update BrewPeek',
         'Name the app update separately from package updates');
       setAppUpdateVersion(null);
+      assert(!notes.hasAttribute('href') && !notes.hasAttribute('aria-label'), 'Remove the old release link');
       assert(label.hidden && label.textContent === '' && !$('updates-filter').hidden, 'Clears only the app version');
       return true;
       """)

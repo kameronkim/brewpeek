@@ -9,7 +9,15 @@ appInstallButton.addEventListener('click', () => {
 });
 window.setAppUpdateVersion = function (version, offerID, enabled, installing = false) {
   const label = $('app-update-version');
-  label.textContent = version ? version + ' available' : '';
+  const notes = $('app-release-notes');
+  notes.textContent = version ? version + ' available' : '';
+  if (version && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(version)) {
+    notes.href = 'https://github.com/kameronkim/brewpeek/releases/tag/v' + version;
+    notes.setAttribute('aria-label', 'View BrewPeek ' + version + ' release notes');
+  } else {
+    notes.removeAttribute('href');
+    notes.removeAttribute('aria-label');
+  }
   label.hidden = !version;
   appInstallButton.hidden = !version || !offerID;
   appInstallButton.dataset.offerId = offerID || '';
