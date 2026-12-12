@@ -38,7 +38,6 @@ BrewPeek의 새 버전이 있으면 화면 왼쪽 위 **BREWPEEK** 옆에 버전
 |---|---|
 | All | Formula와 Cask |
 | Updates | 새 버전이 있는 패키지 |
-| Security review | Homebrew가 보고한 미해결 취약점이 있는 Formula |
 | Formula | Formula만 표시 |
 | Cask | Cask만 표시 |
 
@@ -51,7 +50,7 @@ BrewPeek의 새 버전이 있으면 화면 왼쪽 위 **BREWPEEK** 옆에 버전
 | Leaf | Homebrew가 Leaf로 분류한 Formula |
 | Dependency | Leaf로 분류되지 않은 Formula |
 
-**Updates**와 **Security review**는 대상이 있을 때 나타납니다. 이 두 탭에서는 범위 메뉴가 숨겨지고 의존성도 함께 표시됩니다. 일반 목록으로 돌아오면 앞서 선택한 범위가 다시 적용됩니다.
+업데이트할 패키지가 있으면 **Updates** 탭이 나타납니다. Homebrew가 미해결 취약점을 보고하면 요약 아래의 **Security review**에서 해당 Formula를 모아볼 수 있습니다.
 
 ## 패키지 상세 정보
 

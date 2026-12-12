@@ -40,18 +40,10 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: cleanup.engine.inventory, destination: destination,
             invalidatingSizes: [fresh.key], installedInfo: cleanup.engine.latestInstalledInfo)
-          result["requestID"] = requestID
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: false)
       }
     }
   }

@@ -57,7 +57,6 @@ extension DesktopApp {
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["retryKeys"] = [fresh.package.id]
-          result["requestID"] = requestID
           var command = [
             removal.engine.inventory.brew, "uninstall",
             fresh.package.type == "cask" ? "--cask" : "--formula",
@@ -76,19 +75,10 @@ extension DesktopApp {
           {
             result.removeValue(forKey: "command")
           }
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-          self.recoveryChecked = false
-          self.restorePendingRemoval()
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true)
       }
     }
   }
@@ -166,20 +156,10 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
-          result["requestID"] = requestID
-          let completed = result
-          DispatchQueue.main.async {
-            self.finishPackageOperation(completed, requestID: requestID)
-          }
+          self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        DispatchQueue.main.async {
-          guard self.finishPackageOperation([
-            "kind": "error", "message": error.localizedDescription,
-          ], requestID: requestID) else { return }
-          self.recoveryChecked = false
-          self.restorePendingRemoval()
-        }
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true)
       }
     }
   }
