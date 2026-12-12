@@ -8,6 +8,7 @@ final class RemovalSafetyTests: XCTestCase {
   private struct Projection {
     let status: Int32
     let dependencies: [String]?
+    let blocked: [String]?
     let diagnostic: String
   }
 
@@ -17,6 +18,7 @@ final class RemovalSafetyTests: XCTestCase {
     let fixture = try XCTUnwrap(Bundle.module.url(forResource: "projection_fixture", withExtension: "rb", subdirectory: folder))
     let workspace = try CoreWorkspace()
     var request: Record = ["type": scenario == "selected-formula" ? "formula" : "cask", "name": "remove-me"]
+    if scenario == "build-tool" { request = ["type": "formula", "name": "cmake"] }
     if afterSelection {
       request["scope"] = scenario == "outside-scope" || scenario == "selected-formula" ? ["cmake"]
         : scenario == "chain" ? ["bar", "mid", "cmake"] : ["bar", "cmake"]
@@ -34,6 +36,7 @@ final class RemovalSafetyTests: XCTestCase {
     task.waitUntilExit()
     let record = try? JSONSerialization.jsonObject(with: output) as? Record
     return Projection(status: task.terminationStatus, dependencies: record?["dependencies"] as? [String],
+                      blocked: record?["blocked"] as? [String],
                       diagnostic: String(decoding: error, as: UTF8.self))
   }
 
@@ -69,6 +72,14 @@ final class RemovalSafetyTests: XCTestCase {
       XCTAssertEqual(result.status, 0, result.diagnostic)
       XCTAssertEqual(result.dependencies, ["cmake"])
     }
+  }
+
+  func testSelectedBuildToolIsBlockedWhenHomebrewProvidesBuildDependents() throws {
+    let current = try run("build-tool", capability: "moved")
+    XCTAssertEqual(current.status, 0, current.diagnostic)
+    XCTAssertEqual(current.blocked, ["bar"])
+    XCTAssertEqual(try run("build-tool").blocked, [])
+    XCTAssertEqual(try run("selected-formula", capability: "moved").blocked, [])
   }
 
   func testMovedSafetyAPIKeepsRequiredDependenciesAndReturnsUnusedOnes() throws {

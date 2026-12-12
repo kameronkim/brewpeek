@@ -118,6 +118,9 @@ load File.join(__dir__, "autoremove.rb")
 load File.join(__dir__, "installed_dependents.rb")
 # Simulate the 7.0.16 move without duplicating the pinned safety algorithm.
 if capability == "moved"
+  def InstalledDependents.find_installed_build_dependents(kegs)
+    [kegs, ["bar"]] if kegs.map(&:name) == ["cmake"]
+  end
   InstalledDependents.define_singleton_method(:formulae_safe_to_remove, &Utils::Autoremove.method(:formulae_safe_to_remove))
   Utils::Autoremove.singleton_class.send(:remove_method, :formulae_safe_to_remove)
 elsif capability == "missing"
@@ -151,6 +154,10 @@ end
 if $scenario == "selected-formula"
   selected = Formula.new("remove-me", runtime: ["cmake"], build: ["cmake"], source: true, requested: true)
   Formula.installed = [selected, cmake]
+  Cask::Caskroom.casks = []
+end
+if $scenario == "build-tool"
+  selected = cmake
   Cask::Caskroom.casks = []
 end
 if phase == "after"

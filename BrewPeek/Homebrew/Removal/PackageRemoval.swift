@@ -45,7 +45,11 @@ struct PackageRemoval {
     blocked = []
     if selected_formula
       blocked << "Pinned Formula" if selected_formula.pinned?
-      parents = InstalledDependents.find_some_installed_dependents(selected_formula.installed_kegs)
+      selected_kegs = selected_formula.installed_kegs
+      parents = InstalledDependents.find_some_installed_dependents(selected_kegs)
+      if !parents && InstalledDependents.respond_to?(:find_installed_build_dependents)
+        parents = InstalledDependents.find_installed_build_dependents(selected_kegs)
+      end
       blocked.concat(parents[1]) if parents
     end
     scope = request["scope"]
