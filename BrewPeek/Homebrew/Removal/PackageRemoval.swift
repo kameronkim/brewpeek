@@ -61,6 +61,9 @@ struct PackageRemoval {
         selected_cask.depends_on.formula.flat_map do |dependency|
           f = Formulary.factory(dependency)
           [f.full_name, *f.installed_runtime_formula_dependencies.map(&:full_name)]
+        rescue FormulaUnavailableError
+          # An unavailable Formula cannot establish a safe cleanup scope.
+          []
         end
       end.uniq
     end

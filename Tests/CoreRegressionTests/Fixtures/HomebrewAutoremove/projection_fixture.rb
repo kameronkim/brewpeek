@@ -74,6 +74,7 @@ class Formula
 end
 module Formulary
   def self.factory(name)
+    raise "tap trust required" if name == "untrusted"
     Formula.installed.find { |formula| formula.full_name == name } || raise(FormulaUnavailableError, name)
   end
 end
@@ -137,6 +138,11 @@ Cask::Caskroom.casks = [selected]
 case $scenario
 when "cask-kept", "bottle"
   Cask::Caskroom.casks << Cask::Cask.new("keep-me", ["bar"])
+when "missing-only", "missing-mixed", "untrusted"
+  names = $scenario == "untrusted" ? ["untrusted"] : ["unavailable"]
+  names << "bar" if $scenario == "missing-mixed"
+  selected = Cask::Cask.new("remove-me", names)
+  Cask::Caskroom.casks = [selected]
 when "outside-scope"
   selected = Cask::Cask.new("remove-me", ["cmake"])
   Cask::Caskroom.casks = [selected]

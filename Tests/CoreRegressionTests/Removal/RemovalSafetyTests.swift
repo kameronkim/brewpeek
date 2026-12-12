@@ -74,6 +74,14 @@ final class RemovalSafetyTests: XCTestCase {
     }
   }
 
+  func testUnavailableCaskDependencyDoesNotExpandCleanupOrHideTrustFailures() throws {
+    XCTAssertEqual(try run("missing-only").dependencies, [])
+    XCTAssertEqual(try run("missing-mixed").dependencies, ["bar"])
+    let denied = try run("untrusted")
+    XCTAssertNotEqual(denied.status, 0)
+    XCTAssertTrue(denied.diagnostic.contains("tap trust required"))
+  }
+
   func testSelectedBuildToolIsBlockedWhenHomebrewProvidesBuildDependents() throws {
     let current = try run("build-tool", capability: "moved")
     XCTAssertEqual(current.status, 0, current.diagnostic)
