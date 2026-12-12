@@ -216,6 +216,14 @@ final class InventoryRefreshTests: XCTestCase {
       document.querySelector('[data-sort="version"]').click();
       document.querySelector('[data-sort="version"]').click();
       document.querySelector('.package-button').click();
+      const rows = [...document.querySelectorAll('.package-row')];
+      rows.at(-1).querySelector('.package-button').focus();
+      scrollTo(0, document.body.scrollHeight);
+      const limited = (await captureRelaunchView()).anchors;
+      assert(limited.length === 3 && limited.every((a,i) => a.key === rows.at(-1-i).dataset.key),
+        'At the last row, fall back to preceding rows');
+      assert(captureInventoryView().anchors.length === rows.length, 'Refresh keeps all fallback rows');
+      document.activeElement.blur();
       scrollTo(0, 900);
       return data;
       """)

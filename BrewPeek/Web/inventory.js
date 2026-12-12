@@ -390,10 +390,10 @@ $('packages').addEventListener('click', (event) => {
   }
 });
 window.captureRelaunchView = function () {
-  const { x, y, anchors } = captureInventoryView();
+  const { x, y, anchors } = captureInventoryView(3);
   const { query, filter, scope, category, sort, direction } = state;
   return { query, filter, scope, category, sort, direction, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
-    x, y, anchors: anchors.slice(0, 3) };
+    x, y, anchors };
 };
 
 function applyRelaunchView(saved) {

@@ -74,7 +74,7 @@ function restoreInventoryFocus(focus) {
   element.focus({ preventScroll: true });
   if (focus.selection && element.matches('textarea')) element.setSelectionRange(...focus.selection);
 }
-function captureInventoryView() {
+function captureInventoryView(maxAnchors = Infinity) {
   const view = { x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus() };
   if (view.y <= 0) return view;
   const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
@@ -99,13 +99,11 @@ function captureInventoryView() {
   };
   const focused = document.activeElement?.closest('.package-row');
   const index = focused && visible(focused) ? rows.indexOf(focused) : rows.findIndex(visible);
-  view.anchors =
-    index < 0
-      ? []
-      : rows
-          .slice(index)
-          .concat(rows.slice(0, index).reverse())
-          .map((row) => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
+  if (index < 0) return view;
+  // Prefer following rows, then work backwards if the anchor is near the end.
+  const anchors = rows.slice(index, index + maxAnchors);
+  for (let i = index - 1; i >= 0 && anchors.length < maxAnchors; i--) anchors.push(rows[i]);
+  view.anchors = anchors.map(row => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
   return view;
 }
 function restoreInventoryView(view) {
