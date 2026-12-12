@@ -32,7 +32,7 @@ struct PackageNotes {
 /// Notes use a separate file and queue so a Homebrew refresh cannot replace or block a note.
 final class PackageNotesBridge: NSObject, WKScriptMessageHandlerWithReply {
   // Only keep a fallback in memory while Sparkle is installing.
-  var relaunchDrafts: [[String]]?
+  var relaunchBackup: (drafts: [[String]], scope: String)?
   private let page: URL
   private let store: PackageNotes
   private let queue = DispatchQueue(label: "BrewPeek.PackageNotes")
@@ -54,8 +54,9 @@ final class PackageNotesBridge: NSObject, WKScriptMessageHandlerWithReply {
       let request = message.body as? Record
     else { replyHandler(nil, "Invalid note request."); return }
     if request["action"] as? String == "relaunchDrafts" {
-      if relaunchDrafts != nil, let drafts = request["drafts"] as? [[String]] {
-        relaunchDrafts = drafts.filter { $0.count == 2 && $0[1].utf16.count <= 300 }
+      if relaunchBackup != nil, let drafts = request["drafts"] as? [[String]],
+        let scope = request["scope"] as? String, ["all", "direct", "leaf", "dependency"].contains(scope) {
+        relaunchBackup = (drafts.filter { $0.count == 2 && $0[1].utf16.count <= 300 }, scope)
       }
       replyHandler(nil, nil)
       return

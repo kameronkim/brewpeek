@@ -230,8 +230,9 @@ final class PackageNoteTests: XCTestCase {
     app.recoveryChecked = true
     try page.run("""
       await loadPackageNotes();
-      const pkg = {id:'formula:demo',type:'formula',name:'demo',direct:true,version:'1'};
+      const pkg = {id:'formula:demo',type:'formula',name:'demo',direct:false,leaf:false,version:'1'};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      document.querySelector('[data-scope="dependency"]').click();
       document.querySelector('.package-button').click();
       document.querySelector('[data-note-action="edit"]').click();
       const editor = document.querySelector('.note-editor');
@@ -240,7 +241,7 @@ final class PackageNoteTests: XCTestCase {
       return true;
       """)
     app.installingAppUpdate = true
-    try page.wait { app.notesBridge?.relaunchDrafts == [["formula:demo","first"]] }
+    try page.wait { app.notesBridge?.relaunchBackup?.drafts == [["formula:demo","first"]] }
     try page.run("""
       const input = document.querySelector('.note-editor');
       input.value = 'latest';
@@ -249,11 +250,19 @@ final class PackageNoteTests: XCTestCase {
         setTimeout(() => resolve({drafts:[]}), 1400));
       return true;
       """)
-    try page.wait { app.notesBridge?.relaunchDrafts == [["formula:demo","latest"]] }
+    try page.wait { app.notesBridge?.relaunchBackup?.drafts == [["formula:demo","latest"]] }
     var calls = 0
     app.captureViewForRelaunch(build: "14") { calls += 1 }
     try page.wait { calls == 1 }
-    XCTAssertEqual(app.takeRelaunchView(build: "14")?["drafts"] as? [[String]], [["formula:demo","latest"]])
+    let saved = try XCTUnwrap(app.takeRelaunchView(build: "14"))
+    let next = try WebTestPage()
+    try next.run("""
+      const pkg = {id:'formula:demo',type:'formula',name:'demo',direct:false,leaf:false,version:'1'};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}},{relaunchView:saved});
+      assert(state.scope==='dependency' && document.querySelector('.note-editor')?.value==='latest',
+        'Fallback keeps the dependency editor visible');
+      return true;
+      """, arguments: ["saved":saved])
     try page.run("await new Promise(resolve=>setTimeout(resolve,500)); return true;")
     XCTAssertEqual(calls, 1)
     XCTAssertNil(app.takeRelaunchView(build: "14"))
@@ -261,9 +270,31 @@ final class PackageNoteTests: XCTestCase {
     app.captureViewForRelaunch(build: "14") { calls += 1 }
     try page.wait { calls == 2 }
     app.finishAppUpdate(offerAction: .keep)
-    XCTAssertNil(app.notesBridge?.relaunchDrafts)
+    XCTAssertNil(app.notesBridge?.relaunchBackup)
     XCTAssertNil(app.takeRelaunchView(build: "14"))
     XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("notes.json").path))
+  }
+
+  func testRelaunchDefersMissingDraftsUntilFreshInventory() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const pkg = name => ({id:'formula:'+name, type:'formula', name, direct:true, version:'1'});
+      const first=pkg('first'), late=pkg('late'), absent=pkg('absent');
+      const data={formulae:[first],casks:[],environment:{},taps:[]};
+      const drafts=[[first.id,'old'],[late.id,'pending'],[absent.id,'discard']];
+      setInventory(data,{relaunchView:{drafts},cached:true});
+      assert(noteDrafts.size===1 && (await captureRelaunchView()).drafts.length===3,'Keep missing IDs pending');
+      const editor=document.querySelector('.note-editor');
+      editor.value='new';
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      setInventory({...data,formulae:[first,late]});
+      assert(noteDrafts.get(first.id).text==='new','Do not replay edits already restored');
+      assert(noteDrafts.get(late.id).text==='pending' && document.querySelectorAll('.note-editor').length===2,
+        'Restore a late package with its editor');
+      setInventory({...data,formulae:[first,late,absent]});
+      assert(!noteDrafts.has(absent.id),'Missing drafts expire after the first fresh inventory');
+      return true;
+      """)
   }
 
   func testRelaunchWaitsForNoteWritesAndKeepsFailedDrafts() throws {

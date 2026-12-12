@@ -110,7 +110,7 @@ extension DesktopApp {
           self.web.isHidden = false
           self.web.callAsyncJavaScript(
             """
-            window.setInventory(snapshot, { relaunchView });
+            window.setInventory(snapshot, { relaunchView, cached: refreshState !== 'idle' });
             window.setRefreshState(refreshState);
             return true;
             """,

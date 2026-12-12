@@ -389,10 +389,12 @@ $('packages').addEventListener('click', (event) => {
     target.firstElementChild.innerHTML = detail(p);
   }
 });
-window.setInventory = function (data, { preserveView = true, relaunchView } = {}) {
+window.setInventory = function (data, { preserveView = true, relaunchView, cached = false } = {}) {
   allPackages = [...data.formulae, ...data.casks];
-  const view = relaunchView && !brewData ? applyRelaunchView(relaunchView) :
+  const restoring = relaunchView && !brewData;
+  const view = restoring ? applyRelaunchView(relaunchView) :
     preserveView ? captureInventoryView() : null;
+  restoreNoteDrafts(restoring ? relaunchView.drafts : undefined, cached);
   brewData = data;
   syncUpdateRetryButtons();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);

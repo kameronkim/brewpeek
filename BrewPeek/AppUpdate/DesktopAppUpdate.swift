@@ -157,8 +157,8 @@ extension DesktopApp {
       let snapshot: Record
       if let view, PropertyListSerialization.propertyList(view, isValidFor: .binary) {
         snapshot = view
-      } else if let drafts = self.notesBridge?.relaunchDrafts, !drafts.isEmpty {
-        snapshot = ["drafts": drafts]
+      } else if let backup = self.notesBridge?.relaunchBackup, !backup.drafts.isEmpty {
+        snapshot = ["drafts": backup.drafts, "scope": backup.scope]
       } else { return }
       self.preferences.set(["build": build, "saved": Date(), "view": snapshot], forKey: Self.relaunchKey)
     }

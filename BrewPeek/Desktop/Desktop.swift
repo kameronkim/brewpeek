@@ -32,7 +32,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   lazy var sparkle = SparkleAppUpdater()
   var installingAppUpdate = false {
     didSet {
-      if installingAppUpdate != oldValue { notesBridge?.relaunchDrafts = installingAppUpdate ? [] : nil }
+      if installingAppUpdate != oldValue { notesBridge?.relaunchBackup = installingAppUpdate ? ([], "direct") : nil }
       syncAppUpdateControls()
     }
   }

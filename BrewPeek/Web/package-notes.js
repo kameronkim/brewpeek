@@ -28,13 +28,32 @@ function usedByWithNotes(names) {
   return `<ul class="used-by-list">${entries.join('')}</ul>`;
 }
 
+// The startup cache may predate a newly installed package. Retry only missing IDs.
+let deferredDrafts = [];
+function restoreNoteDrafts(entries = deferredDrafts, cached) {
+  if (!Array.isArray(entries) || !entries.length) return;
+  deferredDrafts = [];
+  const installed = new Set(allPackages.map(key));
+  for (const entry of entries) {
+    if (!Array.isArray(entry)) continue;
+    const [id, text] = entry;
+    if (typeof id !== 'string' || typeof text !== 'string' || text.length > 300) continue;
+    if (!installed.has(id)) {
+      if (cached) deferredDrafts.push(entry);
+      continue;
+    }
+    noteDrafts.set(id, {text: singleLineNote(text), saving: false});
+    state.expanded.add(id);
+  }
+}
+
 function currentNoteDrafts() {
-  return Array.from(noteDrafts, ([id, draft]) => [id, draft.text]);
+  return Array.from(noteDrafts, ([id, draft]) => [id, draft.text]).concat(deferredDrafts);
 }
 
 function backUpRelaunchDrafts() {
   if (installingAppUpdate && notesBridge) {
-    notesBridge.postMessage({action: 'relaunchDrafts', drafts: currentNoteDrafts()}).catch(() => {});
+    notesBridge.postMessage({action: 'relaunchDrafts', scope: effectiveScope(), drafts: currentNoteDrafts()}).catch(() => {});
   }
 }
 

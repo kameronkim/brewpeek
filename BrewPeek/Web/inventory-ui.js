@@ -127,16 +127,6 @@ function applyRelaunchView(saved) {
   if (typeof saved.category === 'string') state.category = saved.category;
   if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
   if (Array.isArray(saved.expanded)) state.expanded = new Set(saved.expanded);
-  if (Array.isArray(saved.drafts) && saved.drafts.length) {
-    const installed = new Set(allPackages.map(key));
-    for (const entry of saved.drafts) {
-      if (!Array.isArray(entry)) continue;
-      const [id, text] = entry;
-      if (!installed.has(id) || typeof text !== 'string' || text.length > 300) continue;
-      noteDrafts.set(id, {text: singleLineNote(text), saving: false});
-      state.expanded.add(id);
-    }
-  }
   const view = { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
     anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
   if (view.anchors.length) pendingRelaunchPosition = {view, filter: state.filter};
