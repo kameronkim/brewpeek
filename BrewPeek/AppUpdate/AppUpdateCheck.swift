@@ -37,6 +37,7 @@ final class AppUpdateCheck {
     return offeredRelease
   }
   private(set) var checking = false
+  private(set) var retryOnRefresh = false
   private var manualRequested = false
 
   init(preferences: UserDefaults, installedBuild: String, cacheKey: @escaping () -> String, probe: @escaping Probe) {
@@ -69,6 +70,7 @@ final class AppUpdateCheck {
     {
       offeredRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data)
     }
+    retryOnRefresh = false
     checking = true
     manualRequested = manual
     probe { [weak self] result in
@@ -81,6 +83,7 @@ final class AppUpdateCheck {
         completed(.unavailable, notify)
         return
       }
+      self.retryOnRefresh = result == .unavailable
       self.offeredRelease = result.release
       if let release = result.release, let data = try? PropertyListEncoder().encode(release) {
         self.preferences.set([

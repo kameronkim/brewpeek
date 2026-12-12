@@ -148,6 +148,21 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(notifications, [false, true, true, false, false])
   }
 
+  @MainActor func testRefreshRetryOnlyAfterFailedVersionCheck() throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var reply: ((AppUpdateResult) -> Void)?
+    let check = AppUpdateCheck(preferences: defaults, installedBuild: "13", cacheKey: { "feed" }) { reply = $0 }
+    for result in [AppUpdateResult.unavailable, .unavailable, .current, .pendingUpdate,
+      .available(AppRelease(version: "0.6.2", build: "14", downloadable: true))] {
+      check.check(manual: false) { _, notify in XCTAssertFalse(notify) }
+      XCTAssertFalse(check.retryOnRefresh)
+      try XCTUnwrap(reply)(result)
+      XCTAssertEqual(check.retryOnRefresh, result == .unavailable)
+    }
+  }
+
   @MainActor func testPendingUpdateClearsOfferAndNextCheckProbesAgain() throws {
     let suite = UUID().uuidString
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))

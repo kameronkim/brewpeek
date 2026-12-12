@@ -183,6 +183,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   @objc func refresh() {
     guard !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
+    if appUpdates.retryOnRefresh { checkAppVersion(manual: false) }
     security.pauseForRefresh()
     reportLoadID = nil
     recoveryChecked = false
