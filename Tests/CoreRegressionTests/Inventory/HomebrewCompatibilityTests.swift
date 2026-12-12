@@ -47,18 +47,11 @@ final class HomebrewCompatibilityTests: XCTestCase {
       # No installed targets and no mutating calls.
       raise "autoremove" unless Utils::Autoremove.removable_formulae([], []).empty?
       InstalledDependents.find_some_installed_dependents([], casks: [], formulae: [])
-      owner = if Utils::Autoremove.respond_to?(:formulae_safe_to_remove)
-        Utils::Autoremove
-      else
-        InstalledDependents
-      end
-      raise "dependency safety" unless owner.formulae_safe_to_remove([], []).empty?
-      puts owner.name
+      safety = [InstalledDependents, Utils::Autoremove].find { |mod| mod.respond_to?(:formulae_safe_to_remove) }
+      raise "missing formulae_safe_to_remove" unless safety
+      raise "dependency safety" unless safety.formulae_safe_to_remove([], []).empty?
       """
-    let output = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
-    if output.contains("InstalledDependents") {
-      print("::warning::Homebrew moved formulae_safe_to_remove to InstalledDependents. Review optional dependency removal.")
-    }
+    _ = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
   }
 }
 #endif
