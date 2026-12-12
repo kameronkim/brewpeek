@@ -107,6 +107,40 @@ function captureInventoryView(maxAnchors = Infinity) {
   view.anchors = anchors.map(row => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
   return view;
 }
+window.captureRelaunchView = async function () {
+  while (pendingNoteWrites.size) await Promise.allSettled(pendingNoteWrites);
+  const drafts = currentNoteDrafts();
+  const { x, y, anchors } = captureInventoryView(3);
+  const { query, filter, scope, category, sort, direction } = state;
+  return { query, filter, scope, category, sort, direction, drafts, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
+    x, y, anchors };
+};
+
+function applyRelaunchView(saved) {
+  const tabs = ['all', 'formula', 'cask'];
+  if (tabs.includes(saved.lastBrowseTab)) lastBrowseTab = saved.lastBrowseTab;
+  if ([...tabs, 'updates'].includes(saved.securityReturnTab)) securityReturnTab = saved.securityReturnTab;
+  if ([...tabs, 'updates', 'security'].includes(saved.filter)) state.filter = saved.filter;
+  if (['all', 'direct', 'leaf', 'dependency'].includes(saved.scope)) state.scope = saved.scope;
+  if (['name', 'version', 'status'].includes(saved.sort)) state.sort = saved.sort;
+  if (['asc', 'desc'].includes(saved.direction)) state.direction = saved.direction;
+  if (typeof saved.category === 'string') state.category = saved.category;
+  if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
+  if (Array.isArray(saved.expanded)) state.expanded = new Set(saved.expanded);
+  if (Array.isArray(saved.drafts) && saved.drafts.length) {
+    const installed = new Set(allPackages.map(key));
+    for (const entry of saved.drafts) {
+      if (!Array.isArray(entry)) continue;
+      const [id, text] = entry;
+      if (!installed.has(id) || typeof text !== 'string' || text.length > 300) continue;
+      noteDrafts.set(id, {text: singleLineNote(text), saving: false});
+      state.expanded.add(id);
+    }
+  }
+  return { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
+    anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
+}
+
 function restoreInventoryView(view) {
   let y = view.y;
   if (view.anchors.length) {
