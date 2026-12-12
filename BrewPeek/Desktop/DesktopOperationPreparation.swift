@@ -120,12 +120,13 @@ extension DesktopApp {
   }
   /// Called by the worker after Homebrew has returned and its outcomes are known.
   func refreshInventoryAfterOperation(requestID: String, to result: inout Record,
-    inventory: Inventory, destination: URL, invalidatingSizes: Set<String>, installedInfo: Record?) {
+    inventory: Inventory, destination: URL, invalidatingSizes: Set<String>, installedInfo: Record?,
+    deferSecurity: Bool = false) {
     DispatchQueue.main.async {
       self.sendUpdate(["kind": "refreshingInventory", "requestID": requestID])
     }
     OperationInventory.append(to: &result, inventory: inventory, destination: destination,
-      invalidatingSizes: invalidatingSizes, installedInfo: installedInfo)
+      invalidatingSizes: invalidatingSizes, installedInfo: installedInfo, deferSecurity: deferSecurity)
   }
 
   /// Complete only the operation that still owns the native state, on the main queue.
