@@ -56,11 +56,11 @@ jobs:
               sys.exit("Unexpected skipped test")
           print("### Regression tests")
           for suite in ("Core", "Security", "Web"):
-              result = re.search(
-                  rf"Test Suite '{suite}RegressionTests\.xctest' passed [^\n]*\n\s*Executed (\d+) tests?", log)
-              if not result or not int(result[1]):
-                  sys.exit(f"{suite}: no successful suite result")
-              print(f"- {suite}: {result[1]} passed")
+              # SwiftPM may group all targets into a single XCTest bundle.
+              passed = re.findall(rf"^Test Case '-\[{suite}RegressionTests\..*' passed", log, re.MULTILINE)
+              if not passed:
+                  sys.exit(f"{suite}: no successful test cases")
+              print(f"- {suite}: {len(passed)} passed")
           PY
 
       - name: Build and verify ad-hoc signature
