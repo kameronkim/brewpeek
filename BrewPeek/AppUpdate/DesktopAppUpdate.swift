@@ -104,6 +104,10 @@ extension DesktopApp {
   }
 
   private func startAppInstallation(_ release: AppRelease, key: String) {
+    sparkle.driver.beforeRelaunch = { [weak self] resume in
+      guard let self else { resume(); return }
+      self.captureViewForRelaunch(build: release.build, resume: resume)
+    }
     do {
       try sparkle.install(release, offerKey: key) { [weak self] action in
         self?.finishAppUpdate(offerAction: action)
@@ -116,6 +120,7 @@ extension DesktopApp {
   }
 
   func finishAppUpdate(offerAction: AppInstallOfferAction) {
+    sparkle.driver.beforeRelaunch = nil
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
@@ -123,5 +128,34 @@ extension DesktopApp {
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
     else if pageReady { restorePendingRemoval() }
+  }
+}
+
+extension DesktopApp {
+  private static let relaunchKey = "appUpdate.relaunchView"
+
+  // Never hold Sparkle open if WebKit is unresponsive or recovering.
+  func captureViewForRelaunch(build: String, resume: @escaping () -> Void) {
+    guard pageReady, hasDisplayedData, !webRecovery.isRecovering else { resume(); return }
+    var finished = false
+    let finish: (Record?) -> Void = { [weak self] view in
+      guard !finished else { return }
+      finished = true
+      if let self, self.installingAppUpdate, let view,
+        PropertyListSerialization.propertyList(view, isValidFor: .binary) {
+        self.preferences.set(["build": build, "saved": Date(), "view": view], forKey: Self.relaunchKey)
+      }
+      resume()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(nil) }
+    web.evaluateJavaScript("window.captureRelaunchView()") { value, _ in finish(value as? Record) }
+  }
+
+  func takeRelaunchView(build: String?) -> Record? {
+    guard let entry = preferences.dictionary(forKey: Self.relaunchKey) else { return nil }
+    preferences.removeObject(forKey: Self.relaunchKey)
+    guard let build, entry["build"] as? String == build,
+      let saved = entry["saved"] as? Date, (0..<300).contains(Date().timeIntervalSince(saved)) else { return nil }
+    return entry["view"] as? Record
   }
 }

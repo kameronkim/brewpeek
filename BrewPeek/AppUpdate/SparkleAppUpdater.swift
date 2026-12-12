@@ -42,6 +42,7 @@ enum AppInstallOfferAction {
 @MainActor
 final class AppInstallDriver: SPUStandardUserDriver {
   var requested: (release: AppRelease, feedURL: URL)?
+  var beforeRelaunch: ((@escaping () -> Void) -> Void)?
   private var accepted = false
   private(set) var offerAction: AppInstallOfferAction = .keep
 
@@ -71,7 +72,11 @@ final class AppInstallDriver: SPUStandardUserDriver {
   }
 
   override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-    reply(accepted && requested != nil ? .install : .dismiss)
+    guard accepted, let requested else { reply(.dismiss); return }
+    guard let beforeRelaunch else { reply(.install); return }
+    beforeRelaunch { [weak self] in
+      reply(self?.accepted == true && self?.requested?.release == requested.release ? .install : .dismiss)
+    }
   }
 
   func rejectResumedOffer() {
@@ -80,6 +85,7 @@ final class AppInstallDriver: SPUStandardUserDriver {
 
   func reset() {
     accepted = false
+    beforeRelaunch = nil
     requested = nil
     offerAction = .keep
   }

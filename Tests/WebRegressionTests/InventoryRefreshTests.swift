@@ -191,6 +191,61 @@ final class InventoryRefreshTests: XCTestCase {
     XCTAssertEqual(page.messages.values.last as? [String: String], ["action": "installAppUpdate", "offerID": replacementID])
   }
 
+  @MainActor func testRelaunchRestoresBrowsingOnlyOnceForTheTargetBuild() throws {
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let page = try WebTestPage()
+    let app = DesktopApp(preferences: prefs)
+    app.web = page.web
+    app.pageReady = true
+    app.hasDisplayedData = true
+    app.installingAppUpdate = true
+    let data = try page.run("""
+      const formulae = Array.from({length: 50}, (_, i) => ({
+        id:'formula:tool'+i, name:'tool'+i, type:'formula', version:String(i), category:'Tools', direct:false
+      }));
+      const data = {formulae,casks:[],taps:[],environment:{}};
+      setInventory(data);
+      document.querySelector('[data-filter="formula"]').click();
+      document.querySelector('[data-scope="all"]').click();
+      $('category').value = 'Tools';
+      $('category').dispatchEvent(new Event('change'));
+      $('search').value = 'tool';
+      $('search').dispatchEvent(new Event('input'));
+      document.querySelector('[data-sort="version"]').click();
+      document.querySelector('[data-sort="version"]').click();
+      document.querySelector('.package-button').click();
+      scrollTo(0, 900);
+      return data;
+      """)
+    func capture() throws {
+      var done = false
+      app.captureViewForRelaunch(build: "14") { done = true }
+      try page.wait { done }
+    }
+    try capture()
+    XCTAssertNil(app.takeRelaunchView(build: "13"))
+    XCTAssertNil(app.takeRelaunchView(build: "14"))
+    try capture()
+    let saved = try XCTUnwrap(app.takeRelaunchView(build: "14"))
+    XCTAssertNil(app.takeRelaunchView(build: "14"))
+    let next = try WebTestPage()
+    try next.run("""
+      setInventory(data, {relaunchView:saved});
+      assert($('search').value === 'tool' && state.query === 'tool', 'Search');
+      assert(state.filter === 'formula' && state.scope === 'all' && $('category').value === 'Tools', 'Filters');
+      assert(state.sort === 'version' && state.direction === 'desc', 'Sort');
+      assert(document.querySelector('.package-button').getAttribute('aria-expanded') === 'true', 'Details');
+      assert(saved.y > 0 && Math.abs(scrollY - saved.y) <= 1, 'Reading position');
+      $('search').value = '';
+      $('search').dispatchEvent(new Event('input'));
+      setInventory(data, {relaunchView:saved});
+      assert(state.query === '', 'Refresh cannot reapply a consumed view');
+      return true;
+      """, arguments: ["data":data, "saved":saved])
+  }
+
   func testRefreshSearchSortAndSecurityPatchPreserveInventoryState() throws {
     let page = try WebTestPage()
     try page.fixture("InventoryRefresh")

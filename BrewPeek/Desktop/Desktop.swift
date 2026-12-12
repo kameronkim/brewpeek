@@ -44,10 +44,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       .appendingPathComponent("inventory.json")
     super.init()
   }
+  var relaunchView: Record?
   var reportLoadID: UUID?
   var pageReady = false
   var page: URL { Bundle.main.resourceURL!.appendingPathComponent("index.html") }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    relaunchView = takeRelaunchView(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     NSApp.setActivationPolicy(.regular)
     installMenu()
     window = NSWindow(
@@ -283,11 +285,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
           self.web.isHidden = false
           self.web.callAsyncJavaScript(
             """
-            window.setInventory(snapshot);
+            window.setInventory(snapshot, { relaunchView });
             window.setRefreshState(refreshState);
             return true;
             """,
-            arguments: ["snapshot": snapshot, "refreshState": self.inventoryRefreshState], in: nil,
+            arguments: ["snapshot": snapshot, "refreshState": self.inventoryRefreshState,
+              "relaunchView": self.relaunchView as Any? ?? NSNull()], in: nil,
             in: .page
           ) { [weak self] result in
             guard let self, self.reportLoadID == requestID, self.pageReady else { return }
@@ -295,6 +298,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
               self.showLoadingFailure()
               self.showError(error.localizedDescription)
             } else {
+              self.relaunchView = nil
               self.hasDisplayedData = true
               self.loadingSpinner.stopAnimation(nil)
               self.loading.isHidden = true

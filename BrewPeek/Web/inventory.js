@@ -387,8 +387,31 @@ $('packages').addEventListener('click', (event) => {
     syncActionAvailability();
   }
 });
-window.setInventory = function (data, { preserveView = true } = {}) {
-  const view = preserveView ? captureInventoryView() : null;
+window.captureRelaunchView = function () {
+  const { x, y, anchors } = captureInventoryView();
+  const { query, filter, scope, category, sort, direction } = state;
+  return { query, filter, scope, category, sort, direction, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
+    x, y, anchors: anchors.slice(0, 3) };
+};
+
+function applyRelaunchView(saved) {
+  const tabs = ['all', 'formula', 'cask'];
+  if (tabs.includes(saved.lastBrowseTab)) lastBrowseTab = saved.lastBrowseTab;
+  if ([...tabs, 'updates'].includes(saved.securityReturnTab)) securityReturnTab = saved.securityReturnTab;
+  if ([...tabs, 'updates', 'security'].includes(saved.filter)) state.filter = saved.filter;
+  if (['all', 'direct', 'leaf', 'dependency'].includes(saved.scope)) state.scope = saved.scope;
+  if (['name', 'version', 'status'].includes(saved.sort)) state.sort = saved.sort;
+  if (['asc', 'desc'].includes(saved.direction)) state.direction = saved.direction;
+  if (typeof saved.category === 'string') state.category = saved.category;
+  if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
+  if (Array.isArray(saved.expanded)) state.expanded = new Set(saved.expanded);
+  return { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
+    anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
+}
+
+window.setInventory = function (data, { preserveView = true, relaunchView } = {}) {
+  const view = relaunchView && !brewData ? applyRelaunchView(relaunchView) :
+    preserveView ? captureInventoryView() : null;
   brewData = data;
   allPackages = [...data.formulae, ...data.casks];
   syncUpdateRetryButtons();
