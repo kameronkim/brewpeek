@@ -221,7 +221,7 @@ function refreshSecurityFilter() {
   const button = $('security-filter');
   const count = securityReviewCount;
   button.hidden = count === 0;
-  button.textContent = `Security review ${count}`;
+  button.textContent = `Security review · ${count}`;
 }
 function refreshInventoryControls() {
   refreshSecurityFilter();
@@ -345,14 +345,13 @@ $('category').addEventListener('change', (event) => {
   state.category = event.target.value;
   render();
 });
-document.querySelector('.segments').addEventListener('click', (event) => {
-  const b = event.target.closest('[data-filter]');
-  if (b) {
+document.querySelectorAll('[data-filter]').forEach((b) => {
+  b.addEventListener('click', () => {
     closeScopeMenu();
-    state.filter = b.dataset.filter;
+    state.filter = b.dataset.filter === 'security' && state.filter === 'security' ? lastBrowseTab : b.dataset.filter;
     if (!isReviewTab(state.filter)) lastBrowseTab = state.filter;
     render();
-  }
+  });
 });
 $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
