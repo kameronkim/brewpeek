@@ -137,11 +137,35 @@ function applyRelaunchView(saved) {
       state.expanded.add(id);
     }
   }
-  return { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
+  const view = { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
     anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
+  if (view.anchors.length) pendingRelaunchPosition = {view, filter: state.filter};
+  return view;
 }
 
+// A filtered list can initially be empty while its notes or security report load.
+let pendingRelaunchPosition = null;
+function cancelRelaunchPosition() {
+  pendingRelaunchPosition = null;
+}
+for (const event of ['wheel', 'pointerdown', 'keydown', 'input']) {
+  document.addEventListener(event, cancelRelaunchPosition, {capture: true, passive: true});
+}
+window.addEventListener('scroll', () => {
+  if (pendingRelaunchPosition && scrollY !== pendingRelaunchPosition.y) cancelRelaunchPosition();
+});
+
 function restoreInventoryView(view) {
+  if (pendingRelaunchPosition) {
+    const pending = pendingRelaunchPosition;
+    const waiting = (state.query.trim() && !notesReady && !notesLoadFailed) ||
+      (state.filter === 'security' && brewData.securityCheck?.status === 'checking');
+    if (pending.filter !== state.filter) cancelRelaunchPosition();
+    else if (!waiting) {
+      view = pending.view;
+      cancelRelaunchPosition();
+    }
+  }
   let y = view.y;
   if (view.anchors.length) {
     const rows = new Map([...document.querySelectorAll('.package-row')].map(r => [r.dataset.key, r]));
@@ -149,6 +173,7 @@ function restoreInventoryView(view) {
     if (anchor) y = scrollY + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
   }
   scrollTo(view.x, y);
+  if (pendingRelaunchPosition) pendingRelaunchPosition.y = scrollY;
   restoreInventoryFocus(view.focus);
 }
 function refreshInventoryStatus() {

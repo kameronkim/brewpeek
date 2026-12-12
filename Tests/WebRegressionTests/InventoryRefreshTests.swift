@@ -277,6 +277,40 @@ final class InventoryRefreshTests: XCTestCase {
       """, arguments: ["data":data, "saved":saved])
   }
 
+  func testRelaunchPositionWaitsForFilteredRowsUnlessUserNavigates() throws {
+    for scenario in ["notes", "security", "both", "scroll"] {
+      let page = try WebTestPage()
+      try page.run("""
+        const formulae = Array.from({length:100}, (_,i) => ({
+          id:'formula:tool'+i,name:'tool'+i,type:'formula',direct:true,version:'1'
+        }));
+        const security = scenario==='security' || scenario==='both';
+        const data = {formulae,casks:[],environment:{},taps:[],snapshotID:'test',
+          securityCheck:security ? {status:'checking'} : null};
+        const saved = {query:scenario==='security'?'':'topic',filter:security?'security':'all',
+          y:3500,anchors:[{key:'formula:tool50',top:250}]};
+        setInventory(data,{relaunchView:saved});
+        if (scenario==='scroll') {
+          scrollTo(0,0);
+          await new Promise(resolve=>setTimeout(resolve,80));
+        }
+        if (security) {
+          const findings = formulae.map(p=>({formula:p.name,vulnerabilities:[{id:'test'}]}));
+          setSecurityCheck({status:'succeeded',report:{findings}},'test',1);
+        }
+        if (scenario!=='security') {
+          for (const pkg of formulae) packageNotes.set(pkg.id,'topic');
+          notesReady=true;
+          refreshPackageNotes();
+        }
+        const target = document.querySelector('[data-key="formula:tool50"]');
+        assert(target && (scenario==='scroll' ? scrollY===0 :
+          Math.abs(target.getBoundingClientRect().top-250)<2), scenario);
+        return true;
+        """, arguments: ["scenario":scenario])
+    }
+  }
+
   func testRefreshSearchSortAndSecurityPatchPreserveInventoryState() throws {
     let page = try WebTestPage()
     try page.fixture("InventoryRefresh")
