@@ -30,8 +30,9 @@ extension DesktopApp {
     }
     guard pageReady, force || lastAppUpdateControls != state else { return }
     lastAppUpdateControls = state
-    web.callAsyncJavaScript("window.setAppUpdateVersion(version, offerID, enabled, installing)",
-      arguments: ["version": state.release?.version as Any? ?? NSNull(),
+    web.callAsyncJavaScript("window.setAppUpdateVersion(version, offerID, enabled, installing, currentVersion)",
+      arguments: ["currentVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        "version": state.release?.version as Any? ?? NSNull(),
         "offerID": state.offerID as Any? ?? NSNull(),
         "enabled": state.canInstall, "installing": state.installing], in: nil, in: .page) { _ in }
   }

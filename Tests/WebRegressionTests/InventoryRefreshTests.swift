@@ -42,7 +42,12 @@ final class InventoryRefreshTests: XCTestCase {
       const data = {formulae:[pkg],casks:[],taps:[],environment:{}};
       setInventory(data);
       $('search').focus();
-      setAppUpdateVersion('0.6.1');
+      const current = $('app-current-version');
+      setAppUpdateVersion(null, null, false, false, '0.6.0');
+      assert(!current.hidden && current.textContent === '0.6.0' && label.hidden, 'Show installed version alone');
+      setAppUpdateVersion('0.6.1', null, false, false, '0.6.0');
+      assert(current.href === 'https://github.com/kameronkim/brewpeek/releases/tag/v0.6.0',
+        'Installed version has its own release notes');
       assert(!label.hidden && label.textContent === '0.6.1 available', 'New app release');
       const notes = label.querySelector('a');
       assert(notes.href === 'https://github.com/kameronkim/brewpeek/releases/tag/v0.6.1',
@@ -61,7 +66,8 @@ final class InventoryRefreshTests: XCTestCase {
       const install = $('app-update-install');
       assert(!install.hidden && install.textContent === 'Update' && install.getAttribute('aria-label') === 'Update BrewPeek',
         'Name the app update separately from package updates');
-      setAppUpdateVersion(null);
+      setAppUpdateVersion(null, null, false, false, '0.6.0');
+      assert(!current.hidden && current.textContent === '0.6.0', 'Keep current version after offer clears');
       assert(!notes.hasAttribute('href') && !notes.hasAttribute('aria-label'), 'Remove the old release link');
       assert(label.hidden && label.textContent === '' && !$('updates-filter').hidden, 'Clears only the app version');
       return true;
@@ -78,7 +84,12 @@ final class InventoryRefreshTests: XCTestCase {
           [null], ['0.6.1'], ['0.6.1', '13', true],
           ['0.6.1', '13', false], ['0.6.1', '13', false, true], [null]
         ];
-        return states.map(args => { setAppUpdateVersion(...args); return tops(); });
+        return states.map(([version, id, enabled, installing]) => {
+          setAppUpdateVersion(version, id, enabled, installing, '0.6.0');
+          const mast = document.querySelector('.mast');
+          assert(mast.scrollWidth <= mast.clientWidth, 'Versions fit the header');
+          return tops();
+        });
         """) as? [[Double]])
       for position in positions.dropFirst() {
         XCTAssertEqual(position, positions[0], "Header layout at width \(width)")

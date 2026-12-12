@@ -7,17 +7,22 @@ const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
   if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
-window.setAppUpdateVersion = function (version, offerID, enabled, installing = false) {
-  const label = $('app-update-version');
-  const notes = $('app-release-notes');
-  notes.textContent = version ? version + ' available' : '';
+function setReleaseLink(link, version, current) {
+  link.textContent = version ? version + (current ? '' : ' available') : '';
   if (version && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(version)) {
-    notes.href = 'https://github.com/kameronkim/brewpeek/releases/tag/v' + version;
-    notes.setAttribute('aria-label', 'View BrewPeek ' + version + ' release notes');
+    link.href = 'https://github.com/kameronkim/brewpeek/releases/tag/v' + version;
+    link.setAttribute('aria-label', 'View ' + (current ? 'current' : 'available') + ' BrewPeek ' + version + ' release notes');
   } else {
-    notes.removeAttribute('href');
-    notes.removeAttribute('aria-label');
+    link.removeAttribute('href');
+    link.removeAttribute('aria-label');
   }
+}
+window.setAppUpdateVersion = function (version, offerID, enabled, installing = false, currentVersion) {
+  const current = $('app-current-version');
+  current.hidden = !currentVersion;
+  setReleaseLink(current, currentVersion, true);
+  const label = $('app-update-version');
+  setReleaseLink($('app-release-notes'), version, false);
   label.hidden = !version;
   appInstallButton.hidden = !version || !offerID;
   appInstallButton.dataset.offerId = offerID || '';
