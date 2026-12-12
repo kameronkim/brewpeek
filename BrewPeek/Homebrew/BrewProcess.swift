@@ -7,19 +7,13 @@ final class BrewProcess {
   let brew: String
   init(brew: String) { self.brew = brew }
   private func commandEnvironment() -> [String: String] {
-    var env = ProcessInfo.processInfo.environment
-    for name in [
-      "HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_NO_API_AUTO_UPDATE", "HOMEBREW_NO_ANALYTICS",
-      "HOMEBREW_NO_ASK", "HOMEBREW_NO_UPGRADE_QUIT_CASKS",
-    ] { env[name] = "1" }
-    env.removeValue(forKey: "HOMEBREW_NO_REQUIRE_TAP_TRUST")
+    var env = HomebrewEnvironment.base(brew: brew)
+    env["HOMEBREW_NO_ASK"] = "1"
+    env["HOMEBREW_NO_UPGRADE_QUIT_CASKS"] = "1"
     env["HOMEBREW_DOWNLOAD_CONCURRENCY"] = "auto"
     env["SUDO_ASKPASS"] = "/usr/bin/false"
     env["TERM"] = "dumb"
     env["NO_COLOR"] = "1"
-    env["PATH"] =
-      URL(fileURLWithPath: brew).deletingLastPathComponent().path
-      + ":/usr/bin:/bin:/usr/sbin:/sbin"
     return env
   }
   /// File-backed output lets cancellation interrupt silent commands without waiting for pipe EOF.

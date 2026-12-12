@@ -1,6 +1,20 @@
 import Darwin
 import Foundation
 
+enum HomebrewEnvironment {
+  static func base(brew: String) -> [String: String] {
+    var env = ProcessInfo.processInfo.environment
+    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
+    env["HOMEBREW_NO_API_AUTO_UPDATE"] = "1"
+    env["HOMEBREW_NO_ANALYTICS"] = "1"
+    // Keep background inspection under the same explicit trust policy as package operations.
+    env.removeValue(forKey: "HOMEBREW_NO_REQUIRE_TAP_TRUST")
+    env["PATH"] =
+      URL(fileURLWithPath: brew).deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin"
+    return env
+  }
+}
+
 /// One identifier policy for installed metadata and confirmed package operations.
 enum HomebrewPackageName {
   /// Only the official core prefix is an alias; external Tap names stay distinct.
