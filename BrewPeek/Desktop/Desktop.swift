@@ -99,6 +99,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       web.trailingAnchor.constraint(equalTo: root.trailingAnchor),
     ])
     window.center()
+    window.setFrameAutosaveName("BrewPeekMain")
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     do {
