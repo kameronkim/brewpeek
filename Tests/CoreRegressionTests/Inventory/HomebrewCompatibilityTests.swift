@@ -30,6 +30,19 @@ final class HomebrewCompatibilityTests: XCTestCase {
     }
   }
 
+  func testRecoveryLockPaths() throws {
+    let brew = try Inventory.locateBrew()
+    let script = """
+      require "lock_file"
+      # Recovery scans HOMEBREW_LOCKS/*.lock. Construct paths without acquiring locks.
+      [FormulaLock, CaskLock].each do |kind|
+        path = kind.new("brewpeek-fixture").path
+        raise "unrecognized #{kind} path" unless path.dirname == HOMEBREW_LOCKS && path.basename.fnmatch?("*.lock")
+      end
+      """
+    _ = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
+  }
+
   func testTrustAndCleanupInterfaces() throws {
     let brew = try Inventory.locateBrew()
     let script = """
@@ -39,6 +52,9 @@ final class HomebrewCompatibilityTests: XCTestCase {
       require "installed_dependents"
       raise "trust signature" unless Homebrew::Trust.method(:trusted?).arity == 2
       raise "tap signature" unless Homebrew::Trust.method(:trusted_tap?).arity == 1
+      %i[formula_files_by_name cask_files_by_name reference formula_renames cask_renames].each do |name|
+        raise "missing Tap##{name}" unless Tap.public_method_defined?(name)
+      end
       raise "cleanup signature" unless Homebrew::Cleanup.method(:skip_clean_formula?).arity == 1
       raise "keg cleanup" unless Homebrew::Cleanup.instance_method(:cleanup_keg).arity == 1
       params = Formula.instance_method(:eligible_kegs_for_cleanup).parameters
@@ -49,6 +65,9 @@ final class HomebrewCompatibilityTests: XCTestCase {
       InstalledDependents.find_some_installed_dependents([], casks: [], formulae: [])
       safety = [InstalledDependents, Utils::Autoremove].find { |mod| mod.respond_to?(:formulae_safe_to_remove) }
       raise "missing formulae_safe_to_remove" unless safety
+      if safety == InstalledDependents
+        raise "build dependents" unless InstalledDependents.method(:find_installed_build_dependents).arity == 1
+      end
       raise "dependency safety" unless safety.formulae_safe_to_remove([], []).empty?
       """
     _ = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
