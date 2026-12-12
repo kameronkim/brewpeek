@@ -4,28 +4,6 @@ import XCTest
 
 /// Migrated from SecurityBackgroundChecks, with fresh native state for each scenario.
 final class SecurityBackgroundTests: XCTestCase {
-  func testIndependentTrustRescanRemainsNonblocking() throws {
-    let f = try BackgroundSecurityFixture()
-    XCTAssertFalse(f.commands.contains("help vulns")); XCTAssertEqual(f.scans,0)
-    XCTAssertEqual((f.snapshot["securityCheck"] as? Record)?["status"] as? String,"checking")
-    try f.workspace.write("delayed","")
-    // A generous watchdog releases the fixture if start accidentally waits for the scan.
-    // This checks ordering rather than imposing a subsecond performance requirement.
-    let release = f.workspace.root.appendingPathComponent("release")
-    let watchdog = DispatchWorkItem { try? Data().write(to: release) }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 8, execute: watchdog)
-    defer { watchdog.cancel() }
-    f.start()
-    XCTAssertFalse(FileManager.default.fileExists(atPath: release.path), "Start waited for the blocked scan")
-    XCTAssertFalse(f.app.busy); XCTAssertEqual(f.app.operation.phase,.idle)
-    try f.wait { f.scans == 1 }
-    XCTAssertNotNil(f.app.security.inventory)
-    try f.workspace.write("release","")
-    try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-    XCTAssertEqual(f.app.security.latest?.report["status"] as? String,"succeeded")
-    XCTAssertNil(try f.saved()["securityCheck"])
-  }
-
   func testOrdinaryUpdatesRemainAvailableWhenBackgroundSecurityIsUnavailable() throws {
     for (marker, status) in [("unsupported", "unsupported"), ("broken", "failed")] {
       let f = try BackgroundSecurityFixture()
@@ -83,6 +61,7 @@ final class SecurityBackgroundTests: XCTestCase {
   func testCompletedResultReplayAndTerminationGateDoNotRestartScan() throws {
     let f = try BackgroundSecurityFixture(); f.start()
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
+    XCTAssertNil(try f.saved()["securityCheck"], "A snapshot without a matching revision only replays the result in memory")
     let completedID = f.app.security.latest?.snapshotID, scans = f.scans
     f.start()
     XCTAssertEqual(f.app.security.latest?.snapshotID,completedID)
@@ -107,11 +86,15 @@ final class SecurityBackgroundTests: XCTestCase {
     try f.remove("unsupported"); XCTAssertEqual(check("E")["status"] as? String,"succeeded")
   }
 
-  func testRefreshPublishesUpdatesBeforeSecurityAndReloadReusesResult() throws {
+  func testRefreshPublishesUpdatesWithoutBlockingOnSecurityAndReusesSavedResult() throws {
     let f = try BackgroundSecurityFixture()
     let oldID = f.snapshot["snapshotID"] as? String
     try f.workspace.write("delayed", "")
-    defer { try? f.workspace.write("release", "") }
+    // Release a blocked scan even if collection or scan startup regresses to synchronous execution.
+    let release = f.workspace.root.appendingPathComponent("release")
+    let watchdog = DispatchWorkItem { try? Data().write(to: release) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 8, execute: watchdog)
+    defer { watchdog.cancel(); try? f.workspace.write("release", "") }
     let generated = expectation(description: "Inventory saved before scan")
     let inventory = Inventory(brew: f.brew)
     let file = f.workspace.inventory
@@ -125,12 +108,17 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((f.snapshot["formulae"] as? [Record])?.first?["availableVersion"] as? String, "2")
     XCTAssertEqual((f.snapshot["securityCheck"] as? Record)?["status"] as? String, "checking")
     XCTAssertNil(f.snapshot["securityRevision"])
+    XCTAssertFalse(f.commands.contains("help vulns"))
     XCTAssertEqual(f.scans, 0)
     f.start()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: release.path), "Start waited for the blocked scan")
     try f.wait { f.scans == 1 }
     XCTAssertFalse(f.app.busy)
+    XCTAssertEqual(f.app.operation.phase, .idle)
+    XCTAssertNotNil(f.app.security.inventory)
     try f.workspace.write("release", "")
-    try f.wait { f.app.security.latest != nil }
+    try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
+    XCTAssertEqual(f.app.security.latest?.report["status"] as? String, "succeeded")
     let saved = try f.saved()
     XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertNil(saved["securityRevision"])
