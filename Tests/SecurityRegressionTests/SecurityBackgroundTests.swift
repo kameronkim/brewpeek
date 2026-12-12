@@ -31,6 +31,9 @@ final class SecurityBackgroundTests: XCTestCase {
       let f = try BackgroundSecurityFixture()
       try f.workspace.write(marker, "")
       try Inventory(brew:f.brew).generate(output:f.workspace.inventory)
+      f.snapshot = InventoryStore.displaySnapshot(try f.saved())
+      f.start()
+      try f.wait { f.app.security.latest != nil }
       let inventory = try f.saved()
       XCTAssertEqual((inventory["securityCheck"] as? Record)?["status"] as? String, status)
       XCTAssertNil((inventory["securityCheck"] as? Record)?["report"])
@@ -91,33 +94,36 @@ final class SecurityBackgroundTests: XCTestCase {
     try f.remove("unsupported"); XCTAssertEqual(check("E")["status"] as? String,"succeeded")
   }
 
-  func testRefreshPublishesUpdatesAndSecurityTogetherAndReloadReusesThem() throws {
+  func testRefreshPublishesUpdatesBeforeSecurityAndReloadReusesResult() throws {
     let f = try BackgroundSecurityFixture()
-    let previous = try SecurityFixture.check("complete-open", status: 1)
-    var saved = f.snapshot
-    saved["securityCheck"] = previous
-    try SecurityFixture.saveSnapshot(saved, to: f.workspace.inventory)
-    let oldID = saved["snapshotID"] as? String
-    let file = f.workspace.inventory, inventory = Inventory(brew:f.brew)
+    let oldID = f.snapshot["snapshotID"] as? String
     try f.workspace.write("delayed", "")
-    let finished = expectation(description: "refresh saved")
-    DispatchQueue.global().async {
-      defer { finished.fulfill() }
-      do { try inventory.generate(output:file) } catch { XCTFail(String(describing:error)) }
-    }
     defer { try? f.workspace.write("release", "") }
+    let generated = expectation(description: "Inventory saved before scan")
+    let inventory = Inventory(brew: f.brew)
+    let file = f.workspace.inventory
+    DispatchQueue.global().async {
+      defer { generated.fulfill() }
+      do { try inventory.generate(output: file) } catch { XCTFail(String(describing: error)) }
+    }
+    wait(for: [generated], timeout: 10)
+    f.snapshot = InventoryStore.displaySnapshot(try f.saved())
+    XCTAssertNotEqual(f.snapshot["snapshotID"] as? String, oldID)
+    XCTAssertEqual((f.snapshot["formulae"] as? [Record])?.first?["availableVersion"] as? String, "2")
+    XCTAssertEqual((f.snapshot["securityCheck"] as? Record)?["status"] as? String, "checking")
+    XCTAssertNil(f.snapshot["securityRevision"])
+    XCTAssertEqual(f.scans, 0)
+    f.start()
     try f.wait { f.scans == 1 }
-    let during = InventoryStore.displaySnapshot(try f.saved())
-    XCTAssertEqual(during["snapshotID"] as? String, oldID)
-    XCTAssertEqual(try SecurityFixture.canonical(during["securityCheck"] as! Record), try SecurityFixture.canonical(previous))
+    XCTAssertFalse(f.app.busy)
     try f.workspace.write("release", "")
-    wait(for:[finished], timeout:10)
-    let next = InventoryStore.displaySnapshot(try f.saved())
-    XCTAssertNotEqual(next["snapshotID"] as? String, oldID)
-    XCTAssertEqual((next["formulae"] as? [Record])?.first?["availableVersion"] as? String, "2")
-    XCTAssertEqual(((next["securityCheck"] as? Record)?["report"] as? Record)?["findings"] as? [String], [])
-    f.app.observeSecuritySnapshot(next)
-    f.app.startSecurityRefresh(next, using:Inventory(brew:f.brew))
+    try f.wait { f.app.security.latest != nil }
+    let saved = try f.saved()
+    XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+    XCTAssertNil(saved["securityRevision"])
+    f.app.cancelSecurityRefresh()
+    f.snapshot = InventoryStore.displaySnapshot(saved)
+    f.start()
     XCTAssertNil(f.app.security.generation)
     XCTAssertEqual(f.scans, 1)
   }

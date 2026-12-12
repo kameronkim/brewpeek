@@ -387,7 +387,7 @@ final class Inventory {
 
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
-    installedInfo: Record? = nil, notesFile: URL? = nil
+    installedInfo: Record? = nil, notesFile: URL? = nil, deferSecurity: Bool = false
   ) throws -> Record {
     let updates = checkUpdates(refreshMetadata: refreshMetadata)
     try checkCancellation()
@@ -500,14 +500,21 @@ final class Inventory {
       "cellarSize": nullable(sizes.values[cellar]),
       "caskSize": nullable(sizes.values[caskroom]),
     ]
-    let security = FormulaSecurity.check(inventory: self, supportCache: FormulaSecurity.supportCache,
-      brewVersion: environment["brewVersion"] as? String)
-    try checkCancellation()
-    return [
-      "snapshotID": UUID().uuidString, "securityCheck": security,
+    let snapshotID = UUID().uuidString
+    var snapshot: Record = [
+      "snapshotID": snapshotID,
       "formulae": formulas, "casks": applications, "taps": taps, "environment": environment,
       "updateCheck": updates.state, "sizeCache": sizes.cache,
     ]
+    if deferSecurity {
+      snapshot["securityRevision"] = snapshotID
+      snapshot["securityCheck"] = ["scope": "formulae", "status": "checking"]
+    } else {
+      snapshot["securityCheck"] = FormulaSecurity.check(inventory: self, supportCache: FormulaSecurity.supportCache,
+        brewVersion: environment["brewVersion"] as? String)
+    }
+    try checkCancellation()
+    return snapshot
   }
   func generate(output: URL) throws {
     try HomebrewOperationLock.withLock(
@@ -517,7 +524,7 @@ final class Inventory {
         "Another inventory collection is in progress. Please try again shortly.", comment: "")
     ) {
       let snapshot = try collect(previous: try? InventoryStore.load(output),
-        notesFile: output.deletingLastPathComponent().appendingPathComponent("notes.json"))
+        notesFile: output.deletingLastPathComponent().appendingPathComponent("notes.json"), deferSecurity: true)
       try checkCancellation()
       try InventoryStore.save(snapshot, to: output)
     }
