@@ -1,0 +1,36 @@
+name: Homebrew compatibility
+
+on:
+  schedule:
+    - cron: '23 1 * * 1' # Mondays at 10:23 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refresh Homebrew on the disposable runner
+        run: |
+          brew update
+          brew --version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check live Homebrew contracts
+        env:
+          HOMEBREW_DEV_CMD_RUN: '1'
+        shell: bash
+        run: |
+          swift test -c release --force-resolved-versions -Xswiftc -DHOMEBREW_COMPATIBILITY \
+            --filter HomebrewCompatibilityTests 2>&1 | tee "$RUNNER_TEMP/compatibility.log"
+          grep -q "^Test Case .*HomebrewCompatibilityTests.*' passed" "$RUNNER_TEMP/compatibility.log"
