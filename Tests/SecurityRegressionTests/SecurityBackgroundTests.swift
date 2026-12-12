@@ -204,6 +204,36 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "unsupported")
   }
 
+  func testAppUpdateWaitsForScanExitAndResumesOnCancellationOrFailure() throws {
+    for action in [AppInstallOfferAction.keep, .discard] {
+      let f = try BackgroundSecurityFixture()
+      f.snapshot["securityRevision"] = f.snapshot["snapshotID"]
+      try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
+      try f.workspace.write("stubborn", "")
+      f.start()
+      try f.wait { FileManager.default.fileExists(atPath: f.workspace.root.appendingPathComponent("ready").path) }
+      let previous = try XCTUnwrap(f.app.security.generation)
+      let scan = try XCTUnwrap(f.app.security.inventory)
+      var started = false
+      f.app.prepareForAppUpdate {
+        XCTAssertEqual(f.app.securityCommands.wait(timeout: .now()), .success)
+        started = true
+      }
+      XCTAssertTrue(f.app.busy)
+      XCTAssertTrue(scan.isCancelled)
+      XCTAssertFalse(started)
+      f.start()
+      XCTAssertNil(f.app.security.inventory)
+      try f.wait { started }
+      try f.remove("stubborn")
+      f.app.finishAppUpdate(offerAction: action)
+      XCTAssertFalse(f.app.security.complete(["status": "failed"], owner: previous))
+      try f.wait { f.app.security.latest != nil }
+      XCTAssertEqual(f.scans, 2)
+      XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+    }
+  }
+
   func testFailedRefreshResumesInterruptedTrustScanAndRejectsOldOwner() throws {
     let f = try BackgroundSecurityFixture()
     let revision = UUID().uuidString

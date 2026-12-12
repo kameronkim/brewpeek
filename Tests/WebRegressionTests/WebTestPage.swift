@@ -13,6 +13,7 @@ final class WebTestPage {
     }
   }
   let messages = Messages()
+  private(set) weak var notesBridge: PackageNotesBridge?
   let web: WKWebView
   private let window: NSWindow
 
@@ -25,6 +26,7 @@ final class WebTestPage {
     let base = root.appendingPathComponent("BrewPeek/Web")
     if let notesDirectory {
       let handler = PackageNotesBridge(page: base.appendingPathComponent("index.html"), directory: notesDirectory)
+      notesBridge = handler
       configuration.userContentController.addScriptMessageHandler(handler, contentWorld: .page, name: "packageNotes")
     }
     web = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)

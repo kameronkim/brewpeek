@@ -34,7 +34,8 @@
       <header>
         <div class="mast">
           <div class="brand">BREWPEEK</div>
-          <span id="app-update-version" role="status" hidden></span>
+          <a id="app-current-version" hidden></a>
+          <span id="app-update-version" role="status" hidden><a id="app-release-notes"></a></span>
           <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
         </div>
         <div class="heading">
@@ -195,6 +196,7 @@
     <script src="inventory-ui.js"></script>
     <script src="operation-progress.js"></script>
     <script src="updates.js"></script>
+    <script src="operation-dialog.js"></script>
     <script src="notes-library.js"></script>
     <script src="package-notes.js"></script>
   </body>

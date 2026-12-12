@@ -73,6 +73,14 @@ header {
   color: var(--text);
   font-weight: 600;
 }
+#app-current-version {
+  letter-spacing: normal;
+  text-decoration: none;
+}
+#app-current-version[href]:hover,
+#app-current-version[href]:focus-visible {
+  text-decoration: underline;
+}
 #app-update-version {
   color: var(--accent);
   letter-spacing: normal;
@@ -1725,10 +1733,8 @@ html,
 .note-editor {
   display: block;
   width: 100%;
-  min-height: 4em;
   margin-bottom: 7px;
   padding: 7px;
-  resize: vertical;
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);

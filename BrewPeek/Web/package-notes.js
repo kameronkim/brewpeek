@@ -1,5 +1,6 @@
 const packageNotes = new Map();
 const noteDrafts = new Map();
+const pendingNoteWrites = new Set();
 const notesBridge = window.webkit?.messageHandlers?.packageNotes;
 let notesReady = false;
 let notesLoadFailed = false;
@@ -27,12 +28,43 @@ function usedByWithNotes(names) {
   return `<ul class="used-by-list">${entries.join('')}</ul>`;
 }
 
+// The startup cache may predate a newly installed package. Retry only missing IDs.
+let deferredDrafts = [];
+function restoreNoteDrafts(entries = deferredDrafts, cached) {
+  if (!Array.isArray(entries) || !entries.length) return;
+  deferredDrafts = [];
+  const installed = new Set(allPackages.map(key));
+  for (const entry of entries) {
+    if (!Array.isArray(entry)) continue;
+    const [id, text] = entry;
+    if (typeof id !== 'string' || typeof text !== 'string' || text.length > 300) continue;
+    if (!installed.has(id)) {
+      if (cached) deferredDrafts.push(entry);
+      continue;
+    }
+    noteDrafts.set(id, {text: singleLineNote(text), saving: false});
+    state.expanded.add(id);
+  }
+}
+
+function currentNoteDrafts() {
+  return Array.from(noteDrafts, ([id, draft]) => [id, draft.text]).concat(deferredDrafts);
+}
+
+function backUpRelaunchDrafts() {
+  if (installingAppUpdate && notesBridge) {
+    notesBridge.postMessage({action: 'relaunchDrafts', scope: effectiveScope(), drafts: currentNoteDrafts()}).catch(() => {});
+  }
+}
+
+const singleLineNote = text => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+
 function packageNoteFields(p) {
   const id = key(p), note = packageNotes.get(id), draft = noteDrafts.get(id);
   const former = formerNotes(p);
   let content;
   if (draft) {
-    content = `<textarea class="note-editor" data-note-action="input" aria-label="My note for ${esc(p.name)}" maxlength="300"${draft.saving ? ' readonly' : ''}>${esc(draft.text)}</textarea>
+    content = `<input type="text" class="note-editor" data-note-action="input" aria-label="My note for ${esc(p.name)}" maxlength="300" value="${esc(draft.text)}"${draft.saving ? ' readonly' : ''}>
       <button class="subtle-btn" data-note-action="save" aria-disabled="${draft.saving}">Save</button>
       <button class="subtle-btn" data-note-action="cancel" aria-disabled="${draft.saving}">Cancel</button>
       ${draft.error ? `<p role="alert">${esc(draft.error)}</p>` : ''}`;
@@ -77,19 +109,19 @@ function patchPackageNote(id) {
       const description = cell.previousElementSibling.querySelector('.description');
       const note = listNote(p);
       description.classList.toggle('personal-note', Boolean(note));
-      description.textContent = note || (packageDescription(p) ?? '—');
+      description.innerHTML = highlighted(note || packageDescription(p));
     }
     if (open) cell.firstElementChild.innerHTML = detail(p);
   }
-  syncActionAvailability();
 }
 
 function refreshPackageNotes(changedID) {
   renderNotesLibrary();
   if (!brewData) return;
   const view = captureInventoryView();
-  if (changedID && !state.query.trim() && !pendingSearch) patchPackageNote(changedID);
-  else render();
+  if (!changedID || pendingSearch) render();
+  else if (state.query.trim()) applySearch(changedID);
+  else patchPackageNote(changedID);
   restoreInventoryView(view);
   for (const element of document.querySelectorAll('[data-confirmation-note]')) {
     const note = packageNotes.get(element.dataset.confirmationNote);
@@ -117,7 +149,6 @@ function refreshNoteEditor(id) {
   if (!cell || cell.hidden || !pkg) return;
   const focus = captureInventoryFocus();
   cell.firstElementChild.innerHTML = detail(pkg);
-  syncActionAvailability();
   restoreInventoryFocus(focus);
 }
 
@@ -127,15 +158,44 @@ function selectNoteControl(id, action) {
 }
 
 async function savePackageNote(id, text) {
-  const saved = await notesBridge.postMessage({action: 'save', id, text});
-  if (saved) packageNotes.set(id, saved);
-  else packageNotes.delete(id);
+  const write = notesBridge.postMessage({action: 'save', id, text});
+  pendingNoteWrites.add(write);
+  try {
+    const saved = await write;
+    if (saved) packageNotes.set(id, saved);
+    else packageNotes.delete(id);
+    noteDrafts.delete(id);
+    backUpRelaunchDrafts();
+  } finally {
+    pendingNoteWrites.delete(write);
+  }
 }
+
+$('packages').addEventListener('keydown', event => {
+  const input = event.target;
+  if (input.dataset.noteAction !== 'input' || event.isComposing || event.keyCode === 229) return;
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  if (input.readOnly || event.repeat || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+  const action = event.key === 'Enter' ? 'save' : 'cancel';
+  input.parentElement.querySelector(`[data-note-action="${action}"]`).click();
+});
+
+$('packages').addEventListener('paste', event => {
+  const input = event.target;
+  if (input.dataset.noteAction !== 'input' || input.readOnly || !event.clipboardData) return;
+  const text = event.clipboardData.getData('text/plain');
+  const line = singleLineNote(text);
+  if (line === text) return;
+  event.preventDefault();
+  document.execCommand('insertText', false, line);
+});
 
 $('packages').addEventListener('input', event => {
   if (event.target.dataset.noteAction !== 'input') return;
   const id = event.target.closest('.detail-row').previousElementSibling.dataset.key;
   noteDrafts.get(id).text = event.target.value;
+  backUpRelaunchDrafts();
 });
 
 $('packages').addEventListener('click', async event => {
@@ -150,7 +210,7 @@ $('packages').addEventListener('click', async event => {
   }
   if (draft?.saving) return;
   if (action === 'edit') {
-    noteDrafts.set(id, {text: packageNotes.get(id) || '', saving: false});
+    noteDrafts.set(id, {text: singleLineNote(packageNotes.get(id) || ''), saving: false});
     refreshNoteEditor(id);
     selectNoteControl(id, 'input');
     return;
@@ -158,6 +218,7 @@ $('packages').addEventListener('click', async event => {
   if (!draft) return;
   if (action === 'cancel') {
     noteDrafts.delete(id);
+    backUpRelaunchDrafts();
     refreshNoteEditor(id);
     selectNoteControl(id, 'edit');
     return;
@@ -167,7 +228,6 @@ $('packages').addEventListener('click', async event => {
   refreshNoteEditor(id);
   try {
     await savePackageNote(id, draft.text);
-    noteDrafts.delete(id);
   } catch (error) {
     draft.error = 'Could not save the note. ' + String(error.message || error);
     draft.saving = false;

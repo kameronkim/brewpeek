@@ -27,7 +27,7 @@ final class FormerNoteTests: XCTestCase {
       const details=()=>row().nextElementSibling;
       assert(details().textContent.includes('Saved as docker')&&!details().querySelector('clip'),'Old name and escaped text');
       details().querySelector('[data-note-action="edit"]').click();
-      const input=details().querySelector('textarea');assert(input.value==='', 'Current identity has its own editor');
+      const input=details().querySelector('.note-editor');assert(input.value==='', 'Current identity has its own editor');
       input.value='Current project';input.dispatchEvent(new Event('input',{bubbles:true}));
       details().querySelector('[data-note-action="save"]').click();
       await wait(()=>row()?.querySelector('.personal-note')?.textContent==='Current project');

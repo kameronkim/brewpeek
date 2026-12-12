@@ -6,6 +6,42 @@ import XCTest
 final class DesktopStateTests: XCTestCase {
   private var plan: PackageOperationPlan { .update(UpgradePlan(selected: [], packages: [], excluded: [])) }
 
+  @MainActor func testWindowPlacementAcrossConnectedDisplays() {
+    let main = NSRect(x: 0, y: 0, width: 2560, height: 1410)
+    let right = NSRect(x: 2560, y: -521, width: 1440, height: 2530)
+    let spanning = NSRect(x: 1970, y: 546, width: 890, height: 668)
+    let external = NSRect(x: 2770, y: 317, width: 890, height: 668)
+    for frame in [spanning, external] {
+      XCTAssertTrue(DesktopApp.frameFitsDisplays(frame, visibleFrames: [right, main]))
+      XCTAssertFalse(DesktopApp.frameFitsDisplays(frame, visibleFrames: [main]))
+    }
+    XCTAssertTrue(DesktopApp.frameFitsDisplays(external.offsetBy(dx: -2562, dy: 0), visibleFrames: [main, right]))
+    XCTAssertFalse(DesktopApp.frameFitsDisplays(spanning, visibleFrames: [main, right.offsetBy(dx: 80, dy: 0)]))
+    let vertical = NSRect(x: 100, y: 1100, width: 890, height: 668)
+    XCTAssertTrue(DesktopApp.frameFitsDisplays(vertical, visibleFrames: [main, main.offsetBy(dx: 0, dy: 1410)]))
+  }
+
+  @MainActor func testSavedWindowRemainsReachableAfterDisplayRemoval() throws {
+    _ = NSApplication.shared
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let app = DesktopApp(preferences: prefs)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 540),
+      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.alphaValue = 0
+    app.window = window
+    defer { window.orderOut(nil) }
+    let screens = NSScreen.screens.map(\.visibleFrame)
+    let offscreen = NSRect(x: 100000, y: 100000, width: 580, height: 530)
+    prefs.set(NSStringFromRect(offscreen), forKey: "mainWindowFrame")
+    app.showMainWindow()
+    XCTAssertTrue(screens.contains { $0.contains(window.frame) })
+    XCTAssertEqual(window.frame.size, offscreen.size)
+    app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+    XCTAssertEqual(prefs.string(forKey: "mainWindowFrame"), NSStringFromRect(window.frame))
+  }
+
   func testPreparationOwnershipCancellationAndCompletionReset() {
     var state = PackageOperationState()
     let first = state.beginPreparation(requestID: "first", rechecking: false)

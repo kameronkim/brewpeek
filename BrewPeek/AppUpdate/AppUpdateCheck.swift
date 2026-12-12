@@ -37,6 +37,7 @@ final class AppUpdateCheck {
     return offeredRelease
   }
   private(set) var checking = false
+  private(set) var retryOnRefresh = false
   private var manualRequested = false
 
   init(preferences: UserDefaults, installedBuild: String, cacheKey: @escaping () -> String, probe: @escaping Probe) {
@@ -60,23 +61,16 @@ final class AppUpdateCheck {
     let key = cacheKey()
     if offerKey != key { offeredRelease = nil }
     offerKey = key
+    // A recent offer is a preview only. Always ask Sparkle before enabling installation.
     if !manual, let cached = preferences.dictionary(forKey: key),
       cached["installedBuild"] as? String == installedBuild,
       let checked = cached["checked"] as? Date,
-      (0..<86400).contains(Date().timeIntervalSince(checked))
+      (0..<86400).contains(Date().timeIntervalSince(checked)),
+      let data = cached["checkedRelease"] as? Data
     {
-      if let data = cached["checkedRelease"] as? Data,
-        let cachedRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data) {
-        offeredRelease = cachedRelease
-        completed(.available(cachedRelease), false)
-        return
-      }
-      if cached["checkedRelease"] == nil {
-        offeredRelease = nil
-        completed(.current, false)
-        return
-      }
+      offeredRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data)
     }
+    retryOnRefresh = false
     checking = true
     manualRequested = manual
     probe { [weak self] result in
@@ -85,19 +79,19 @@ final class AppUpdateCheck {
       self.checking = false
       self.manualRequested = false
       guard self.cacheKey() == key else {
+        self.retryOnRefresh = true
         self.offeredRelease = nil
         completed(.unavailable, notify)
         return
       }
+      self.retryOnRefresh = result == .unavailable
       self.offeredRelease = result.release
-      if result == .unavailable || result == .pendingUpdate {
-        self.preferences.removeObject(forKey: key)
+      if let release = result.release, let data = try? PropertyListEncoder().encode(release) {
+        self.preferences.set([
+          "checked": Date(), "installedBuild": self.installedBuild, "checkedRelease": data,
+        ], forKey: key)
       } else {
-        var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
-        if let release = result.release {
-          saved["checkedRelease"] = try? PropertyListEncoder().encode(release)
-        }
-        self.preferences.set(saved, forKey: key)
+        self.preferences.removeObject(forKey: key)
       }
       completed(result, notify)
     }

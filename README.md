@@ -12,7 +12,9 @@ BrewPeek is a macOS app for viewing and managing your installed Homebrew package
 
 Requires an Apple Silicon Mac with Homebrew installed. Download BrewPeek from [GitHub Releases](https://github.com/kameronkim/brewpeek/releases), extract the archive, and open `BrewPeek.app`. On first launch, the package list appears after BrewPeek collects your installation information.
 
-When a new version of BrewPeek is available, its version number appears beside **BREWPEEK** at the top left. Click **Update** there to install it and relaunch BrewPeek.
+The current version appears beside **BREWPEEK** at the top left. BrewPeek checks for updates on every launch. Click a version number to view its release notes.
+
+When a new version is available, click **Update** to install it. BrewPeek relaunches and restores your previous view.
 
 The app menus, loading messages, and native dialogs use English or Korean according to your macOS language settings, including any language preference set specifically for BrewPeek. The package inventory page is in English.
 
@@ -77,7 +79,9 @@ Click a package row to expand the following details. Click it again to collapse 
 
 ## Package notes
 
-In package details, click **Add note** to record why you use a package. The note appears below its name in the list, and you can find the package by searching for the note text. Click **Edit note** to change it, or clear the text and save to delete it.
+In package details, click **Add note** to record why you use a package. The note appears below its name in the list, and you can find the package by searching for the note text.
+
+Click **Edit note** to change it, or clear the text and save to delete it. Press `Enter` to save or `Esc` to cancel editing.
 
 ## Updating packages
 
