@@ -38,7 +38,6 @@ Search by package name or description. Choose a category with **All categories**
 |---|---|
 | All | Formulae and casks |
 | Updates | Packages with an available update |
-| Security review | Formulae with open vulnerability findings reported by Homebrew |
 | Formula | Formulae only |
 | Cask | Casks only |
 
@@ -51,7 +50,7 @@ Use the menu beside **All categories** to choose which installations to show.
 | Leaf | Formulae marked as leaves by Homebrew |
 | Dependency | Formulae not marked as leaves |
 
-**Updates** and **Security review** appear when they have items. Both include dependencies and hide the scope menu. Your scope is restored when you return to browsing.
+The **Updates** tab appears when updates are available. When Homebrew reports open vulnerability findings, select **Security review** below the overview to see the affected formulae.
 
 ## Inspecting a package
 
