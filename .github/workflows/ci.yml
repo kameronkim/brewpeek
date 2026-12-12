@@ -1,0 +1,73 @@
+name: BrewPeek CI
+
+on:
+  push:
+    branches: ['feature/**', develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  release:
+    name: Release tests and app build
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.4'
+
+      - name: Check environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
+          /usr/bin/python3 --version
+          ruby --version
+          echo "BREWPEEK_TEST_RUBY=$(command -v ruby)" >> "$GITHUB_ENV"
+
+      - name: Resolve pinned dependencies
+        run: swift package resolve --force-resolved-versions
+
+      - name: Run release tests
+        run: swift test -c release --force-resolved-versions 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      - name: Check regression test results
+        run: |
+          /usr/bin/python3 - "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          log = Path(sys.argv[1]).read_text()
+          if re.search(r"^Test Case .*' skipped", log, re.MULTILINE):
+              sys.exit("Unexpected skipped test")
+          print("### Regression tests")
+          for suite in ("Core", "Security", "Web"):
+              # SwiftPM may group all targets into a single XCTest bundle.
+              passed = re.findall(rf"^Test Case '-\[{suite}RegressionTests\..*' passed", log, re.MULTILINE)
+              if not passed:
+                  sys.exit(f"{suite}: no successful test cases")
+              print(f"- {suite}: {len(passed)} passed")
+          PY
+
+      - name: Build and verify ad-hoc signature
+        run: scripts/build-app.sh
+
+      - name: Verify application bundle
+        run: |
+          scripts/verify-app.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "- Bundle size: $(du -sh dist/BrewPeek.app | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code -- Package.resolved

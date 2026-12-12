@@ -26,7 +26,7 @@ final class PackageNoteRenameTests: XCTestCase {
       """)
     let brew = try w.brew(#"""
       case "$1" in
-        ruby) test ! -f unavailable || exit 1; exec /usr/bin/ruby -r ./taps.rb -e "$3" ;;
+        ruby) test ! -f unavailable || exit 1; exec "${BREWPEEK_TEST_RUBY:-/usr/bin/ruby}" -r ./taps.rb -e "$3" ;;
         outdated) echo '{"formulae":[],"casks":[]}' ;;
         leaves|tap) : ;;
         --prefix|--cellar|--caskroom) echo "$PWD/missing" ;;

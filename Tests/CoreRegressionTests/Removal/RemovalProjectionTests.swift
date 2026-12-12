@@ -67,7 +67,7 @@ final class RemovalProjectionTests: XCTestCase {
           of: "PAYLOAD", with: "\"" + encoded + "\"")
       let process = Process()
       let pipe = Pipe()
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/ruby")
+      process.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BREWPEEK_TEST_RUBY"] ?? "/usr/bin/ruby")
       process.arguments = ["-e", code]
       process.standardOutput = pipe
       if protect {
