@@ -14,7 +14,7 @@ if [[ "$(plutil -extract SUPublicEDKey raw "$plist")" != "$key" ]]; then
 fi
 
 version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
-xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/BrewPeek"
+xcrun lipo "$app/Contents/MacOS/BrewPeek" -verify_arch arm64
 archive="BrewPeek-v${version}-macOS-arm64.zip"
 release="https://github.com/kameronkim/brewpeek/releases"
 destination="dist/update-v$version"
