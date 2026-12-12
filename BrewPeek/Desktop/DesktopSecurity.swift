@@ -12,6 +12,13 @@ struct SecurityScanState {
   var generation: UUID?
   var interrupted: SecuritySnapshotContext?
   var latest: (snapshotID: String, report: Record)?
+  var pendingScan: (brew: String?, version: String?)?
+
+  mutating func pauseForRefresh() {
+    generation = nil
+    inventory?.cancel(waitForExit: false)
+    inventory = nil
+  }
 
   mutating func reset(context: SecuritySnapshotContext? = nil) {
     let old = inventory
@@ -28,6 +35,7 @@ struct SecurityScanState {
 
   mutating func complete(_ report: Record, owner: UUID) -> Bool {
     guard generation == owner, let context else { return false }
+    pendingScan = nil
     latest = (context.id, report)
     generation = nil
     inventory = nil
@@ -88,7 +96,7 @@ extension DesktopApp {
 
   /// A separate scan is needed after an explicit trust change within the same snapshot.
   func startSecurityRefresh(_ snapshot: Record, using suppliedInventory: Inventory? = nil) {
-    guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
+    guard !terminating, !installingAppUpdate, operation.phase != .running,
       let snapshotID = snapshot["snapshotID"] as? String,
       let context = security.context, context.id == snapshotID else { return }
     if let latest = security.latest, latest.snapshotID == snapshotID {
@@ -98,9 +106,26 @@ extension DesktopApp {
     guard
       (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking",
       security.generation == nil else { return }
+    let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
+    if security.pendingScan == nil { security.pendingScan = (suppliedInventory?.brew, version) }
+    runPendingSecurityScan(using: suppliedInventory)
+  }
+
+  func finishSecurityForRefresh(succeeded: Bool) {
+    if succeeded {
+      security.reset(context: security.context)
+    } else {
+      // The existing snapshot and trust revision are still on screen.
+      runPendingSecurityScan()
+    }
+  }
+
+  private func runPendingSecurityScan(using suppliedInventory: Inventory? = nil) {
+    guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
+      let context = security.context, security.generation == nil, let request = security.pendingScan else { return }
     let owner = security.begin(context)
     let inventory: Inventory
-    do { inventory = try suppliedInventory ?? Inventory(brew: Inventory.locateBrew()) }
+    do { inventory = try suppliedInventory ?? Inventory(brew: request.brew ?? Inventory.locateBrew()) }
     catch {
       publishSecurityReport([
         "status": "failed", "scope": "formulae", "error": error.localizedDescription,
@@ -108,11 +133,11 @@ extension DesktopApp {
       return
     }
     security.inventory = inventory
-    let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
+    security.pendingScan = (inventory.brew, request.version)
     let destination = output
     securityCommands.enter()
     DispatchQueue.global(qos: .utility).async {
-      let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: version)
+      let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: request.version)
       self.securityCommands.leave()
       // A deferred scan starts with the snapshot ID as its revision. Trust changes replace it.
       do {

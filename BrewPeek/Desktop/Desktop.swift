@@ -185,7 +185,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   @objc func refresh() {
     guard !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
-    security.reset(context: security.context)
+    security.pauseForRefresh()
     reportLoadID = nil
     recoveryChecked = false
     auxiliaryBusy = true
@@ -228,6 +228,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     collectingInventory = nil
     auxiliaryBusy = false
     inventoryRefreshState = error == nil ? "idle" : "failed"
+    finishSecurityForRefresh(succeeded: error == nil)
     refreshButton.isEnabled = true
     if webRecovery.isRecovering {
       reloadTerminatedWebContentIfReady()

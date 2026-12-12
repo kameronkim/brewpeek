@@ -189,6 +189,30 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "unsupported")
   }
 
+  func testFailedRefreshResumesInterruptedTrustScanAndRejectsOldOwner() throws {
+    let f = try BackgroundSecurityFixture()
+    let revision = UUID().uuidString
+    let id = try InventoryStore.beginSecurityRecheck(revision: revision, at: f.workspace.inventory)
+    let displayed = f.app.invalidateSecurityForTrustChange(revision: revision)
+    try f.workspace.write("cancellable", "")
+    f.app.refreshSecurityAfterTrustChange(displayed, storedID: id, revision: revision, brew: f.brew)
+    try f.wait { f.scans == 1 }
+    let old = try XCTUnwrap(f.app.security.generation)
+    f.app.security.pauseForRefresh()
+    f.app.inventoryRefreshState = "refreshing"
+    try f.remove("cancellable")
+    f.app.inventoryRefreshState = "failed"
+    f.app.finishSecurityForRefresh(succeeded: false)
+    XCTAssertFalse(f.app.security.complete(["status":"failed"], owner: old))
+    try f.wait { f.app.security.latest != nil }
+    XCTAssertEqual(f.scans, 2)
+    XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
+    XCTAssertNil(try f.saved()["securityRevision"])
+    f.app.security.pauseForRefresh()
+    f.app.finishSecurityForRefresh(succeeded: false)
+    XCTAssertNil(f.app.security.inventory, "A completed scan needs no retry")
+  }
+
   func testObsoleteDeliveryCannotCancelNewOwnerOrRestartDuringRefresh() throws {
     let f = try BackgroundSecurityFixture(), obsolete = f.snapshot
     f.snapshot["snapshotID"] = UUID().uuidString
@@ -198,8 +222,16 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual(f.app.security.generation,owner)
     XCTAssertEqual(f.app.security.context?.id,f.snapshot["snapshotID"] as? String)
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-    f.app.cancelSecurityRefresh(); f.app.inventoryRefreshState = "refreshing"; f.start()
+    f.app.cancelSecurityRefresh()
+    f.snapshot["securityRevision"] = f.snapshot["snapshotID"]
+    try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
+    f.app.inventoryRefreshState = "refreshing"
+    f.start()
     XCTAssertNil(f.app.security.inventory)
-    f.app.inventoryRefreshState = "idle"
+    f.app.inventoryRefreshState = "failed"
+    f.app.finishSecurityForRefresh(succeeded: false)
+    try f.wait { f.app.security.latest != nil }
+    XCTAssertEqual(f.scans, 2, "Resume a cached pending scan deferred during startup")
+    XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
   }
 }
