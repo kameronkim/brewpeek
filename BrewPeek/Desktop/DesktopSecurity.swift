@@ -63,17 +63,17 @@ extension DesktopApp {
     let context = SecuritySnapshotContext(id: id, revision: revision)
     security.reset(context: context)
     if id != displayed?.id { loadReport() }
-    startSecurityRefresh([
-      "snapshotID": context.id, "securityCheck": ["scope": "formulae", "status": "checking"],
-    ], using: Inventory(brew: brew))
+    security.pendingScan = (brew, nil)
+    runPendingSecurityScan()
   }
 
   /// Record the inventory before handing it to WebKit; execution can start before its callback.
   func observeSecuritySnapshot(_ snapshot: Record, brew: String? = nil) {
-    guard let id = snapshot["snapshotID"] as? String, security.context?.id != id else { return }
-    security.reset(context: SecuritySnapshotContext(id: id))
+    guard let id = snapshot["snapshotID"] as? String else { return }
+    if security.context?.id != id { security.reset(context: SecuritySnapshotContext(id: id)) }
     // Another refresh can invalidate the WebKit completion before the scanner starts.
-    if (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking" {
+    if security.pendingScan == nil, security.latest == nil,
+      (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking" {
       security.pendingScan = (brew, (snapshot["environment"] as? Record)?["brewVersion"] as? String)
     }
   }
@@ -98,21 +98,11 @@ extension DesktopApp {
     ], context: context, owner: owner)
   }
 
-  /// A separate scan is needed after an explicit trust change within the same snapshot.
-  func startSecurityRefresh(_ snapshot: Record, using suppliedInventory: Inventory? = nil) {
-    guard !terminating, !installingAppUpdate, operation.phase != .running,
-      let snapshotID = snapshot["snapshotID"] as? String,
-      let context = security.context, context.id == snapshotID else { return }
-    if let latest = security.latest, latest.snapshotID == snapshotID {
-      deliverSecurityReport(latest.report, snapshotID: snapshotID)
-      return
-    }
-    guard
-      (snapshot["securityCheck"] as? Record)?["status"] as? String == "checking",
-      security.generation == nil else { return }
-    let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
-    if security.pendingScan == nil || suppliedInventory != nil { security.pendingScan = (suppliedInventory?.brew, version) }
-    runPendingSecurityScan(using: suppliedInventory)
+  /// Start only the request registered before this snapshot was handed to WebKit.
+  func startSecurityRefresh(_ snapshot: Record) {
+    guard let id = snapshot["snapshotID"] as? String, security.context?.id == id else { return }
+    if security.latest != nil { restoreSecurityReport() }
+    else { runPendingSecurityScan() }
   }
 
   func finishSecurityForRefresh(succeeded: Bool) {
@@ -124,12 +114,12 @@ extension DesktopApp {
     }
   }
 
-  private func runPendingSecurityScan(using suppliedInventory: Inventory? = nil) {
+  private func runPendingSecurityScan() {
     guard !terminating, !installingAppUpdate, operation.phase != .running, inventoryRefreshState != "refreshing",
       let context = security.context, security.generation == nil, let request = security.pendingScan else { return }
     let owner = security.begin(context)
     let inventory: Inventory
-    do { inventory = try suppliedInventory ?? Inventory(brew: request.brew ?? Inventory.locateBrew()) }
+    do { inventory = Inventory(brew: try request.brew ?? Inventory.locateBrew()) }
     catch {
       publishSecurityReport([
         "status": "failed", "scope": "formulae", "error": error.localizedDescription,

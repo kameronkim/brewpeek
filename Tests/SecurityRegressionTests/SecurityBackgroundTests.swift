@@ -17,8 +17,8 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((reopened["securityCheck"] as? Record)?["status"] as? String, "checking")
     try f.workspace.write("delayed", "")
     defer { try? f.workspace.write("release", "") }
-    f.app.observeSecuritySnapshot(reopened)
-    f.app.startSecurityRefresh(reopened, using: Inventory(brew: f.brew))
+    f.app.observeSecuritySnapshot(reopened, brew: f.brew)
+    f.app.startSecurityRefresh(reopened)
     try f.wait { f.scans == 1 }
     XCTAssertFalse(f.app.busy)
     XCTAssertNil(f.app.security.latest)
@@ -245,7 +245,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual(f.scans, 0)
     f.app.inventoryRefreshState = "failed"
     f.app.finishSecurityForRefresh(succeeded: false)
-    f.app.startSecurityRefresh(displayed, using: Inventory(brew: f.brew))
+    f.app.startSecurityRefresh(displayed)
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 1)
     XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
@@ -256,7 +256,7 @@ final class SecurityBackgroundTests: XCTestCase {
     f.snapshot["snapshotID"] = UUID().uuidString
     try SecurityFixture.saveSnapshot(f.snapshot,to:f.workspace.inventory)
     f.start(); let owner = f.app.security.generation
-    f.app.startSecurityRefresh(obsolete,using:Inventory(brew:f.brew))
+    f.app.startSecurityRefresh(obsolete)
     XCTAssertEqual(f.app.security.generation,owner)
     XCTAssertEqual(f.app.security.context?.id,f.snapshot["snapshotID"] as? String)
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }

@@ -125,7 +125,7 @@ extension DesktopApp {
       self.sendUpdate(["kind": "refreshingInventory", "requestID": requestID])
     }
     OperationInventory.append(to: &result, inventory: inventory, destination: destination,
-      invalidatingSizes: invalidatingSizes, installedInfo: installedInfo, deferSecurity: true)
+      invalidatingSizes: invalidatingSizes, installedInfo: installedInfo)
   }
 
   /// Complete only the operation that still owns the native state, on the main queue.
