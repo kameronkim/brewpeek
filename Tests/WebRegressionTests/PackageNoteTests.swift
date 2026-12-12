@@ -123,6 +123,86 @@ final class PackageNoteTests: XCTestCase {
       """)
   }
 
+  @MainActor func testUpdateRestoresOnlyUnsavedNoteEdits() throws {
+    let id = UUID().uuidString
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let preferences = try XCTUnwrap(UserDefaults(suiteName: id))
+    defer { preferences.removePersistentDomain(forName: id) }
+    let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
+    let formula = "formula:vendor/tools/demo"
+    _ = try store.save(id: formula, text: "Original")
+    let page = try WebTestPage(notesDirectory: directory)
+    let app = DesktopApp(preferences: preferences)
+    app.web = page.web
+    app.notesBridge = try XCTUnwrap(page.notesBridge)
+    app.pageReady = true
+    app.hasDisplayedData = true
+    app.installingAppUpdate = true
+    let data = try page.run("""
+      const pkg = id => ({id,type:id.split(':')[0],name:'demo',version:'1',direct:true,apps:[]});
+      const data = {formulae:[pkg('formula:vendor/tools/demo')],casks:[pkg('cask:demo')],taps:[],environment:{}};
+      setInventory(data);
+      await loadPackageNotes();
+      for (const row of document.querySelectorAll('.package-row')) {
+        row.querySelector('button').click();
+        const detail = row.nextElementSibling;
+        detail.querySelector('[data-note-action="edit"]').click();
+        const editor = detail.querySelector('textarea');
+        editor.value = row.dataset.key.startsWith('formula:') ? '초안 <clip>' : 'Saved cask';
+        editor.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+      document.querySelector('#formula .package-button').click();
+      document.querySelector('#cask [data-note-action="save"]').click();
+      return data;
+      """)
+    var done = false
+    app.captureViewForRelaunch(build: "14") { done = true }
+    try page.wait { done }
+    let saved = try XCTUnwrap(app.takeRelaunchView(build: "14"))
+    XCTAssertEqual(saved["drafts"] as? [[String]], [[formula, "초안 <clip>"]])
+    XCTAssertEqual(try store.read(), [formula:"Original", "cask:demo":"Saved cask"])
+
+    let next = try WebTestPage(notesDirectory: directory)
+    try next.run("""
+      setInventory(data, {relaunchView:saved});
+      await loadPackageNotes();
+      setInventory(data);
+      const editor = document.querySelector('#formula textarea');
+      assert(editor.value === '초안 <clip>' && !editor.readOnly && !document.querySelector('clip'), 'Editable escaped draft');
+      assert(!document.querySelector('#cask textarea'), 'Completed save stays saved');
+      document.querySelector('#formula [data-note-action="cancel"]').click();
+      assert(document.querySelector('#formula .note-value').textContent === 'Original', 'Cancel keeps original');
+      return true;
+      """, arguments: ["data":data, "saved":saved])
+    XCTAssertEqual(try store.read()[formula], "Original")
+  }
+
+  func testRelaunchWaitsForNoteWritesAndKeepsFailedDrafts() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const id = 'formula:demo';
+      noteDrafts.set(id, {text:'retry', saving:true});
+      let reject;
+      const write = new Promise((_, fail) => { reject = fail; });
+      pendingNoteWrites.add(write);
+      let captured = false;
+      const view = captureRelaunchView().then(value => { captured = true; return value; });
+      await new Promise(resolve => setTimeout(resolve, 10));
+      assert(!captured, 'Wait for the write');
+      pendingNoteWrites.delete(write);
+      reject(Error('Failed'));
+      const saved = await view;
+      assert(saved.drafts[0][1] === 'retry', 'Keep failed text');
+      const pkg = {id,type:'formula',name:'demo',version:'1',direct:true};
+      saved.drafts.push(['cask:missing','orphan']);
+      noteDrafts.clear();
+      setInventory({formulae:[pkg],casks:[],environment:{},taps:[]}, {relaunchView:saved});
+      assert(noteDrafts.size === 1 && !noteDrafts.get(id).saving, 'Only installed editable drafts');
+      return true;
+      """)
+  }
+
   func testNotesSurviveRefreshAndRelaunchAndFollowRemovalIdentities() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

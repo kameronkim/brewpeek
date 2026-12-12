@@ -40,6 +40,10 @@ final class PackageNotesBridge: NSObject, WKScriptMessageHandlerWithReply {
     store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
   }
 
+  func afterPendingWrites(_ completion: @escaping () -> Void) {
+    queue.async { DispatchQueue.main.async { completion() } }
+  }
+
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
     replyHandler: @escaping (Any?, String?) -> Void

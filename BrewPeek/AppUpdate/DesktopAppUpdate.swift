@@ -134,8 +134,19 @@ extension DesktopApp {
 extension DesktopApp {
   private static let relaunchKey = "appUpdate.relaunchView"
 
-  // Never hold Sparkle open if WebKit is unresponsive or recovering.
+  // Let native saves finish before starting the WebKit timeout.
   func captureViewForRelaunch(build: String, resume: @escaping () -> Void) {
+    if let notesBridge {
+      notesBridge.afterPendingWrites { [weak self] in
+        guard let self else { resume(); return }
+        self.readRelaunchView(build: build, resume: resume)
+      }
+    } else {
+      readRelaunchView(build: build, resume: resume)
+    }
+  }
+
+  private func readRelaunchView(build: String, resume: @escaping () -> Void) {
     guard pageReady, hasDisplayedData, !webRecovery.isRecovering else { resume(); return }
     var finished = false
     let finish: (Record?) -> Void = { [weak self] view in
@@ -148,7 +159,9 @@ extension DesktopApp {
       resume()
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(nil) }
-    web.evaluateJavaScript("window.captureRelaunchView()") { value, _ in finish(value as? Record) }
+    web.callAsyncJavaScript("return await window.captureRelaunchView()", arguments: [:], in: nil, in: .page) {
+      finish((try? $0.get()) as? Record)
+    }
   }
 
   func takeRelaunchView(build: String?) -> Record? {

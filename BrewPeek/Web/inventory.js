@@ -390,10 +390,12 @@ $('packages').addEventListener('click', (event) => {
     syncActionAvailability();
   }
 });
-window.captureRelaunchView = function () {
+window.captureRelaunchView = async function () {
+  while (pendingNoteWrites.size) await Promise.allSettled(pendingNoteWrites);
+  const drafts = Array.from(noteDrafts, ([id, draft]) => [id, draft.text]);
   const { x, y, anchors } = captureInventoryView(3);
   const { query, filter, scope, category, sort, direction } = state;
-  return { query, filter, scope, category, sort, direction, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
+  return { query, filter, scope, category, sort, direction, drafts, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,
     x, y, anchors };
 };
 
@@ -408,15 +410,25 @@ function applyRelaunchView(saved) {
   if (typeof saved.category === 'string') state.category = saved.category;
   if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
   if (Array.isArray(saved.expanded)) state.expanded = new Set(saved.expanded);
+  if (Array.isArray(saved.drafts) && saved.drafts.length) {
+    const installed = new Set(allPackages.map(key));
+    for (const entry of saved.drafts) {
+      if (!Array.isArray(entry)) continue;
+      const [id, text] = entry;
+      if (!installed.has(id) || typeof text !== 'string' || text.length > 300) continue;
+      noteDrafts.set(id, {text, saving: false});
+      state.expanded.add(id);
+    }
+  }
   return { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
     anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
 }
 
 window.setInventory = function (data, { preserveView = true, relaunchView } = {}) {
+  allPackages = [...data.formulae, ...data.casks];
   const view = relaunchView && !brewData ? applyRelaunchView(relaunchView) :
     preserveView ? captureInventoryView() : null;
   brewData = data;
-  allPackages = [...data.formulae, ...data.casks];
   syncUpdateRetryButtons();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);
   updateSecurityFindings(data.securityCheck);

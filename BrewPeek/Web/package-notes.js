@@ -1,5 +1,6 @@
 const packageNotes = new Map();
 const noteDrafts = new Map();
+const pendingNoteWrites = new Set();
 const notesBridge = window.webkit?.messageHandlers?.packageNotes;
 let notesReady = false;
 let notesLoadFailed = false;
@@ -130,9 +131,16 @@ function selectNoteControl(id, action) {
 }
 
 async function savePackageNote(id, text) {
-  const saved = await notesBridge.postMessage({action: 'save', id, text});
-  if (saved) packageNotes.set(id, saved);
-  else packageNotes.delete(id);
+  const write = notesBridge.postMessage({action: 'save', id, text});
+  pendingNoteWrites.add(write);
+  try {
+    const saved = await write;
+    if (saved) packageNotes.set(id, saved);
+    else packageNotes.delete(id);
+    noteDrafts.delete(id);
+  } finally {
+    pendingNoteWrites.delete(write);
+  }
 }
 
 $('packages').addEventListener('input', event => {
@@ -170,7 +178,6 @@ $('packages').addEventListener('click', async event => {
   refreshNoteEditor(id);
   try {
     await savePackageNote(id, draft.text);
-    noteDrafts.delete(id);
   } catch (error) {
     draft.error = 'Could not save the note. ' + String(error.message || error);
     draft.saving = false;

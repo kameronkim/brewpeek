@@ -44,6 +44,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       .appendingPathComponent("inventory.json")
     super.init()
   }
+  weak var notesBridge: PackageNotesBridge?
   var relaunchView: Record?
   var reportLoadID: UUID?
   var pageReady = false
@@ -69,6 +70,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     config.userContentController.add(self, name: "refreshInventory")
     config.userContentController.add(self, name: "packageUpdate")
     let notes = PackageNotesBridge(page: page, directory: output.deletingLastPathComponent())
+    notesBridge = notes
     config.userContentController.addScriptMessageHandler(notes, contentWorld: .page, name: "packageNotes")
     web = WKWebView(frame: .zero, configuration: config)
     web.navigationDelegate = self
