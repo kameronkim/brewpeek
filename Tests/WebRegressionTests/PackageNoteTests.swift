@@ -97,6 +97,32 @@ final class PackageNoteTests: XCTestCase {
     XCTAssertTrue(page.messages.values.isEmpty)
   }
 
+  func testNoteSearchPatchesUnchangedRowsAndRefreshesMembership() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      const row = () => document.querySelector('.package-row');
+      const change = text => {
+        packageNotes.set(pkg.id, text);
+        refreshPackageNotes(pkg.id);
+      };
+      $('search').value = 'work';
+      $('search').dispatchEvent(new Event('input'));
+      assert(!row(), 'No match before the note');
+      change('work');
+      const original = row();
+      assert(original, 'A new match appears');
+      change('Work <clip>');
+      assert(row() === original && row().querySelector('.description mark').textContent === 'Work',
+        'Keep the row and highlight the edited note');
+      assert(!row().querySelector('clip'), 'Note markup stays plain text');
+      change('personal');
+      assert(!row(), 'A lost match disappears');
+      return true;
+      """)
+  }
+
   func testNotesSurviveRefreshAndRelaunchAndFollowRemovalIdentities() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -231,9 +231,9 @@ function refreshInventoryControls() {
 let visiblePackages = [];
 let pendingSearch = false;
 const searchQueue = new MessageChannel();
-function applySearch() {
+function applySearch(changedNoteID) {
   pendingSearch = false;
-  renderPackageList(true);
+  renderPackageList({ searchOnly: true, changedNoteID });
   syncActionAvailability();
 }
 searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
@@ -247,7 +247,7 @@ function render() {
 function sameVisiblePackages(items) {
   return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
 }
-function renderPackageList(searchOnly = false) {
+function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
   if (
     !sortedPackages ||
     sortedPackages.sort !== state.sort ||
@@ -263,6 +263,7 @@ function renderPackageList(searchOnly = false) {
   const scope = effectiveScope();
   const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
   if (searchOnly && filtered.length && sameVisiblePackages(filtered)) {
+    if (changedNoteID) return patchPackageNote(changedNoteID);
     // Only search highlighting changes when the same rows remain in the same order.
     for (const label of $('packages').querySelectorAll('.package-name, .description')) {
       const text = label.textContent;

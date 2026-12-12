@@ -77,19 +77,22 @@ function patchPackageNote(id) {
       const description = cell.previousElementSibling.querySelector('.description');
       const note = listNote(p);
       description.classList.toggle('personal-note', Boolean(note));
-      description.textContent = note || (packageDescription(p) ?? '—');
+      description.innerHTML = highlighted(note || packageDescription(p));
     }
     if (open) cell.firstElementChild.innerHTML = detail(p);
   }
-  syncActionAvailability();
 }
 
 function refreshPackageNotes(changedID) {
   renderNotesLibrary();
   if (!brewData) return;
   const view = captureInventoryView();
-  if (changedID && !state.query.trim() && !pendingSearch) patchPackageNote(changedID);
-  else render();
+  if (!changedID || pendingSearch) render();
+  else if (state.query.trim()) applySearch(changedID);
+  else {
+    patchPackageNote(changedID);
+    syncActionAvailability();
+  }
   restoreInventoryView(view);
   for (const element of document.querySelectorAll('[data-confirmation-note]')) {
     const note = packageNotes.get(element.dataset.confirmationNote);
