@@ -84,9 +84,10 @@ struct PackageRemoval {
     end
     # Candidates may have been kept by scope, pins, exclusions or dependent checks.
     # Preserve their build dependencies too, using the complete post-selection set.
-    # Older Homebrew cannot verify this final rule: skip dependency removal there.
-    removable = if Utils::Autoremove.respond_to?(:formulae_safe_to_remove)
-      Utils::Autoremove.formulae_safe_to_remove(removable, Formula.installed - [selected_formula])
+    # Homebrew 7.0.16 moved the final check. Without it, keep all dependencies.
+    safety = [InstalledDependents, Utils::Autoremove].find { |mod| mod.respond_to?(:formulae_safe_to_remove) }
+    removable = if safety
+      safety.formulae_safe_to_remove(removable, Formula.installed - [selected_formula])
     else
       []
     end

@@ -116,7 +116,11 @@ $scenario, phase, capability, projection_path = ARGV
 $LOADED_FEATURES.concat(["cleanup.rb", "cask/caskroom.rb", "utils/autoremove.rb", "installed_dependents.rb", "cask_dependent.rb"])
 load File.join(__dir__, "autoremove.rb")
 load File.join(__dir__, "installed_dependents.rb")
-if capability == "missing"
+# Simulate the 7.0.16 move without duplicating the pinned safety algorithm.
+if capability == "moved"
+  InstalledDependents.define_singleton_method(:formulae_safe_to_remove, &Utils::Autoremove.method(:formulae_safe_to_remove))
+  Utils::Autoremove.singleton_class.send(:remove_method, :formulae_safe_to_remove)
+elsif capability == "missing"
   Utils::Autoremove.singleton_class.send(:remove_method, :formulae_safe_to_remove)
 elsif capability == "broken"
   Utils::Autoremove.define_singleton_method(:formulae_safe_to_remove) { |*args| raise "fixture safety API failure" }

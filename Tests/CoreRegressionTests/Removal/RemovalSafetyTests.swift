@@ -71,9 +71,20 @@ final class RemovalSafetyTests: XCTestCase {
     }
   }
 
+  func testMovedSafetyAPIKeepsRequiredDependenciesAndReturnsUnusedOnes() throws {
+    for after in [false, true] {
+      for (scenario, expected) in [("selected-formula", ["cmake"]), ("unused", ["bar", "cmake"]),
+                                   ("cask-kept", []), ("pinned", [])] {
+        let result = try run(scenario, afterSelection: after, capability: "moved")
+        XCTAssertEqual(result.status, 0, result.diagnostic)
+        XCTAssertEqual(result.dependencies, expected, "\(scenario), after=\(after)")
+      }
+    }
+  }
+
   func testExecutionChecksReceiptMatchedScopeBeforeRemovingDependencies() throws {
     let fixture = try XCTUnwrap(Bundle.module.url(forResource: "projection_fixture", withExtension: "rb", subdirectory: "Fixtures/HomebrewAutoremove"))
-    for capability in ["supported", "missing", "broken"] {
+    for capability in ["supported", "moved", "missing", "broken"] {
       let f = try RemovalFixture(dependencies: true)
       func formula(_ name: String, receipt: Int = 1) -> Record {
         var record = RemovalFixture.dependency(receipt: receipt)
@@ -113,7 +124,7 @@ final class RemovalSafetyTests: XCTestCase {
   }
 
   func testUnavailableSafetyAPIDoesNotFallBackToUnsafeCandidates() throws {
-    let result = try run("cask-kept", capability: "missing")
+    let result = try run("unused", capability: "missing")
     XCTAssertEqual(result.status, 0, result.diagnostic)
     XCTAssertEqual(result.dependencies, [])
   }
