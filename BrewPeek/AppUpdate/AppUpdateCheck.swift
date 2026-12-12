@@ -60,22 +60,14 @@ final class AppUpdateCheck {
     let key = cacheKey()
     if offerKey != key { offeredRelease = nil }
     offerKey = key
+    // A recent offer is a preview only. Always ask Sparkle before enabling installation.
     if !manual, let cached = preferences.dictionary(forKey: key),
       cached["installedBuild"] as? String == installedBuild,
       let checked = cached["checked"] as? Date,
-      (0..<86400).contains(Date().timeIntervalSince(checked))
+      (0..<86400).contains(Date().timeIntervalSince(checked)),
+      let data = cached["checkedRelease"] as? Data
     {
-      if let data = cached["checkedRelease"] as? Data,
-        let cachedRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data) {
-        offeredRelease = cachedRelease
-        completed(.available(cachedRelease), false)
-        return
-      }
-      if cached["checkedRelease"] == nil {
-        offeredRelease = nil
-        completed(.current, false)
-        return
-      }
+      offeredRelease = try? PropertyListDecoder().decode(AppRelease.self, from: data)
     }
     checking = true
     manualRequested = manual
@@ -90,14 +82,12 @@ final class AppUpdateCheck {
         return
       }
       self.offeredRelease = result.release
-      if result == .unavailable || result == .pendingUpdate {
-        self.preferences.removeObject(forKey: key)
+      if let release = result.release, let data = try? PropertyListEncoder().encode(release) {
+        self.preferences.set([
+          "checked": Date(), "installedBuild": self.installedBuild, "checkedRelease": data,
+        ], forKey: key)
       } else {
-        var saved: [String: Any] = ["checked": Date(), "installedBuild": self.installedBuild]
-        if let release = result.release {
-          saved["checkedRelease"] = try? PropertyListEncoder().encode(release)
-        }
-        self.preferences.set(saved, forKey: key)
+        self.preferences.removeObject(forKey: key)
       }
       completed(result, notify)
     }
