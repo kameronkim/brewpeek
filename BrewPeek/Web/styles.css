@@ -1021,7 +1021,7 @@ mark {
   padding: 4px 8px;
   font-size: 10px;
 }
-.bulk:not(:disabled) {
+#update-all:not(:disabled) {
   background: var(--accent);
   color: var(--bg);
   border-color: var(--accent);
