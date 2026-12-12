@@ -145,15 +145,16 @@ extension DesktopApp {
         let engine = Upgrade(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
-          let closedApps: Set<QuitCaskApp>? = DispatchQueue.main.sync {
+          var closedApps: Set<QuitCaskApp>?
+          let allowed = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .update(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
-            ) else { return nil }
-            return self.beginPreparedUpdate(fresh, requestID: requestID)
+            ) else { return false }
+            closedApps = self.beginPreparedUpdate(fresh, requestID: requestID)
+            return closedApps != nil
           }
-          guard let closedApps else { return }
-          self.securityCommands.wait()
+          guard allowed, let closedApps else { return }
           var result = try engine.execute(fresh, quitApps: closedApps) { event in
             var event = event
             event["requestID"] = requestID

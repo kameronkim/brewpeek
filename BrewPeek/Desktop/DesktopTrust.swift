@@ -22,7 +22,7 @@ extension DesktopApp {
             }
             return
           }
-          let allowed = DispatchQueue.main.sync { () -> Bool in
+          let allowed = self.authorizeMutation {
             guard self.isCurrentPreparation(requestID) else { _ = self.finishPreparation(requestID); return false }
             displayed = self.invalidateSecurityForTrustChange(revision: revision)
             self.operation.phase = .running
@@ -31,7 +31,6 @@ extension DesktopApp {
             return true
           }
           guard allowed else { return }
-          self.securityCommands.wait()
           storedID = try InventoryStore.beginSecurityRecheck(revision: revision, at: destination)
           for target in blocked {
             let result = try process.command(["trust", "--" + target.type, target.name])

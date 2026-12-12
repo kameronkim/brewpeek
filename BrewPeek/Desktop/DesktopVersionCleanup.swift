@@ -20,7 +20,7 @@ extension DesktopApp {
         let cleanup = VersionCleanup(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try cleanup.prepare(key: plan.key, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .versions(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -32,7 +32,6 @@ extension DesktopApp {
             return self.beginPackageExecution(record: record, requestID: requestID)
           }
           guard shouldStart else { return }
-          self.securityCommands.wait()
           var result = try cleanup.execute(fresh, selected: selected) { event in
             var event = event
             event["requestID"] = requestID

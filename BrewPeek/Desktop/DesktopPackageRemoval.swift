@@ -27,7 +27,7 @@ extension DesktopApp {
               message: "Another saved cleanup task exists. Review it before continuing.")
           }
           let fresh = try removal.prepare(key: plan.package.id, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .uninstall(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -45,7 +45,6 @@ extension DesktopApp {
             return self.beginPackageExecution(record: fresh.record, requestID: requestID)
           }
           guard shouldStart else { return }
-          self.securityCommands.wait()
           let task = RemovalTask(fresh)
           try RemovalTaskStore.save(task, at: destination)
           var result = try removal.execute(fresh) { event in
@@ -149,7 +148,7 @@ extension DesktopApp {
             throw InventoryError(message: "The saved cleanup task changed. Review it again.")
           }
           let fresh = try removal.prepareCleanup(task, control: control)
-          let shouldStart = DispatchQueue.main.sync { () -> Bool in
+          let shouldStart = self.authorizeMutation {
             guard self.acceptRecheckedPlan(
               .cleanup(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
@@ -157,7 +156,6 @@ extension DesktopApp {
             return self.beginPackageExecution(record: fresh.record, requestID: requestID)
           }
           guard shouldStart else { return }
-          self.securityCommands.wait()
           var result = try removal.executeCleanup(fresh) { event in
             var event = event
             event["requestID"] = requestID
