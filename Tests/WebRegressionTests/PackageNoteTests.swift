@@ -215,6 +215,57 @@ final class PackageNoteTests: XCTestCase {
     XCTAssertEqual(try store.read()[formula], "Original")
   }
 
+  @MainActor func testRelaunchTimeoutUsesInMemoryDraftsAndCancellationClearsThem() throws {
+    let suite = UUID().uuidString
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let page = try WebTestPage(notesDirectory: directory)
+    let app = DesktopApp(preferences: prefs)
+    app.web = page.web
+    app.notesBridge = try XCTUnwrap(page.notesBridge)
+    app.pageReady = true
+    app.hasDisplayedData = true
+    app.recoveryChecked = true
+    try page.run("""
+      await loadPackageNotes();
+      const pkg = {id:'formula:demo',type:'formula',name:'demo',direct:true,version:'1'};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      document.querySelector('.package-button').click();
+      document.querySelector('[data-note-action="edit"]').click();
+      const editor = document.querySelector('.note-editor');
+      editor.value = 'first';
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+      """)
+    app.installingAppUpdate = true
+    try page.wait { app.notesBridge?.relaunchDrafts == [["formula:demo","first"]] }
+    try page.run("""
+      const input = document.querySelector('.note-editor');
+      input.value = 'latest';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      window.captureRelaunchView = () => new Promise(resolve =>
+        setTimeout(() => resolve({drafts:[]}), 1400));
+      return true;
+      """)
+    try page.wait { app.notesBridge?.relaunchDrafts == [["formula:demo","latest"]] }
+    var calls = 0
+    app.captureViewForRelaunch(build: "14") { calls += 1 }
+    try page.wait { calls == 1 }
+    XCTAssertEqual(app.takeRelaunchView(build: "14")?["drafts"] as? [[String]], [["formula:demo","latest"]])
+    try page.run("await new Promise(resolve=>setTimeout(resolve,500)); return true;")
+    XCTAssertEqual(calls, 1)
+    XCTAssertNil(app.takeRelaunchView(build: "14"))
+    app.pageReady = false
+    app.captureViewForRelaunch(build: "14") { calls += 1 }
+    try page.wait { calls == 2 }
+    app.finishAppUpdate(offerAction: .keep)
+    XCTAssertNil(app.notesBridge?.relaunchDrafts)
+    XCTAssertNil(app.takeRelaunchView(build: "14"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("notes.json").path))
+  }
+
   func testRelaunchWaitsForNoteWritesAndKeepsFailedDrafts() throws {
     let page = try WebTestPage()
     try page.run("""

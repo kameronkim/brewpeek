@@ -124,6 +124,7 @@ extension DesktopApp {
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    preferences.removeObject(forKey: Self.relaunchKey)
     runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
@@ -147,17 +148,21 @@ extension DesktopApp {
   }
 
   private func readRelaunchView(build: String, resume: @escaping () -> Void) {
-    guard pageReady, hasDisplayedData, !webRecovery.isRecovering else { resume(); return }
     var finished = false
     let finish: (Record?) -> Void = { [weak self] view in
       guard !finished else { return }
       finished = true
-      if let self, self.installingAppUpdate, let view,
-        PropertyListSerialization.propertyList(view, isValidFor: .binary) {
-        self.preferences.set(["build": build, "saved": Date(), "view": view], forKey: Self.relaunchKey)
-      }
-      resume()
+      defer { resume() }
+      guard let self, self.installingAppUpdate else { return }
+      let snapshot: Record
+      if let view, PropertyListSerialization.propertyList(view, isValidFor: .binary) {
+        snapshot = view
+      } else if let drafts = self.notesBridge?.relaunchDrafts, !drafts.isEmpty {
+        snapshot = ["drafts": drafts]
+      } else { return }
+      self.preferences.set(["build": build, "saved": Date(), "view": snapshot], forKey: Self.relaunchKey)
     }
+    guard pageReady, hasDisplayedData, !webRecovery.isRecovering else { finish(nil); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(nil) }
     web.callAsyncJavaScript("return await window.captureRelaunchView()", arguments: [:], in: nil, in: .page) {
       finish((try? $0.get()) as? Record)

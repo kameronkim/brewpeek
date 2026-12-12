@@ -31,6 +31,7 @@ window.setAppUpdateVersion = function (version, offerID, enabled, installing = f
   appInstallButton.textContent = installing ? 'Updating…' : 'Update';
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;
+    if (installing) backUpRelaunchDrafts();
     syncActionAvailability();
   }
 };

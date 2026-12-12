@@ -391,7 +391,7 @@ $('packages').addEventListener('click', (event) => {
 });
 window.captureRelaunchView = async function () {
   while (pendingNoteWrites.size) await Promise.allSettled(pendingNoteWrites);
-  const drafts = Array.from(noteDrafts, ([id, draft]) => [id, draft.text]);
+  const drafts = currentNoteDrafts();
   const { x, y, anchors } = captureInventoryView(3);
   const { query, filter, scope, category, sort, direction } = state;
   return { query, filter, scope, category, sort, direction, drafts, expanded: [...state.expanded], lastBrowseTab, securityReturnTab,

@@ -28,6 +28,16 @@ function usedByWithNotes(names) {
   return `<ul class="used-by-list">${entries.join('')}</ul>`;
 }
 
+function currentNoteDrafts() {
+  return Array.from(noteDrafts, ([id, draft]) => [id, draft.text]);
+}
+
+function backUpRelaunchDrafts() {
+  if (installingAppUpdate && notesBridge) {
+    notesBridge.postMessage({action: 'relaunchDrafts', drafts: currentNoteDrafts()}).catch(() => {});
+  }
+}
+
 const singleLineNote = text => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
 
 function packageNoteFields(p) {
@@ -136,6 +146,7 @@ async function savePackageNote(id, text) {
     if (saved) packageNotes.set(id, saved);
     else packageNotes.delete(id);
     noteDrafts.delete(id);
+    backUpRelaunchDrafts();
   } finally {
     pendingNoteWrites.delete(write);
   }
@@ -165,6 +176,7 @@ $('packages').addEventListener('input', event => {
   if (event.target.dataset.noteAction !== 'input') return;
   const id = event.target.closest('.detail-row').previousElementSibling.dataset.key;
   noteDrafts.get(id).text = event.target.value;
+  backUpRelaunchDrafts();
 });
 
 $('packages').addEventListener('click', async event => {
@@ -187,6 +199,7 @@ $('packages').addEventListener('click', async event => {
   if (!draft) return;
   if (action === 'cancel') {
     noteDrafts.delete(id);
+    backUpRelaunchDrafts();
     refreshNoteEditor(id);
     selectNoteControl(id, 'edit');
     return;

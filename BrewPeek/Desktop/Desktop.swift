@@ -30,7 +30,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   let output: URL
   let preferences: UserDefaults
   lazy var sparkle = SparkleAppUpdater()
-  var installingAppUpdate = false { didSet { syncAppUpdateControls() } }
+  var installingAppUpdate = false {
+    didSet {
+      if installingAppUpdate != oldValue { notesBridge?.relaunchDrafts = installingAppUpdate ? [] : nil }
+      syncAppUpdateControls()
+    }
+  }
   weak var appInstallButton: NSButton?
   var lastAppUpdateControls: AppUpdateControls?
   lazy var appUpdates = AppUpdateCheck(
