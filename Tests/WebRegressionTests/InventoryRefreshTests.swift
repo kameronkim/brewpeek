@@ -278,7 +278,7 @@ final class InventoryRefreshTests: XCTestCase {
   }
 
   func testRelaunchPositionWaitsForFilteredRowsUnlessUserNavigates() throws {
-    for scenario in ["notes", "security", "both", "scroll"] {
+    for scenario in ["notes", "security", "both", "scroll", "modifier", "page"] {
       let page = try WebTestPage()
       try page.run("""
         const formulae = Array.from({length:100}, (_,i) => ({
@@ -290,6 +290,10 @@ final class InventoryRefreshTests: XCTestCase {
         const saved = {query:scenario==='security'?'':'topic',filter:security?'security':'all',
           y:3500,anchors:[{key:'formula:tool50',top:250}]};
         setInventory(data,{relaunchView:saved});
+        if (scenario==='modifier' || scenario==='page') {
+          const key = scenario==='page' ? 'PageDown' : 'Shift';
+          document.body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+        }
         if (scenario==='scroll') {
           scrollTo(0,0);
           await new Promise(resolve=>setTimeout(resolve,80));
@@ -304,7 +308,7 @@ final class InventoryRefreshTests: XCTestCase {
           refreshPackageNotes();
         }
         const target = document.querySelector('[data-key="formula:tool50"]');
-        assert(target && (scenario==='scroll' ? scrollY===0 :
+        assert(target && (scenario==='scroll' ? scrollY===0 : scenario==='page' ? scrollY<1000 :
           Math.abs(target.getBoundingClientRect().top-250)<2), scenario);
         return true;
         """, arguments: ["scenario":scenario])

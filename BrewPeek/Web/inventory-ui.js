@@ -138,7 +138,12 @@ let pendingRelaunchPosition = null;
 function cancelRelaunchPosition() {
   pendingRelaunchPosition = null;
 }
-for (const event of ['wheel', 'pointerdown', 'keydown', 'input']) {
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+document.addEventListener('keydown', event => {
+  if (pendingRelaunchPosition && scrollKeys.has(event.key) && !event.isComposing &&
+      !event.target.closest?.('input, textarea, select, [contenteditable]')) cancelRelaunchPosition();
+}, true);
+for (const event of ['wheel', 'pointerdown', 'input']) {
   document.addEventListener(event, cancelRelaunchPosition, {capture: true, passive: true});
 }
 window.addEventListener('scroll', () => {
