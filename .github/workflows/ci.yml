@@ -65,3 +65,9 @@ jobs:
 
       - name: Build and verify ad-hoc signature
         run: scripts/build-app.sh
+
+      - name: Verify application bundle
+        run: |
+          scripts/verify-app.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "- Bundle size: $(du -sh dist/BrewPeek.app | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code -- Package.resolved

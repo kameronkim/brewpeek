@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+app=dist/BrewPeek.app/Contents
+resources="$app/Resources"
+plist="$app/Info.plist"
+
+for binary in "$app/MacOS/BrewPeek" "$app/MacOS/BrewPeekAskpass" "$app/Frameworks/Sparkle.framework/Sparkle"; do
+  [[ -x "$binary" ]] || { echo "Missing executable: $binary" >&2; exit 1; }
+  xcrun lipo -verify_arch arm64 "$binary"
+done
+for file in BrewPeek/Web/*; do
+  cmp "$file" "$resources/${file##*/}"
+done
+for locale in en ko; do
+  cmp "BrewPeek/Resources/$locale.lproj/Localizable.strings" "$resources/$locale.lproj/Localizable.strings"
+done
+[[ -s "$resources/Assets.car" ]] || { echo "Missing compiled assets" >&2; exit 1; }
+
+/usr/bin/python3 - "$plist" <<'PY'
+import base64, plistlib, re, sys
+from pathlib import Path
+
+info = plistlib.loads(Path(sys.argv[1]).read_bytes())
+version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[1-9][0-9]*", build):
+    sys.exit("Invalid app version or build number")
+if info["CFBundleIdentifier"] != "com.kameronkim.brewpeek":
+    sys.exit("Unexpected bundle identifier")
+if info["SUFeedURL"] != "https://raw.githubusercontent.com/kameronkim/brewpeek/main/appcast.xml":
+    sys.exit("Unexpected Sparkle feed")
+if info["SURequireSignedFeed"] is not True or info["SUVerifyUpdateBeforeExtraction"] is not True:
+    sys.exit("Sparkle signature verification must be enabled")
+if len(base64.b64decode(info["SUPublicEDKey"], validate=True)) != 32:
+    sys.exit("Invalid Sparkle public key")
+print(f"BrewPeek {version} (build {build}) · arm64")
+PY
