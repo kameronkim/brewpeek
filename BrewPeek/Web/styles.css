@@ -1733,10 +1733,8 @@ html,
 .note-editor {
   display: block;
   width: 100%;
-  min-height: 4em;
   margin-bottom: 7px;
   padding: 7px;
-  resize: vertical;
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);

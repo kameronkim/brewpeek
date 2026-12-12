@@ -28,12 +28,14 @@ function usedByWithNotes(names) {
   return `<ul class="used-by-list">${entries.join('')}</ul>`;
 }
 
+const singleLineNote = text => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+
 function packageNoteFields(p) {
   const id = key(p), note = packageNotes.get(id), draft = noteDrafts.get(id);
   const former = formerNotes(p);
   let content;
   if (draft) {
-    content = `<textarea class="note-editor" data-note-action="input" aria-label="My note for ${esc(p.name)}" maxlength="300"${draft.saving ? ' readonly' : ''}>${esc(draft.text)}</textarea>
+    content = `<input type="text" class="note-editor" data-note-action="input" aria-label="My note for ${esc(p.name)}" maxlength="300" value="${esc(draft.text)}"${draft.saving ? ' readonly' : ''}>
       <button class="subtle-btn" data-note-action="save" aria-disabled="${draft.saving}">Save</button>
       <button class="subtle-btn" data-note-action="cancel" aria-disabled="${draft.saving}">Cancel</button>
       ${draft.error ? `<p role="alert">${esc(draft.error)}</p>` : ''}`;
@@ -139,6 +141,26 @@ async function savePackageNote(id, text) {
   }
 }
 
+$('packages').addEventListener('keydown', event => {
+  const input = event.target;
+  if (input.dataset.noteAction !== 'input' || event.isComposing || event.keyCode === 229) return;
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  if (input.readOnly || event.repeat || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+  const action = event.key === 'Enter' ? 'save' : 'cancel';
+  input.parentElement.querySelector(`[data-note-action="${action}"]`).click();
+});
+
+$('packages').addEventListener('paste', event => {
+  const input = event.target;
+  if (input.dataset.noteAction !== 'input' || input.readOnly || !event.clipboardData) return;
+  const text = event.clipboardData.getData('text/plain');
+  const line = singleLineNote(text);
+  if (line === text) return;
+  event.preventDefault();
+  document.execCommand('insertText', false, line);
+});
+
 $('packages').addEventListener('input', event => {
   if (event.target.dataset.noteAction !== 'input') return;
   const id = event.target.closest('.detail-row').previousElementSibling.dataset.key;
@@ -157,7 +179,7 @@ $('packages').addEventListener('click', async event => {
   }
   if (draft?.saving) return;
   if (action === 'edit') {
-    noteDrafts.set(id, {text: packageNotes.get(id) || '', saving: false});
+    noteDrafts.set(id, {text: singleLineNote(packageNotes.get(id) || ''), saving: false});
     refreshNoteEditor(id);
     selectNoteControl(id, 'input');
     return;

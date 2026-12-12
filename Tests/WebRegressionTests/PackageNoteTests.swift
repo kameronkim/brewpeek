@@ -47,7 +47,7 @@ final class PackageNoteTests: XCTestCase {
       row(jq.id).querySelector('button').click();
       const edit = text => {
         detail(jq.id).querySelector('[data-note-action="edit"]').click();
-        const input = detail(jq.id).querySelector('textarea');
+        const input = detail(jq.id).querySelector('.note-editor');
         input.value = text; input.dispatchEvent(new Event('input',{bubbles:true}));
         detail(jq.id).querySelector('[data-note-action="save"]').click();
       };
@@ -95,6 +95,43 @@ final class PackageNoteTests: XCTestCase {
       return true;
       """)
     XCTAssertTrue(page.messages.values.isEmpty)
+  }
+
+  func testSingleLineNoteEditingAndKeyboardActions() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
+    _ = try store.save(id: "formula:demo", text: "one\ntwo")
+    let page = try WebTestPage(notesDirectory: directory)
+    try page.run(#"""
+      await loadPackageNotes();
+      const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      document.querySelector('.package-button').click();
+      const edit = () => document.querySelector('[data-note-action="edit"]').click();
+      const keypress = (key, options={}) => document.querySelector('.note-editor').dispatchEvent(
+        new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
+      edit();
+      const input = document.querySelector('.note-editor');
+      assert(input.type==='text' && input.value==='one two' && input.maxLength===300, 'One line edit');
+      keypress('Enter',{isComposing:true});
+      keypress('Enter',{shiftKey:true});
+      assert(input.isConnected && !input.readOnly, 'Ignore composing and modified Enter');
+      keypress('Escape');
+      assert(document.querySelector('.note-value').textContent==='one\ntwo', 'Cancel preserves original');
+      edit();
+      const editor=document.querySelector('.note-editor');
+      editor.select();
+      const paste=new Event('paste',{bubbles:true,cancelable:true});
+      Object.defineProperty(paste,'clipboardData',{value:{getData:()=>'메모\r\n"two" <clip>'}});
+      editor.dispatchEvent(paste);
+      assert(editor.value==='메모 "two" <clip>', 'Paste with spaces');
+      keypress('Enter');
+      await Promise.all([...pendingNoteWrites]);
+      assert(packageNotes.get(pkg.id)===editor.value, 'Enter saves pasted text');
+      return true;
+      """#)
+    XCTAssertEqual(try store.read()["formula:demo"], "메모 \"two\" <clip>")
   }
 
   func testNoteSearchPatchesUnchangedRowsAndRefreshesMembership() throws {
@@ -148,7 +185,7 @@ final class PackageNoteTests: XCTestCase {
         row.querySelector('button').click();
         const detail = row.nextElementSibling;
         detail.querySelector('[data-note-action="edit"]').click();
-        const editor = detail.querySelector('textarea');
+        const editor = detail.querySelector('.note-editor');
         editor.value = row.dataset.key.startsWith('formula:') ? '초안 <clip>' : 'Saved cask';
         editor.dispatchEvent(new Event('input', {bubbles:true}));
       }
@@ -168,9 +205,9 @@ final class PackageNoteTests: XCTestCase {
       setInventory(data, {relaunchView:saved});
       await loadPackageNotes();
       setInventory(data);
-      const editor = document.querySelector('#formula textarea');
+      const editor = document.querySelector('#formula .note-editor');
       assert(editor.value === '초안 <clip>' && !editor.readOnly && !document.querySelector('clip'), 'Editable escaped draft');
-      assert(!document.querySelector('#cask textarea'), 'Completed save stays saved');
+      assert(!document.querySelector('#cask .note-editor'), 'Completed save stays saved');
       document.querySelector('#formula [data-note-action="cancel"]').click();
       assert(document.querySelector('#formula .note-value').textContent === 'Original', 'Cancel keeps original');
       return true;

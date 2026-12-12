@@ -45,7 +45,7 @@ function captureInventoryFocus(element = document.activeElement) {
     uninstall: element.hasAttribute('data-uninstall'),
     versions: element.hasAttribute('data-version-cleanup'),
     noteAction: element.dataset.noteAction,
-    selection: element.matches('textarea[data-note-action]') ? [element.selectionStart, element.selectionEnd] : null,
+    selection: element.matches('.note-editor') ? [element.selectionStart, element.selectionEnd] : null,
     sort: element.dataset.sort,
     section: element.closest('.section')?.id
   };
@@ -72,7 +72,7 @@ function restoreInventoryFocus(focus) {
   }
   if (!element || element.disabled || !element.getClientRects().length) return;
   element.focus({ preventScroll: true });
-  if (focus.selection && element.matches('textarea')) element.setSelectionRange(...focus.selection);
+  if (focus.selection && element.matches('.note-editor')) element.setSelectionRange(...focus.selection);
 }
 function captureInventoryView(maxAnchors = Infinity) {
   const view = { x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus() };

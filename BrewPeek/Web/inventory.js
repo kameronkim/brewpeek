@@ -415,7 +415,7 @@ function applyRelaunchView(saved) {
       if (!Array.isArray(entry)) continue;
       const [id, text] = entry;
       if (!installed.has(id) || typeof text !== 'string' || text.length > 300) continue;
-      noteDrafts.set(id, {text, saving: false});
+      noteDrafts.set(id, {text: singleLineNote(text), saving: false});
       state.expanded.add(id);
     }
   }
