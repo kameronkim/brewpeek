@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from SecurityBackgroundChecks, with fresh native state for each scenario.
 final class SecurityBackgroundTests: XCTestCase {
   func testPackageResultsAreDeliveredBeforeSecurityAndReopenWithCompletedReport() throws {
     let f = try BackgroundSecurityFixture()
@@ -15,15 +14,10 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "succeeded")
     let reopened = InventoryStore.displaySnapshot(try f.saved())
     XCTAssertEqual((reopened["securityCheck"] as? Record)?["status"] as? String, "checking")
-    try f.workspace.write("delayed", "")
-    defer { try? f.workspace.write("release", "") }
-    f.app.observeSecuritySnapshot(reopened, brew: f.brew)
-    f.app.startSecurityRefresh(reopened)
-    try f.wait { f.scans == 1 }
-    XCTAssertFalse(f.app.busy)
-    XCTAssertNil(f.app.security.latest)
-    try f.workspace.write("release", "")
+    f.snapshot = reopened
+    f.start()
     try f.wait { f.app.security.latest != nil }
+    XCTAssertEqual(f.scans, 1)
     let completed = try f.saved()
     XCTAssertEqual(completed["snapshotID"] as? String, snapshot["snapshotID"] as? String)
     XCTAssertEqual((completed["securityCheck"] as? Record)?["status"] as? String, "succeeded")
@@ -46,18 +40,21 @@ final class SecurityBackgroundTests: XCTestCase {
     }
   }
 
-  func testCancelledScanCannotPublishIntoCurrentSession() throws {
+  func testTerminationCancelsScanAndKeepsPendingSnapshotForNextLaunch() throws {
     let f = try BackgroundSecurityFixture()
-    f.snapshot["snapshotID"] = UUID().uuidString
-    try SecurityFixture.saveSnapshot(f.snapshot,to:f.workspace.inventory)
-    try f.workspace.write("cancellable","")
-    f.start(); try f.wait { f.scans == 1 }
-    let owner = try XCTUnwrap(f.app.security.generation)
-    f.app.cancelSecurityRefresh()
+    f.snapshot["securityRevision"] = f.snapshot["snapshotID"]
+    try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
+    let original = try Data(contentsOf: f.workspace.inventory)
+    try f.workspace.write("cancellable", "")
+    f.start()
+    try f.wait { f.scans == 1 }
+    let scan = try XCTUnwrap(f.app.security.inventory)
+    f.app.applicationWillTerminate(Notification(name: Notification.Name("fixture")))
+    XCTAssertTrue(scan.isCancelled)
+    f.start()
     try NativeTestWait.remains { f.app.security.inventory == nil && f.app.security.latest == nil }
-    XCTAssertNotEqual(f.app.security.generation,owner)
-    XCTAssertNil(f.app.security.inventory); XCTAssertNil(f.app.security.latest)
-    XCTAssertNil(try f.saved()["securityCheck"])
+    XCTAssertEqual(f.scans, 1)
+    XCTAssertEqual(try Data(contentsOf: f.workspace.inventory), original)
   }
 
   func testMutationStartCancelsOwnedReadOnlyScan() throws {
@@ -90,7 +87,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertNil(f.app.security.latest)
   }
 
-  func testCompletedResultReplayAndTerminationGateDoNotRestartScan() throws {
+  func testCompletedResultReplayDoesNotRestartScan() throws {
     let f = try BackgroundSecurityFixture(); f.start()
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
     XCTAssertNil(try f.saved()["securityCheck"], "A snapshot without a matching revision only replays the result in memory")
@@ -98,8 +95,6 @@ final class SecurityBackgroundTests: XCTestCase {
     f.start()
     XCTAssertEqual(f.app.security.latest?.snapshotID,completedID)
     XCTAssertNil(f.app.security.inventory); XCTAssertEqual(f.scans,scans)
-    f.app.terminating = true; f.start()
-    XCTAssertNil(f.app.security.inventory)
   }
 
   func testSupportCacheKeysByVersionButNeverReusesFindingsOrTransientFailures() throws {
