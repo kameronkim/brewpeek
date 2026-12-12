@@ -79,6 +79,7 @@ final class AppUpdateCheck {
       self.checking = false
       self.manualRequested = false
       guard self.cacheKey() == key else {
+        self.retryOnRefresh = true
         self.offeredRelease = nil
         completed(.unavailable, notify)
         return
