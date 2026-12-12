@@ -115,7 +115,7 @@ function updateSecurityFindings(check) {
   const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
   securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
   securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security') state.filter = lastBrowseTab;
+  if (!securityReviewCount && state.filter === 'security' && check?.status !== 'checking') state.filter = lastBrowseTab;
 }
 function securityDetail(p) {
   if (p.type !== 'formula') return '';
@@ -220,8 +220,8 @@ function section(type, items) {
 function refreshSecurityFilter() {
   const button = $('security-filter');
   const count = securityReviewCount;
-  button.hidden = count === 0;
-  button.textContent = `Security review · ${count}`;
+  button.hidden = count === 0 && state.filter !== 'security';
+  button.textContent = count ? `Security review · ${count}` : 'Security review';
 }
 function refreshInventoryControls() {
   refreshSecurityFilter();
@@ -278,12 +278,15 @@ function renderPackageList(searchOnly = false) {
       : (state.filter === 'formula' || state.filter === 'security' || scope === 'leaf' || scope === 'dependency')
         ? ['formula']
         : ['formula', 'cask'];
-  $('packages').innerHTML = allMatchCount
+  const checking = state.filter === 'security' && brewData.securityCheck?.status === 'checking';
+  $('packages').innerHTML = checking
+    ? '<p class="empty" role="status">Checking formulae…</p>'
+    : allMatchCount
     ? `<p class="empty scope-empty">No matching direct installs.
          <button type="button" class="subtle-btn" id="show-all-matches">Show ${allMatchCount} ${allMatchCount === 1 ? 'match' : 'matches'} in all installs</button></p>`
     : visibleTypes.map((t) => section(t, filtered.filter((p) => p.type === t))).join('');
   $('results').textContent =
-    filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
+    checking ? '' : filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
     .querySelectorAll('[data-filter]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === state.filter)));
@@ -451,13 +454,18 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   // Do not reset for setInventory: revisiting a snapshot must not revive queued calls.
   lastSecurityDeliverySequence = deliverySequence;
   const view = captureInventoryView();
-  brewData.securityCheck = report;
   const previousFilter = state.filter;
+  const wasChecking = brewData.securityCheck?.status === 'checking';
+  brewData.securityCheck = report;
   updateSecurityFindings(report);
   const visible = new Set([...document.querySelectorAll('.package-row')].map(row => row.dataset.key));
   const filtered = state.filter === 'security'
     ? allPackages.filter(p => matches(p, state.query.trim().toLowerCase(), 'all')) : null;
-  if (state.filter !== previousFilter || (filtered && (filtered.length !== visible.size || filtered.some(p => !visible.has(key(p))))))
+  const reviewChanged = filtered && (
+    wasChecking || report?.status === 'checking' ||
+    filtered.length !== visible.size || filtered.some(p => !visible.has(key(p)))
+  );
+  if (state.filter !== previousFilter || reviewChanged)
     render();
   else {
     patchSecurityRows();
