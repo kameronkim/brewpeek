@@ -15,9 +15,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var security = SecurityScanState() {
-    didSet { if oldValue.inventory !== security.inventory { syncAppUpdateControls() } }
-  }
+  var security = SecurityScanState()
   // Workers wait for cancelled commands before mutating Homebrew. UI delivery never holds this group.
   let securityCommands = DispatchGroup()
   var securityDeliverySequence = 0

@@ -11,7 +11,7 @@ struct AppUpdateControls: Equatable {
 extension DesktopApp {
   var homebrewBlocksAppUpdate: Bool {
     auxiliaryBusy || operation.phase != .idle || operation.hasPlan || operation.requestID != nil ||
-      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty || security.inventory != nil
+      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty
   }
 
   var appUpdateControls: AppUpdateControls {
@@ -83,7 +83,26 @@ extension DesktopApp {
   func installAppUpdate(offerID: String) {
     let state = appUpdateControls
     guard state.canInstall, let release = state.release, state.offerID == offerID, let key = appUpdates.offerKey else { return }
+    prepareForAppUpdate { [weak self] in
+      guard let self else { return }
+      guard self.appUpdateControls.offerID == offerID, !self.homebrewBlocksAppUpdate else {
+        self.finishAppUpdate(offerAction: .keep)
+        return
+      }
+      self.startAppInstallation(release, key: key)
+    }
+  }
+
+  func prepareForAppUpdate(_ start: @escaping () -> Void) {
     installingAppUpdate = true
+    security.pauseForRefresh()
+    securityCommands.notify(queue: .main) { [weak self] in
+      guard let self, self.installingAppUpdate, !self.terminating else { return }
+      start()
+    }
+  }
+
+  private func startAppInstallation(_ release: AppRelease, key: String) {
     do {
       try sparkle.install(release, offerKey: key) { [weak self] action in
         self?.finishAppUpdate(offerAction: action)
@@ -99,6 +118,7 @@ extension DesktopApp {
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }
     if webRecovery.isRecovering { reloadTerminatedWebContentIfReady() }
     else if pageReady { loadReport() }

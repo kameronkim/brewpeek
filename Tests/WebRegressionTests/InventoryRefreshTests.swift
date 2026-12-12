@@ -125,7 +125,7 @@ final class InventoryRefreshTests: XCTestCase {
     try verifyBlocked(true)
     app.operation = PackageOperationState()
     app.security.inventory = Inventory(brew: "/usr/bin/false")
-    try verifyBlocked(true)
+    try verifyBlocked(false)
     app.security.inventory = nil
     app.openingApps.insert("cask:demo")
     try verifyBlocked(true)
