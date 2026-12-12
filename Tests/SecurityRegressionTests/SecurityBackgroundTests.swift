@@ -58,13 +58,26 @@ final class SecurityBackgroundTests: XCTestCase {
 
   func testMutationStartCancelsOwnedReadOnlyScan() throws {
     let f = try BackgroundSecurityFixture()
-    try f.workspace.write("cancellable",""); f.start()
-    try f.wait { f.scans == 1 }
+    try f.workspace.write("stubborn", "")
+    f.start()
+    let ready = f.workspace.root.appendingPathComponent("ready")
+    func pid() -> Int32? {
+      (try? String(contentsOf: ready, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+    try f.wait { pid() != nil }
+    let child = try XCTUnwrap(pid())
+    let scan = try XCTUnwrap(f.app.security.inventory)
     _ = f.app.beginPackagePreparation(requestID:"mutation-test")
     XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:"mutation-test"))
     XCTAssertNil(f.app.security.inventory)
     XCTAssertTrue(f.app.operation.isExecuting)
-    XCTAssertFalse(f.commands.contains { ["upgrade","install","uninstall"].contains(String($0.split(separator:" ").first ?? "")) })
+    XCTAssertTrue(scan.isCancelled)
+    XCTAssertEqual(kill(child, 0), 0, "UI must return while the command still ignores TERM")
+    let stopped = expectation(description: "Mutation worker can proceed after scanner exit")
+    f.app.securityCommands.notify(queue: .main) { stopped.fulfill() }
+    wait(for: [stopped], timeout: 3)
+    XCTAssertEqual(kill(child, 0), -1)
+    XCTAssertNil(f.app.security.latest)
   }
 
   func testCompletedResultReplayAndTerminationGateDoNotRestartScan() throws {

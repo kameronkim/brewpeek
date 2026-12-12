@@ -18,6 +18,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var security = SecurityScanState() {
     didSet { if oldValue.inventory !== security.inventory { syncAppUpdateControls() } }
   }
+  // Workers wait for cancelled commands before mutating Homebrew. UI delivery never holds this group.
+  let securityCommands = DispatchGroup()
   var securityDeliverySequence = 0
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
@@ -209,6 +211,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
     DispatchQueue.global(qos: .userInitiated).async {
       do {
+        self.securityCommands.wait()
         try inventory.generate(output: destination)
         try InventoryStore.migrateLegacy(to: destination)
         DispatchQueue.main.async {
@@ -446,6 +449,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     security.reset(context: security.context)
     reportLoadID = nil
     collectingInventory?.cancel()
+    securityCommands.wait()
     operation.control?.cancelAndWait()
   }
 }

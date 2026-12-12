@@ -153,6 +153,7 @@ extension DesktopApp {
             return self.beginPreparedUpdate(fresh, requestID: requestID)
           }
           guard let closedApps else { return }
+          self.securityCommands.wait()
           var result = try engine.execute(fresh, quitApps: closedApps) { event in
             var event = event
             event["requestID"] = requestID

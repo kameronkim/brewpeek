@@ -45,6 +45,7 @@ extension DesktopApp {
             return self.beginPackageExecution(record: fresh.record, requestID: requestID)
           }
           guard shouldStart else { return }
+          self.securityCommands.wait()
           let task = RemovalTask(fresh)
           try RemovalTaskStore.save(task, at: destination)
           var result = try removal.execute(fresh) { event in
@@ -156,6 +157,7 @@ extension DesktopApp {
             return self.beginPackageExecution(record: fresh.record, requestID: requestID)
           }
           guard shouldStart else { return }
+          self.securityCommands.wait()
           var result = try removal.executeCleanup(fresh) { event in
             var event = event
             event["requestID"] = requestID

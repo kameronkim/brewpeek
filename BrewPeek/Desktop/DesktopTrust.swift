@@ -31,6 +31,7 @@ extension DesktopApp {
             return true
           }
           guard allowed else { return }
+          self.securityCommands.wait()
           storedID = try InventoryStore.beginSecurityRecheck(revision: revision, at: destination)
           for target in blocked {
             let result = try process.command(["trust", "--" + target.type, target.name])

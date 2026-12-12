@@ -32,6 +32,7 @@ extension DesktopApp {
             return self.beginPackageExecution(record: record, requestID: requestID)
           }
           guard shouldStart else { return }
+          self.securityCommands.wait()
           var result = try cleanup.execute(fresh, selected: selected) { event in
             var event = event
             event["requestID"] = requestID

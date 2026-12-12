@@ -31,14 +31,18 @@ final class Inventory {
   private var cancelled = false
   private var currentProcess: Process?
   init(brew: String) { self.brew = brew }
-  func cancel() {
+  func cancel(waitForExit: Bool = true) {
     processLock.lock()
     cancelled = true
     let task = currentProcess
     if let task, task.isRunning { task.terminate() }
     processLock.unlock()
-    // App termination must not leave the current read-only command running.
-    if let task, task.isRunning {
+    guard let task, task.isRunning else { return }
+    if !waitForExit {
+      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.2) {
+        if task.isRunning { kill(task.processIdentifier, SIGKILL) }
+      }
+    } else {
       let deadline = ProcessInfo.processInfo.systemUptime + 0.2
       while task.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
         Thread.sleep(forTimeInterval: 0.01)

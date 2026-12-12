@@ -16,7 +16,7 @@ struct SecurityScanState {
   mutating func reset(context: SecuritySnapshotContext? = nil) {
     let old = inventory
     self = SecurityScanState(context: context)
-    old?.cancel()
+    old?.cancel(waitForExit: false)
   }
 
   mutating func begin(_ context: SecuritySnapshotContext) -> UUID {
@@ -110,8 +110,10 @@ extension DesktopApp {
     security.inventory = inventory
     let version = (snapshot["environment"] as? Record)?["brewVersion"] as? String
     let destination = output
+    securityCommands.enter()
     DispatchQueue.global(qos: .utility).async {
       let report = FormulaSecurity.check(inventory: inventory, supportCache: FormulaSecurity.supportCache, brewVersion: version)
+      self.securityCommands.leave()
       // A deferred scan starts with the snapshot ID as its revision. Trust changes replace it.
       do {
         try InventoryStore.saveSecurity(report, snapshotID: context.id, revision: context.revision ?? context.id,

@@ -21,7 +21,7 @@ final class BackgroundSecurityFixture {
           if test -f unsupported; then echo 'Unknown command: vulns' >&2; exit 1; fi
           echo 'Output --json findings and scan'; echo 'coverage as JSON' ;;
         vulns)
-          touch scan-started
+          if test -f stubborn; then trap "" TERM; echo $$ > ready; exec /bin/sleep 5; fi
           if test -f cancellable; then exec /bin/sleep 3; fi
           while test -f delayed && test ! -f release; do /bin/sleep 0.02; done
           echo '{"findings":[],"checked":1,"complete":true,"skipped_formulae":[],"outdated_without_sbom":[],"unscanned_formulae":{}}' ;;
