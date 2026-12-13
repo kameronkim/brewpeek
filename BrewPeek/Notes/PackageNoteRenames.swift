@@ -5,30 +5,37 @@ extension Inventory {
   /// Verify candidate pairs against the owning Tap's rename table before showing a note.
   func formerNoteIDs(in installed: InstalledPackageInfo, notesFile: URL?) -> [String: [String]] {
     guard let notesFile, let notes = try? PackageNotes(file: notesFile).read(), !notes.isEmpty else { return [:] }
-    let installedIDs = Set(installed.formulae.map { "formula:" + $0.fullName } + installed.casks.map { "cask:" + $0.fullName })
-    let orphanIDs = Set(notes.keys).subtracting(installedIDs)
-    guard !orphanIDs.isEmpty else { return [:] }
+    let packages = installed.formulae.map(\.identity) + installed.casks.map(\.identity)
+    let installedIDs = Set(packages.map(\.id))
+    let orphans = Dictionary(grouping: notes.keys.filter { !installedIDs.contains($0) }
+      .compactMap { HomebrewPackageName(id: $0) }, by: { $0 })
+    guard !orphans.isEmpty else { return [:] }
 
+    // Alternate official spellings need no rename lookup. Keep the original note keys.
+    var result: [String: [String]] = [:]
+    for package in packages {
+      if let matches = orphans[package] { result[package.id] = matches.map(\.id).sorted() }
+    }
+    let current = Set(packages)
     struct Pair: Encodable {
       let type, tap, old, new, oldID, newID: String
     }
     var pairs: [Pair] = []
-    func consider(_ raw: Record, type: String, name: String, fullName: String, formerNames: Any?) {
-      guard let tap = raw["tap"] as? String, HomebrewPackageName.isValid(tap),
-        tap.split(separator: "/").count == 2, !name.contains("/"),
+    func consider(_ raw: Record, package: HomebrewPackageName, formerNames: Any?) {
+      guard let tap = raw["tap"] as? String, tap == package.tap,
         let formerNames = formerNames as? [String] else { return }
-      let official = type == "formula" ? "homebrew/core" : "homebrew/cask"
-      guard fullName == tap + "/" + name || (tap == official && fullName == name) else { return }
-      let prefix = type + ":" + (fullName == name ? "" : tap + "/")
       for old in Set(formerNames) {
-        let token = old.hasPrefix(tap + "/") ? String(old.dropFirst(tap.count + 1)) : old
-        guard !token.contains("/"), HomebrewPackageName.isValid(token), orphanIDs.contains(prefix + token) else { continue }
-        pairs.append(Pair(type: type, tap: tap, old: token, new: name, oldID: prefix + token, newID: type + ":" + fullName))
+        let previous = HomebrewPackageName(type: package.type, fullName: old.contains("/") ? old : tap + "/" + old)
+        guard package.sharesTap(with: previous), !current.contains(previous) else { continue }
+        for note in orphans[previous] ?? [] {
+          pairs.append(Pair(type: package.type, tap: tap, old: note.token, new: package.token,
+            oldID: note.id, newID: package.id))
+        }
       }
     }
-    for f in installed.formulae { consider(f.raw, type: "formula", name: f.name, fullName: f.fullName, formerNames: f.raw["oldnames"]) }
-    for c in installed.casks { consider(c.raw, type: "cask", name: c.name, fullName: c.fullName, formerNames: c.raw["old_tokens"]) }
-    guard !pairs.isEmpty, let encoded = try? JSONEncoder().encode(pairs).base64EncodedString() else { return [:] }
+    for f in installed.formulae { consider(f.raw, package: f.identity, formerNames: f.raw["oldnames"]) }
+    for c in installed.casks { consider(c.raw, package: c.identity, formerNames: c.raw["old_tokens"]) }
+    guard !pairs.isEmpty, let encoded = try? JSONEncoder().encode(pairs).base64EncodedString() else { return result }
     let script = """
       require "json"
       pairs = JSON.parse("\(encoded)".unpack1("m0"))
@@ -44,8 +51,7 @@ extension Inventory {
       puts JSON.generate(matches)
       """
     guard let output = try? run("/usr/bin/env", ["HOMEBREW_DEV_CMD_RUN=1", brew, "ruby", "-e", script], timeout: 10),
-      let indices = try? JSONDecoder().decode([Int].self, from: Data(output.utf8)) else { return [:] }
-    var result: [String: [String]] = [:]
+      let indices = try? JSONDecoder().decode([Int].self, from: Data(output.utf8)) else { return result }
     for index in Set(indices) where pairs.indices.contains(index) {
       let pair = pairs[index]
       result[pair.newID, default: []].append(pair.oldID)

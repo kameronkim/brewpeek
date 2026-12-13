@@ -13,10 +13,7 @@ struct PackageNotes {
   }
 
   func save(id: String, text: String) throws -> String {
-    let parts = id.split(separator: ":", maxSplits: 1)
-    guard parts.count == 2, ["formula", "cask"].contains(parts[0]),
-      HomebrewPackageName.isValid(String(parts[1])), text.utf16.count <= 300
-    else { throw InventoryError(message: "Invalid package note.") }
+    guard HomebrewPackageName(id: id) != nil, text.utf16.count <= 300 else { throw InventoryError(message: "Invalid package note.") }
     return try HomebrewOperationLock.withLock(
       at: file, lockName: ".package-notes.lock", busyError: "Another note is being saved. Try again."
     ) {

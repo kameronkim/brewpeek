@@ -24,9 +24,6 @@ final class TrustTestFixture {
     app = DesktopApp(output:w.inventory); app.recoveryChecked = true
   }
   deinit { app.cancelSecurityRefresh(); app.operation.control?.cancelAndWait() }
-  func setStates(_ state:String) throws {
-    try workspace.write("states",String(decoding:JSONSerialization.data(withJSONObject:Dictionary(uniqueKeysWithValues:keys.map { ($0,state) })),as:UTF8.self))
-  }
   var commands:[[String]] {
     let log = (try? String(contentsOf:workspace.root.appendingPathComponent("commands"),encoding:.utf8)) ?? ""
     return log.split(separator:"\n").compactMap { try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [String] }

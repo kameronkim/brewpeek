@@ -33,7 +33,6 @@ private final class UpdateFixture {
   }
 }
 
-/// Migrated from UpdateChecks, with a fresh command fixture for each independent scenario.
 final class UpdateCollectionTests: XCTestCase {
   func testCaskCategoriesFromInstalledAppBundles() throws {
     let fixture = try UpdateFixture()
@@ -124,6 +123,41 @@ final class UpdateCollectionTests: XCTestCase {
     XCTAssertNil(selfUpdating["availableVersion"] as? String)
     XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertEqual(Array(f.workspace.commands.prefix(3)), ["update --quiet", "outdated --json=v2", "info --json=v2 --installed"])
+  }
+
+  func testTapIdentitySurvivesCollectionAndReloadWithoutGuessingBareCaskUpdates() throws {
+    let f = try UpdateFixture()
+    let info: Record = [
+      "formulae": [["name": "alpha", "full_name": "homebrew/core/alpha", "installed": [["version": "1"]]]],
+      "casks": [["token": "sample", "tap": "vendor/tools", "installed": "1"],
+                ["token": "sample", "full_token": "other/apps/sample", "installed": "1"]]
+    ]
+    func collect() throws -> Record {
+      let snapshot = try f.inventory.collect(refreshMetadata: false, installedInfo: info)
+      return try InventoryStore.decode(JSONSerialization.data(withJSONObject: snapshot))
+    }
+    let snapshot = try collect()
+    let formula = try XCTUnwrap((snapshot["formulae"] as? [Record])?.first)
+    XCTAssertEqual(formula["id"] as? String, "formula:homebrew/core/alpha")
+    XCTAssertEqual(formula["availableVersion"] as? String, "1.0_1")
+    let casks = try XCTUnwrap(snapshot["casks"] as? [Record])
+    XCTAssertEqual(casks.first?["id"] as? String, "cask:vendor/tools/sample")
+    XCTAssertTrue(casks.allSatisfy { $0["availableVersion"] as? String == nil })
+    try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[{"name":"other/apps/sample","current_version":"2"}]}"#)
+    let refreshed = try XCTUnwrap(try collect()["casks"] as? [Record])
+    XCTAssertEqual(refreshed.compactMap { $0["availableVersion"] as? String == nil ? nil : $0["id"] as? String },
+      ["cask:other/apps/sample"])
+  }
+
+  func testInconsistentPackageNameOrTapIsRejectedBeforeUse() throws {
+    for fullName in ["other/tools/demo", "vendor/tools/unrelated", "demo"] {
+      let row: Record = ["name": "demo", "full_name": fullName, "tap": "vendor/tools", "installed": []]
+      XCTAssertThrowsError(try Inventory.validateInstalledInfo(["formulae": [row], "casks": []]))
+      let cached: Record = ["type": "formula", "name": "demo", "id": "formula:" + fullName,
+                            "version": "1", "tap": "vendor/tools"]
+      let snapshot: Record = ["formulae": [cached], "casks": [], "taps": [], "environment": ["updated": "now"]]
+      XCTAssertThrowsError(try InventoryStore.decode(JSONSerialization.data(withJSONObject: snapshot)))
+    }
   }
 
   func testDirectCaskRequiresAnExplicitInstallationReceipt() throws {

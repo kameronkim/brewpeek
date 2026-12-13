@@ -29,6 +29,7 @@ struct RemovalTask: Codable {
   let id: String
   let root: SavedRemovalPackage
   var dependencies: [SavedRemovalPackage]
+  var packages: [UpgradePackage] { [root.package] + dependencies.map(\.package) }
   init(_ plan: PackageRemovalPlan) {
     schemaVersion = 1
     id = UUID().uuidString
@@ -40,18 +41,38 @@ enum RemovalTaskStore {
   static func url(for inventory: URL) -> URL {
     inventory.deletingLastPathComponent().appendingPathComponent("pending-removal.json")
   }
+  // Called under the package operation lock. Only malformed records are moved aside.
   static func load(at inventory: URL) throws -> RemovalTask? {
     let file = url(for: inventory)
-    guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-    let task = try JSONDecoder().decode(RemovalTask.self, from: Data(contentsOf: file))
+    let data: Data
+    do {
+      data = try Data(contentsOf: file)
+    } catch CocoaError.fileReadNoSuchFile {
+      return nil
+    }
+    let decoder = JSONDecoder()
+    if let task = try? decoder.decode(RemovalTask.self, from: data), valid(task) {
+      return task
+    }
+    // A newer app may use a different payload. Leave that task for its owner.
+    struct Header: Decodable { let schemaVersion: Int }
+    if let header = try? decoder.decode(Header.self, from: data), header.schemaVersion > 1 {
+      throw InventoryError(message: "The saved cleanup task requires a newer version of BrewPeek.")
+    }
+    let backup = file.deletingLastPathComponent()
+      .appendingPathComponent("pending-removal.invalid-\(UUID().uuidString).json")
+    try FileManager.default.moveItem(at: file, to: backup)
+    NSLog("Set aside an invalid cleanup record as %@", backup.lastPathComponent)
+    return nil
+  }
+
+  private static func valid(_ task: RemovalTask) -> Bool {
     let packages = [task.root] + task.dependencies
-    guard task.schemaVersion == 1, UUID(uuidString: task.id) != nil,
-      ["formula", "cask"].contains(task.root.type),
-      task.dependencies.allSatisfy({ $0.type == "formula" }),
-      packages.allSatisfy({ HomebrewPackageName.isValid($0.fullName) && !$0.current.isEmpty }),
-      Set(packages.map { $0.package.id }).count == packages.count
-    else { throw InventoryError(message: "The saved cleanup task has an invalid format.") }
-    return task
+    return task.schemaVersion == 1 && UUID(uuidString: task.id) != nil
+      && ["formula", "cask"].contains(task.root.type)
+      && task.dependencies.allSatisfy { $0.type == "formula" }
+      && packages.allSatisfy { HomebrewPackageName.isValid($0.fullName) && $0.package.identity.token == $0.name && !$0.current.isEmpty }
+      && Set(packages.map(\.package.identity)).count == packages.count
   }
   static func save(_ task: RemovalTask, at inventory: URL) throws {
     let file = url(for: inventory)
@@ -135,7 +156,7 @@ struct CleanupPlan {
 }
 extension PackageRemoval {
   func checkHomebrewIdle(control: UpgradePreparation) throws {
-    let response = try engine.dependencyProjection(
+    let response = try engine.process.inspectMetadata(
       #"""
       require "json"
       busy = Dir.glob((HOMEBREW_LOCKS/"*.lock").to_s).filter_map do |path|
@@ -167,7 +188,7 @@ extension PackageRemoval {
   func recoveryResult(_ task: RemovalTask, control: UpgradePreparation = UpgradePreparation())
     throws -> Record
   {
-    let installed = try engine.installed(control: control)
+    let installed = try engine.installed(control: control).retainingIDs(of: task.packages)
     let rootGone = !installed.contains { $0.id == task.root.package.id }
     let rows = ([task.root] + task.dependencies).map { saved -> Record in
       var row = saved.package.record
@@ -189,48 +210,19 @@ extension PackageRemoval {
     throws -> CleanupPlan
   {
     try checkHomebrewIdle(control: control)
-    let installed = try engine.installed(control: control)
+    let installed = try engine.installed(control: control).retainingIDs(of: task.packages)
     guard !installed.contains(where: { $0.id == task.root.package.id }) else {
       throw InventoryError(
         message:
           "The selected package is still installed. Retry its uninstall before dependency cleanup.")
     }
-    let unchangedNames = task.dependencies.filter { saved in
-      installed.contains {
-        $0.id == saved.package.id && $0.current == saved.current && $0.receipt == saved.receipt
-      }
-    }.map(\.fullName)
-    let eligible = Set(
-      try eligibleDependencies(
-        package: task.root.package,
-        scope: unchangedNames, control: control))
-    var targets: [UpgradePackage] = []
-    var kept: [Record] = []
-    for saved in task.dependencies {
-      guard let actual = installed.first(where: { $0.id == saved.package.id }) else { continue }
-      let unchanged = actual.current == saved.current && actual.receipt == saved.receipt
-      if unchanged && eligible.contains(actual.fullName) {
-        var package = actual
-        package.reason = "Unused dependency"
-        package.relationship = "No longer needed after removing " + task.root.name
-        targets.append(package)
-      } else {
-        var row = actual.record
-        row["status"] = "Kept"
-        row["outcome"] = "kept"
-        row["message"] =
-          unchanged
-          ? "Still required, directly installed, pinned, or excluded by Homebrew."
-          : "Installation changed since the original confirmation."
-        row["actualVersion"] = actual.current.joined(separator: ", ")
-        kept.append(row)
-      }
-    }
-    return CleanupPlan(task: task, packages: targets, kept: kept)
+    let review = try reviewDependencies(
+      of: task.root.package, confirmed: task.dependencies.map(\.package), installed: installed,
+      control: control)
+    return CleanupPlan(task: task, packages: review.targets, kept: review.kept)
   }
   func executeCleanup(_ plan: CleanupPlan, event: @escaping (Record) -> Void) throws -> Record {
     var log = UpdateLogBuffer()
-    var activity = PackageActivityBuffer()
     let exit: Int32
     if plan.packages.isEmpty {
       exit = 0
@@ -241,23 +233,11 @@ extension PackageRemoval {
           uniqueKeysWithValues: plan.packages.map { ($0.id, "Removing unused dependency…") }),
         "processed": 0,
       ])
-      let command = try engine.command(
-        ["uninstall", "--formula"]
-          + (plan.packages.contains { $0.current.count > 1 } ? ["--force"] : [])
-          + plan.packages.map(\.argument),
-        environmentOverrides: ["HOMEBREW_NO_AUTOREMOVE": "1"]
-      ) { line in
-        log.append(line + "\n")
-        if let batch = activity.append(line + "\n") {
-          event(["kind": "activity", "line": batch])
-        }
-      }
-      if let batch = activity.flush() { event(["kind": "activity", "line": batch]) }
-      exit = command.0
+      exit = try runUninstall(Self.formulaUninstallArguments(plan.packages), log: &log, event: event)
     }
     event(["kind": "verifying"])
     let installed: [UpgradePackage]
-    do { installed = try engine.installed() } catch {
+    do { installed = try engine.installed().retainingIDs(of: plan.task.packages) } catch {
       log.append("\n" + error.localizedDescription)
       let rows = ([plan.task.root] + plan.task.dependencies).map { saved -> Record in
         var row = saved.package.record

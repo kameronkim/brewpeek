@@ -52,31 +52,7 @@ extension DesktopApp {
         let resultID = request["resultID"] as? String else { return }
       reopenUpdatedApp(token: token, resultID: resultID)
     case "quitUpdateApps":
-      guard let token = request["token"] as? String,
-        let requestID = request["requestID"] as? String, requestID == operation.requestID,
-        case let .update(plan)? = operation.plan, token == plan.token,
-        token == operation.blockedUpdateToken
-      else { return }
-      let apps = matchingRunningApps(for: plan.packages).filter {
-        $0.app.processIdentifier != ProcessInfo.processInfo.processIdentifier
-      }
-      var declined: [String] = []
-      for (app, packageID, path) in apps {
-        let bundleID = app.bundleIdentifier
-        if !app.terminate() {
-          declined.append(app.localizedName ?? "App")
-        } else if let bundleID {
-          operation.quitRequests[app] = QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID)
-        }
-      }
-      sendUpdate([
-        "kind": "appQuitRequested", "requestID": requestID,
-        "message": apps.isEmpty
-          ? "The apps are no longer running. Retry to continue."
-          : declined.isEmpty
-            ? "Quit requested. Save any open work and wait for the apps to close, then retry."
-            : "Some apps could not be asked to quit. Close them manually, then retry.",
-      ])
+      requestAppQuit(request, runningApps: matchingRunningApps)
     case "startTrust":
       guard let token = request["token"] as? String, case let .trust(plan)? = operation.plan,
         token == plan.token else { return }
@@ -132,7 +108,7 @@ extension DesktopApp {
 
   private func startUpdate(_ plan: UpgradePlan, requestID: String) {
     operation.requestID = requestID
-    let active = runningApps(for: plan.packages)
+    let active = matchingRunningApps(for: plan.packages)
     guard active.isEmpty else {
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
       return
@@ -195,7 +171,7 @@ extension DesktopApp {
       _ = finishPreparation(requestID)
       return nil
     }
-    let active = runningApps(for: plan.packages)
+    let active = matchingRunningApps(for: plan.packages)
     guard active.isEmpty else {
       guard finishPreparation(requestID) else { return nil }
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
@@ -210,18 +186,55 @@ extension DesktopApp {
     return closedApps
   }
 
-  /// Retain the approved plan so Retry rechecks it instead of requesting approval again.
-  private func reportRunningUpdateApps(_ names: [String], plan: UpgradePlan, requestID: String) {
-    operation.plan = .update(plan)
-    operation.blockedUpdateToken = plan.token
+  typealias RunningCask = (app: NSRunningApplication, packageID: String, path: String)
+
+  func requestAppQuit(_ request: Record, runningApps: ([UpgradePackage]) -> [RunningCask]) {
+    guard let requestID = request["requestID"] as? String, requestID == operation.requestID,
+      case let .update(plan)? = operation.plan, request["token"] as? String == plan.token,
+      let prompt = operation.quitPrompt, request["quitToken"] as? String == prompt.token
+    else { return }
+    let active = runningApps(plan.packages)
+    // NSRunningApplication equality distinguishes relaunches even if a PID or path is reused.
+    if !active.isEmpty, Set(active.map(\.app)) != prompt.apps {
+      reportRunningUpdateApps(active, plan: plan, requestID: requestID, changed: true)
+      return
+    }
+    operation.quitPrompt = nil
+    var manual: [RunningCask] = []
+    for target in active {
+      let (app, packageID, path) = target
+      let bundleID = app.bundleIdentifier
+      if app.processIdentifier == ProcessInfo.processInfo.processIdentifier || !app.terminate() {
+        manual.append(target)
+      } else if let bundleID {
+        operation.quitRequests[app] = QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID)
+      }
+    }
+    // A successful terminate() only confirms that the request was sent.
     sendUpdate([
+      "kind": "appQuitRequested", "requestID": requestID, "retryUpdateToken": plan.token,
+      "quitStatus": active.isEmpty ? "closed" : manual.isEmpty ? "requested" : "manual",
+      "runningApps": runningAppNames(manual),
+    ])
+  }
+
+  /// Retain the approved plan so Retry rechecks it instead of requesting approval again.
+  private func reportRunningUpdateApps(
+    _ apps: [RunningCask], plan: UpgradePlan, requestID: String, changed: Bool = false
+  ) {
+    let names = runningAppNames(apps)
+    operation.plan = .update(plan)
+    let prompt = PackageOperationState.QuitPrompt(apps: Set(apps.map(\.app)))
+    operation.quitPrompt = prompt
+    sendUpdate([
+      "quitToken": prompt.token, "runningAppsChanged": changed, "runningAppCount": prompt.apps.count,
       "kind": "error", "runningApps": names, "retryUpdateToken": plan.token,
       "message": "Close these apps before updating, then retry: " + names.joined(separator: ", "),
       "requestID": requestID,
     ])
   }
 
-  private func matchingRunningApps(for packages: [UpgradePackage]) -> [(app: NSRunningApplication, packageID: String, path: String)] {
+  private func matchingRunningApps(for packages: [UpgradePackage]) -> [RunningCask] {
     let targets = packages.filter { $0.type == "cask" }.flatMap { package in
       package.apps.compactMap { path in
         CaskApps.AppIdentity(path: path).map { (id: package.id, path: path, identity: $0) }
@@ -236,9 +249,15 @@ extension DesktopApp {
   }
 
   func runningApps(for packages: [UpgradePackage]) -> [String] {
-    Array(Set(matchingRunningApps(for: packages).map {
+    runningAppNames(matchingRunningApps(for: packages))
+  }
+
+  private func runningAppNames(_ apps: [RunningCask]) -> [String] {
+    Dictionary(grouping: apps) {
       $0.app.localizedName ?? $0.app.bundleURL?.deletingPathExtension().lastPathComponent ?? "App"
-    })).sorted()
+    }.map { name, instances in
+      instances.count == 1 ? name : "\(name) (\(instances.count))"
+    }.sorted()
   }
   private func permitClose() -> Bool {
     if let update = operation.updateQuit, let id = operation.requestID {

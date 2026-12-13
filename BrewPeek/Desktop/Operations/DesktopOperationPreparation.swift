@@ -3,7 +3,7 @@ import Cocoa
 extension DesktopApp {
   func cancelUpdatePreparation() {
     if operation.isPreparing || !busy { operation.quitRequests.removeAll() }
-    operation.blockedUpdateToken = nil
+    operation.quitPrompt = nil
     if operation.isPreparing {
       // Keep ownership until the worker acknowledges cancellation; do not admit another task yet.
       operation.cancelledRequestID = operation.requestID

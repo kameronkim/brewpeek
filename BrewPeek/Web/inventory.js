@@ -98,8 +98,9 @@ function compare(a, b) {
   const v = packageCollator.compare(String(get(a)), String(get(b)));
   return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
 }
-function field(label, content, wide = false) {
-  return `<div class="detail-field${wide === 'full' ? ' full' : wide ? ' wide' : ''}"><dt>${label}</dt><dd>${content}</dd></div>`;
+function field(label, content, wide = false, name) {
+  const marker = name ? ` data-field="${esc(name)}"` : '';
+  return `<div class="detail-field${wide === 'full' ? ' full' : wide ? ' wide' : ''}"${marker}><dt>${label}</dt><dd>${content}</dd></div>`;
 }
 // Security findings come only from Homebrew's Formula scanner, independently of update availability.
 const formulaIdentity = name => name.replace(/^homebrew\/core\//, '');
@@ -136,7 +137,7 @@ function securityDetail(p) {
     const url = 'https://osv.dev/vulnerability/' + encodeURIComponent(item.id);
     content += `<div class="security-entry"><strong><a href="${esc(url)}">${esc(item.id)}</a> · <span data-severity="${esc(item.severity)}">${esc(item.severity)}</span></strong></div>`;
   }
-  return field('SECURITY · HOMEBREW', content, true);
+  return field('SECURITY · HOMEBREW', content, true, 'security');
 }
 const deprecationReasons = new Map([
   ['deprecated_upstream', 'Deprecated by the upstream project.'],
@@ -180,7 +181,7 @@ function detail(p) {
     field('DEPENDENCIES', list(p.dependencies)) +
     field('USED BY · INSTALLED FORMULAE', usedByWithNotes(p.usedBy)) +
     field('DISK USAGE', size(p.size)) +
-    field('INSTALLED PATH', p.paths?.map((path, i) => finderLink(path, 'paths', i)).join('<br>') || '—', true) + securityDetail(p);
+    field('INSTALLED PATH', p.paths?.map((path, i) => finderLink(path, 'paths', i)).join('<br>') || '—', true);
   if (p.type === 'cask') {
     fields += field(
       'ACTUAL APP',
@@ -197,7 +198,8 @@ function detail(p) {
       'full'
     );
   }
-  fields += packageNoteFields(p);
+  // Append delayed findings below the editor so they do not push a draft out of view.
+  fields += packageNoteFields(p) + securityDetail(p);
   const disabled = packageActionsUnavailable() ? ' disabled' : '';
   const actions = p.type === 'cask' || p.direct === true
     ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}"${disabled}>Uninstall</button>`
@@ -458,9 +460,7 @@ function patchSecurityRows() {
     const detailRow = row.nextElementSibling;
     if (detailRow.hidden) continue;
     const fields = detailRow.querySelector('dl');
-    const previous = [...fields.querySelectorAll('.detail-field')].find(
-      field => field.querySelector('dt').textContent === 'SECURITY · HOMEBREW'
-    );
+    const previous = fields.querySelector('[data-field="security"]');
     const content = securityDetail(p);
     if (previous) {
       if (content) previous.outerHTML = content;
@@ -487,8 +487,14 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   if (needsRender)
     render();
   else {
+    const editorTop = visibleNoteEditorTop(view.focus);
     patchSecurityRows();
     refreshInventoryControls();
+    // A new badge can wrap the package name above a visible editor.
+    if (editorTop !== null) {
+      view.anchors = [];
+      view.y = scrollY + view.focus.element.getBoundingClientRect().top - editorTop;
+    }
   }
   restoreInventoryView(view);
 };

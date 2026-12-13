@@ -57,14 +57,7 @@ extension DesktopApp {
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
           result["retryKeys"] = [fresh.package.id]
-          var command = [
-            removal.engine.inventory.brew, "uninstall",
-            fresh.package.type == "cask" ? "--cask" : "--formula",
-          ]
-          if fresh.package.type == "formula" && fresh.package.current.count > 1 {
-            command.append("--force")
-          }
-          command.append(fresh.package.argument)
+          let command = [removal.engine.inventory.brew] + fresh.uninstallArguments
           result["command"] =
             "HOMEBREW_NO_AUTOREMOVE=1 "
             + command

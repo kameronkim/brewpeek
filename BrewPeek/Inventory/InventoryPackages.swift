@@ -2,15 +2,17 @@ import Foundation
 
 struct InstalledFormulaInfo {
   let raw: Record
-  let name: String
-  let fullName: String
+  let identity: HomebrewPackageName
+  var name: String { identity.token }
+  var fullName: String { identity.fullName }
   let receipts: [Record]
   let versions: [String]
 }
 struct InstalledCaskInfo {
   let raw: Record
-  let name: String
-  let fullName: String
+  let identity: HomebrewPackageName
+  var name: String { identity.token }
+  var fullName: String { identity.fullName }
   let versions: [String]
 }
 struct InstalledPackageInfo {
@@ -53,35 +55,30 @@ extension Inventory {
     func invalid() -> InventoryError {
       InventoryError(message: "Homebrew returned incomplete installed package information.")
     }
-    func validIdentifier(_ value: Any?) -> Bool {
-      guard let text = value as? String, !text.isEmpty else { return false }
-      return HomebrewPackageName.isValid(text)
-    }
     guard let formulae = info["formulae"] as? [Record], let casks = info["casks"] as? [Record]
     else { throw invalid() }
-    var identities = Set<String>()
+    var identities = Set<HomebrewPackageName>()
+    func identity(_ record: Record, type: String, field: String) throws -> HomebrewPackageName {
+      guard let name = record[field] as? String,
+        let package = HomebrewPackageName(type: type, name: name,
+          fullName: record["full_" + field], tap: record["tap"]),
+        identities.insert(package).inserted else { throw invalid() }
+      return package
+    }
     let validatedFormulae = try formulae.map { formula -> InstalledFormulaInfo in
-      guard validIdentifier(formula["name"]),
-        let name = formula["name"] as? String,
-        validIdentifier(formula["full_name"] ?? name),
-        let receipts = formula["installed"] as? [Record],
-        receipts.allSatisfy({ ($0["version"] as? String)?.isEmpty == false }),
-        identities.insert("formula:" + (formula["full_name"] as? String ?? name)).inserted
+      guard let receipts = formula["installed"] as? [Record],
+        receipts.allSatisfy({ ($0["version"] as? String)?.isEmpty == false })
       else { throw invalid() }
       return InstalledFormulaInfo(
-        raw: formula, name: name, fullName: formula["full_name"] as? String ?? name,
+        raw: formula, identity: try identity(formula, type: "formula", field: "name"),
         receipts: receipts, versions: receipts.compactMap { $0["version"] as? String })
     }
     let validatedCasks = try casks.map { cask -> InstalledCaskInfo in
-      guard validIdentifier(cask["token"]), let token = cask["token"] as? String,
-        validIdentifier(cask["full_token"] ?? token),
-        identities.insert("cask:" + (cask["full_token"] as? String ?? token)).inserted
-      else { throw invalid() }
       let versions = cask["installed"] as? [String]
         ?? (cask["installed"] as? String).map { [$0] }
       guard let versions, versions.allSatisfy({ !$0.isEmpty }) else { throw invalid() }
       return InstalledCaskInfo(
-        raw: cask, name: token, fullName: cask["full_token"] as? String ?? token, versions: versions)
+        raw: cask, identity: try identity(cask, type: "cask", field: "token"), versions: versions)
     }
     return InstalledPackageInfo(formulae: validatedFormulae, casks: validatedCasks)
   }
@@ -126,13 +123,12 @@ extension Inventory {
     let name = item.name
     let receipts = item.receipts
     let versions = item.versions
-    let id = "formula:" + item.fullName
     sizeRequests.append(
       InventorySizeRequest(
         path: cellar + "/" + name, metadata: ["installed": receipts],
         force: invalidateSize))
     var record: Record = [
-      "id": id,
+      "id": item.identity.id,
       "name": name, "displayName": name, "version": versions.joined(separator: ", "),
       "installedVersions": versions,
       "availableVersion": nullable(availableVersion),
@@ -155,7 +151,6 @@ extension Inventory {
   ) -> Record {
     let cask = item.raw
     let name = item.name
-    let id = "cask:" + item.fullName
     let installation: Record = [
       "installed": cask["installed"] ?? null,
       "installedTime": cask["installed_time"] ?? null,
@@ -202,7 +197,7 @@ extension Inventory {
     let names = cask["name"] as? [String] ?? [name]
     let category = appCategories.count > 1 ? "Other" : (appCategories.first ?? "Other")
     var record: Record = [
-      "id": id,
+      "id": item.identity.id,
       "name": name, "displayName": names.joined(separator: " / "), "version": version,
       "availableVersion": nullable(availableVersion),
       "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,

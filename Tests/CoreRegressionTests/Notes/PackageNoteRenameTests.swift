@@ -2,6 +2,21 @@ import XCTest
 @testable import BrewPeek
 
 final class PackageNoteRenameTests: XCTestCase {
+  func testOfficialSpellingChangesRetainNotesWithoutConsultingAnotherTap() throws {
+    let w = try CoreWorkspace(), notes = PackageNotes(file: w.url("notes.json"))
+    for id in ["formula:demo", "formula:other/tools/demo", "cask:homebrew/cask/demo"] {
+      _ = try notes.save(id: id, text: id)
+    }
+    let inventory = Inventory(brew: "/usr/bin/false")
+    let installed = try Inventory.validateInstalledInfo([
+      "formulae": [["name": "demo", "full_name": "homebrew/core/demo", "installed": []]],
+      "casks": [["token": "demo", "installed": "1"]]
+    ])
+    XCTAssertEqual(inventory.formerNoteIDs(in: installed, notesFile: notes.file), [
+      "formula:homebrew/core/demo": ["formula:demo"], "cask:demo": ["cask:homebrew/cask/demo"]
+    ])
+  }
+
   func testCollectionConfirmsSameTapRenamesAndPreservesOriginalNotes() throws {
     let w = try CoreWorkspace(), notes = PackageNotes(file: w.url("notes.json"))
     let info: Record = [

@@ -38,7 +38,7 @@ final class Inventory {
   func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? null }
   /// Use Homebrew's outdated result, including its default cask and revision rules.
   func checkUpdates(refreshMetadata: Bool = true) -> (
-    formulae: [String: String], casks: [String: String], state: Record
+    formulae: [HomebrewPackageName: String], casks: [String: String], state: Record
   ) {
     do {
       if refreshMetadata { _ = try run(brew, ["update", "--quiet"], timeout: 90) }
@@ -47,27 +47,29 @@ final class Inventory {
         throw InventoryError(
           message: NSLocalizedString("Could not read Homebrew update information.", comment: ""))
       }
-      func versions(_ value: Any?) throws -> [String: String] {
+      func versions<Key: Hashable>(_ value: Any?, key: (String) -> Key) throws -> [Key: String] {
         guard let records = value as? [Record] else {
           throw InventoryError(
             message: NSLocalizedString(
               "The Homebrew update list has an invalid format.", comment: ""))
         }
-        var versions: [String: String] = [:]
+        var versions: [Key: String] = [:]
         for record in records {
-          guard let name = record["name"] as? String, !name.isEmpty,
+          guard let name = record["name"] as? String, HomebrewPackageName.isValid(name),
             let version = record["current_version"] as? String, !version.isEmpty
           else {
             throw InventoryError(
               message: NSLocalizedString(
                 "Homebrew update version information is missing.", comment: ""))
           }
-          versions[name] = version
+          guard versions.updateValue(version, forKey: key(name)) == nil else {
+            throw InventoryError(message: "Homebrew returned duplicate update information.")
+          }
         }
         return versions
       }
       return (
-        try versions(result["formulae"]), try versions(result["casks"]),
+        try versions(result["formulae"], key: HomebrewPackageName.formula), try versions(result["casks"], key: { $0 }),
         ["status": "succeeded"]
       )
     } catch {
@@ -113,34 +115,39 @@ final class Inventory {
     let formerNotes = formerNoteIDs(in: installed, notesFile: notesFile)
     let formulae = installed.formulae
     let casks = installed.casks
-    let leaves = Set(lines(try run(brew, ["leaves"])).map(HomebrewPackageName.formulaIdentity))
+    let leaves = Set(lines(try run(brew, ["leaves"])).map(HomebrewPackageName.formula))
     let taps = lines(try run(brew, ["tap"]))
     let prefix = try run(brew, ["--prefix"])
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
+    let invalidated = Set(invalidatingSizes.compactMap { HomebrewPackageName(id: $0) })
     let formulaNames = Dictionary(grouping: formulae, by: \.name)
     let relationships = formulae.map { (formula: $0, dependencies: dependencies($0.raw)) }
-    var reverse: [String: Set<String>] = [:]
+    var reverse: [HomebrewPackageName: Set<String>] = [:]
     for (item, installedDependencies) in relationships {
       let label = (formulaNames[item.name]?.count ?? 0) > 1 ? item.fullName : item.name
       for dep in installedDependencies {
-        reverse[HomebrewPackageName.formulaIdentity(dep), default: []].insert(label)
+        reverse[.formula(dep), default: []].insert(label)
       }
     }
     var sizeRequests: [InventorySizeRequest] = []
     var formulas = relationships.map { item, installedDependencies in
-      let id = "formula:" + item.fullName
-      let identity = HomebrewPackageName.formulaIdentity(item.fullName)
+      let id = item.identity.id
+      let identity = item.identity
       return formulaRecord(
-        item, cellar: cellar, availableVersion: updates.formulae[item.fullName],
+        item, cellar: cellar, availableVersion: updates.formulae[identity],
         leaf: leaves.contains(identity), dependencies: installedDependencies,
         usedBy: reverse[identity] ?? [], noteIDs: formerNotes[id],
-        invalidateSize: invalidatingSizes.contains(id), sizeRequests: &sizeRequests)
+        invalidateSize: invalidated.contains(item.identity), sizeRequests: &sizeRequests)
     }
+    // Homebrew reports bare tokens for outdated Casks. Never assign one to two taps.
+    let caskNames = Dictionary(grouping: casks, by: \.name)
     var applications = casks.map { item in
-      let id = "cask:" + item.fullName
-      return caskRecord(item, caskroom: caskroom, availableVersion: updates.casks[item.name],
-        noteIDs: formerNotes[id], invalidateSize: invalidatingSizes.contains(id), sizeRequests: &sizeRequests)
+      let id = item.identity.id
+      let version = updates.casks[item.identity.qualifiedName]
+        ?? (caskNames[item.name]?.count == 1 ? updates.casks[item.name] : nil)
+      return caskRecord(item, caskroom: caskroom, availableVersion: version,
+        noteIDs: formerNotes[id], invalidateSize: invalidated.contains(item.identity), sizeRequests: &sizeRequests)
     }
     sizeRequests += [
       InventorySizeRequest(path: cellar, metadata: [:]),

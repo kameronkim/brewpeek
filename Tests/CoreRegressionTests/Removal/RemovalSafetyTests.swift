@@ -5,100 +5,190 @@ import XCTest
 /// Regression-checks the product projection and execution path against pinned Homebrew helpers.
 /// The upstream Ruby algorithms are pinned; all installed packages and receipts are doubles.
 final class RemovalSafetyTests: XCTestCase {
-  private struct Projection {
-    let status: Int32
-    let dependencies: [String]?
-    let blocked: [String]?
-    let diagnostic: String
-  }
-
-  private func run(_ scenario: String, afterSelection: Bool = false,
-                   capability: String = "supported") throws -> Projection {
-    let folder = "Fixtures/HomebrewAutoremove"
-    let fixture = try XCTUnwrap(Bundle.module.url(forResource: "projection_fixture", withExtension: "rb", subdirectory: folder))
-    let workspace = try CoreWorkspace()
-    var request: Record = ["type": scenario == "selected-formula" ? "formula" : "cask", "name": "remove-me"]
+  private func script(_ scenario: String, afterSelection: Bool) throws -> String {
+    let selectsFormula = scenario.hasPrefix("renamed-") || ["selected-formula", "malformed-older-runtime",
+      "missing-older-runtime", "invalid-selected-type", "invalid-dependent-type"].contains(scenario)
+    var request: Record = ["type": selectsFormula ? "formula" : "cask", "name": "remove-me"]
+    if scenario.hasPrefix("renamed-") {
+      switch scenario {
+      case "renamed-reinstalled": request["name"] = "original-lib"
+      case "renamed-unrelated": request["name"] = "old-lib"
+      default: request["name"] = "fixture/tools/remove-me"
+      }
+    }
     if scenario == "build-tool" { request = ["type": "formula", "name": "cmake"] }
     if afterSelection {
-      request["scope"] = scenario == "outside-scope" || scenario == "selected-formula" ? ["cmake"]
-        : scenario == "chain" ? ["bar", "mid", "cmake"] : ["bar", "cmake"]
+      request["scope"] = scenario == "outside-scope" || selectsFormula ? ["cmake"]
+        : scenario == "chain" ? ["bar", "mid", "cmake"]
+        : scenario == "same-external" ? ["vendor/tools/bar", "cmake"] : ["bar", "cmake"]
     }
     let encoded = try JSONSerialization.data(withJSONObject: request).base64EncodedString()
-    let script = PackageRemoval.dependencyScript.replacingOccurrences(of: "PAYLOAD", with: "\"" + encoded + "\"")
-    try workspace.write("projection.rb", script)
+    return PackageRemoval.dependencyScript.replacingOccurrences(of: "PAYLOAD", with: "\"" + encoded + "\"")
+  }
+
+  private func project(_ cases: [(String, Bool)], capability: String, reinstalled: Bool = false) throws
+    -> (status: Int32, rows: [Record], diagnostic: String)
+  {
+    let fixture = try XCTUnwrap(Bundle.module.url(forResource: "projection_fixture", withExtension: "rb",
+      subdirectory: "Fixtures/HomebrewAutoremove"))
+    let workspace = try CoreWorkspace()
+    let inputs = try cases.map { name, after in
+      [name, after && !reinstalled ? "after" : "before", try script(name, afterSelection: after)]
+    }
+    try workspace.json("cases.json", inputs)
     let task = Process(), stdout = Pipe(), stderr = Pipe()
     task.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BREWPEEK_TEST_RUBY"] ?? "/usr/bin/ruby")
-    task.arguments = [fixture.path, scenario, afterSelection ? "after" : "before", capability, workspace.url("projection.rb").path]
+    task.arguments = [fixture.path, "--batch", "-", capability, workspace.url("cases.json").path]
     task.standardOutput = stdout; task.standardError = stderr
     try task.run()
     let output = stdout.fileHandleForReading.readDataToEndOfFile()
     let error = stderr.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
-    let record = try? JSONSerialization.jsonObject(with: output) as? Record
-    return Projection(status: task.terminationStatus, dependencies: record?["dependencies"] as? [String],
-                      blocked: record?["blocked"] as? [String],
-                      diagnostic: String(decoding: error, as: UTF8.self))
+    let rows = try output.split(separator: 10).map { line in
+      try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line)) as? Record)
+    }
+    return (task.terminationStatus, rows, String(decoding: error, as: UTF8.self))
+  }
+
+  private func check(_ scenarios: [String], dependencies: [String] = [], blocked: [String]? = nil,
+                     phases: [Bool] = [false, true], capability: String = "supported",
+                     file: StaticString = #filePath, line: UInt = #line) throws {
+    let cases = scenarios.flatMap { name in phases.map { (name, $0) } }
+    let result = try project(cases, capability: capability)
+    XCTAssertEqual(result.status, 0, result.diagnostic, file: file, line: line)
+    XCTAssertEqual(result.rows.count, cases.count, file: file, line: line)
+    for ((scenario, after), row) in zip(cases, result.rows) {
+      let context = "\(scenario), after=\(after)"
+      XCTAssertEqual(row["dependencies"] as? [String], dependencies, context, file: file, line: line)
+      if let blocked {
+        XCTAssertEqual(row["blocked"] as? [String], blocked, context, file: file, line: line)
+      }
+    }
+  }
+
+  private func rejection(_ name: String, afterSelection: Bool = false, reinstalled: Bool = false,
+                         capability: String = "supported", file: StaticString = #filePath, line: UInt = #line) throws -> String {
+    let result = try project([(name, afterSelection)], capability: capability, reinstalled: reinstalled)
+    XCTAssertNotEqual(result.status, 0, name, file: file, line: line)
+    XCTAssertTrue(result.rows.isEmpty, name, file: file, line: line)
+    return result.diagnostic.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   func testKeptSourceBuildDependenciesAreProtected() throws {
-    for scenario in ["cask-kept", "pinned", "cleanup-excluded", "outside-scope"] {
-      for after in [false, true] {
-        let result = try run(scenario, afterSelection: after)
-        XCTAssertEqual(result.status, 0, result.diagnostic)
-        XCTAssertEqual(result.dependencies, [], "\(scenario), after=\(after)")
-      }
-    }
+    try check(["cask-kept", "pinned", "cleanup-excluded", "outside-scope"])
   }
 
   func testSafetyPassRepeatsForDependenciesOfNewlyKeptCandidates() throws {
-    for after in [false, true] {
-      XCTAssertEqual(try run("chain", afterSelection: after).dependencies, [])
-    }
+    try check(["chain"])
   }
 
   func testExistingRuntimeProtectionAndOrdinaryRemovalRemainUnchanged() throws {
-    for (scenario, expected) in [("runtime", [String]()), ("bottle", ["cmake"]), ("unused", ["bar", "cmake"])] {
+    try check(["runtime"])
+    try check(["bottle"], dependencies: ["cmake"])
+    try check(["unused"], dependencies: ["bar", "cmake"])
+  }
+
+  func testDirectInstallInAnyKegProtectsTheFormulaAndItsBuildDependencies() throws {
+    try check(["direct-older", "direct-active", "direct-both"], capability: "moved")
+    try check(["unused-both"], dependencies: ["bar", "cmake"], capability: "moved")
+  }
+
+  func testOnlyRetainedOlderKegsProtectTheirRecordedRuntimeDependencies() throws {
+    try check(["older-runtime", "older-runtime-chain"])
+    try check(["unused-older-runtime"], dependencies: ["bar", "cmake"])
+  }
+
+  func testUnmappedOlderReceiptProtectsOnlyPlausibleCleanupCandidates() throws {
+    try check(["missing-source-tap"])
+    try check(["unrelated-source-tap"], dependencies: ["cmake"])
+  }
+
+  func testCleanupRequiresEveryKegToMatchTheUninstallArgument() throws {
+    try check(["mixed-taps", "mixed-active", "split-racks", "missing-tap", "foreign-single"])
+    try check(["same-external"], dependencies: ["cmake", "vendor/tools/bar"])
+  }
+
+  func testRenamedFormulaIsProtectedAcrossInstalledVersionsAndTaps() throws {
+    let same = ["single", "primary", "older", "both", "migrated", "tap-only", "tap-only-older",
+                "chain-older", "core-migration", "core-migration-older"]
+    let distinct = ["core-collision-older", "other-tap", "other-tap-older", "other-tap-current"]
+    try check(same.map { "renamed-" + $0 }, blocked: ["bar"], phases: [false], capability: "moved")
+    try check(distinct.map { "renamed-" + $0 }, blocked: [], phases: [false], capability: "moved")
+  }
+
+  func testMigratedDependencySurvivesPreviewAndCleanupForAnyRetainedKeg() throws {
+    try check(["migrated-primary", "migrated-older", "core-migrated-primary", "core-migrated-older"],
+              dependencies: ["bar"])
+  }
+
+  func testUnresolvableMigrationStopsRemoval() throws {
+    let diagnostic = try rejection("renamed-loop")
+    XCTAssertTrue(diagnostic.contains("loop/tools/remove-me"), diagnostic)
+  }
+
+  func testFormerNameFromAnotherTapDoesNotProveReinstallation() throws {
+    try check(["renamed-unrelated"], phases: [true])
+  }
+
+  func testReinstalledFormulaOrCaskStopsThePostRemovalCheck() throws {
+    for scenario in ["selected-formula", "renamed-reinstalled", "unused"] {
+      let diagnostic = try rejection(scenario, afterSelection: true, reinstalled: true)
+      XCTAssertTrue(diagnostic.contains("installed again"), diagnostic)
+    }
+  }
+
+  func testInvalidDependencyTypeStopsFormulaRemovalWithAnActionableMessage() throws {
+    for (scenario, name) in [("invalid-selected-type", "remove-me"), ("invalid-dependent-type", "other")] {
+      let diagnostic = try rejection(scenario)
+      XCTAssertEqual(diagnostic,
+        "Could not verify dependencies. The Homebrew installation record for \(name) is invalid. No packages were removed.")
+    }
+  }
+
+  func testInvalidCaskDependencyTypeStopsPreviewAndCleanupWithThePackageName() throws {
+    for (scenario, name) in [("invalid-cask-dependency", "bar"), ("primary-invalid-type", "other"),
+                             ("invalid-pinned-type", "cmake")] {
       for after in [false, true] {
-        let result = try run(scenario, afterSelection: after)
-        XCTAssertEqual(result.status, 0, result.diagnostic)
-        XCTAssertEqual(result.dependencies, expected, "\(scenario), after=\(after)")
+        let diagnostic = try rejection(scenario, afterSelection: after)
+        let action = after ? "Dependency cleanup stopped." : "No packages were removed."
+        XCTAssertEqual(diagnostic,
+          "Could not verify dependencies. The Homebrew installation record for \(name) is invalid. \(action)")
       }
     }
+  }
+
+  func testIncompleteReceiptsOnlySuspendCompanionRemoval() throws {
+    try check(["malformed-older-runtime", "missing-older-runtime", "trailing-space", "partial-tap",
+               "single-trailing-space", "primary-missing-name"], blocked: [])
+  }
+
+  func testLegacyPrimaryReceiptUsesHomebrewDependencyFallback() throws {
+    try check(["legacy-primary"], dependencies: ["bar"])
+  }
+
+  func testUnknownOlderInstallOriginProtectsOnlyThatFormula() throws {
+    try check(["unknown-older-origin"], dependencies: ["cmake"])
   }
 
   func testExplicitlySelectedFormulaIsNotTreatedAsKept() throws {
-    for after in [false, true] {
-      let result = try run("selected-formula", afterSelection: after)
-      XCTAssertEqual(result.status, 0, result.diagnostic)
-      XCTAssertEqual(result.dependencies, ["cmake"])
-    }
+    try check(["selected-formula"], dependencies: ["cmake"])
   }
 
   func testUnavailableCaskDependencyDoesNotExpandCleanupOrHideTrustFailures() throws {
-    XCTAssertEqual(try run("missing-only").dependencies, [])
-    XCTAssertEqual(try run("missing-mixed").dependencies, ["bar"])
-    let denied = try run("untrusted")
-    XCTAssertNotEqual(denied.status, 0)
-    XCTAssertTrue(denied.diagnostic.contains("tap trust required"))
+    try check(["missing-only"], phases: [false])
+    try check(["missing-mixed"], dependencies: ["bar"], phases: [false])
+    XCTAssertTrue(try rejection("untrusted").contains("tap trust required"))
   }
 
   func testSelectedBuildToolIsBlockedWhenHomebrewProvidesBuildDependents() throws {
-    let current = try run("build-tool", capability: "moved")
-    XCTAssertEqual(current.status, 0, current.diagnostic)
-    XCTAssertEqual(current.blocked, ["bar"])
-    XCTAssertEqual(try run("build-tool").blocked, [])
-    XCTAssertEqual(try run("selected-formula", capability: "moved").blocked, [])
+    try check(["build-tool"], blocked: ["bar"], phases: [false], capability: "moved")
+    try check(["build-tool"], blocked: [], phases: [false])
   }
 
   func testMovedSafetyAPIKeepsRequiredDependenciesAndReturnsUnusedOnes() throws {
-    for after in [false, true] {
-      for (scenario, expected) in [("selected-formula", ["cmake"]), ("unused", ["bar", "cmake"]),
-                                   ("cask-kept", []), ("pinned", [])] {
-        let result = try run(scenario, afterSelection: after, capability: "moved")
-        XCTAssertEqual(result.status, 0, result.diagnostic)
-        XCTAssertEqual(result.dependencies, expected, "\(scenario), after=\(after)")
-      }
-    }
+    try check(["selected-formula"], dependencies: ["cmake"], blocked: [], capability: "moved")
+    try check(["unused"], dependencies: ["bar", "cmake"], capability: "moved")
+    try check(["cask-kept", "pinned"], capability: "moved")
   }
 
   func testExecutionChecksReceiptMatchedScopeBeforeRemovingDependencies() throws {
@@ -143,15 +233,10 @@ final class RemovalSafetyTests: XCTestCase {
   }
 
   func testUnavailableSafetyAPIDoesNotFallBackToUnsafeCandidates() throws {
-    let result = try run("unused", capability: "missing")
-    XCTAssertEqual(result.status, 0, result.diagnostic)
-    XCTAssertEqual(result.dependencies, [])
+    try check(["unused"], phases: [false], capability: "missing")
   }
 
   func testSafetyAPIExecutionFailureDoesNotReturnCandidates() throws {
-    let result = try run("cask-kept", capability: "broken")
-    XCTAssertNotEqual(result.status, 0)
-    XCTAssertNil(result.dependencies)
-    XCTAssertTrue(result.diagnostic.contains("fixture safety API failure"))
+    XCTAssertTrue(try rejection("cask-kept", capability: "broken").contains("fixture safety API failure"))
   }
 }

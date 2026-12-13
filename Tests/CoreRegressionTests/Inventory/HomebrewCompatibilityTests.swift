@@ -14,6 +14,39 @@ final class HomebrewCompatibilityTests: XCTestCase {
     XCTAssertEqual(updates.state["status"] as? String, "succeeded")
   }
 
+  func testUpgradePreviewWithHomebrewFormatter() throws {
+    let brew = try Inventory.locateBrew()
+    let script = """
+      require "utils/formatter"
+      changes = [
+        VersionChange.new(name: "head-formula", old_version: "HEAD-1234567", new_version: "latest HEAD"),
+        VersionChange.new(name: "tool", old_version: "3.0", new_version: "4.0", size: "1MB"),
+      ]
+      puts Formatter.headline("Would upgrade 2 outdated packages:")
+      puts Formatter.version_changes(changes)
+      """
+    let preview = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
+    let parsed = try Upgrade.parsePreview(preview)
+    XCTAssertEqual(parsed.names, ["head-formula", "tool"])
+    XCTAssertEqual(parsed.headTargets["head-formula"]?.to, "latest HEAD")
+  }
+
+  func testLiveRemovalProjectionPreservesDirectKegsAndTheirDependencies() throws {
+    let brew = try Inventory.locateBrew()
+    let fixture = try XCTUnwrap(Bundle.module.url(forResource: "live_projection", withExtension: "rb",
+      subdirectory: "Fixtures/HomebrewAutoremove"))
+    let setup = try String(contentsOf: fixture, encoding: .utf8)
+    let request: Record = ["type": "cask", "name": "removed",
+      "scope": ["mixed", "shared", "fixture/tools/older-runtime", "fixture/tools/core-moved",
+                "fixture/tools/unmapped", "unknown-origin", "foreign", "foreign-runtime", "unused"]]
+    let payload = try JSONSerialization.data(withJSONObject: request).base64EncodedString()
+    let script = PackageRemoval.dependencyScript.replacingOccurrences(of: "PAYLOAD", with: "\"\(payload)\"")
+    let output = try Inventory(brew: brew).run(brew, ["ruby", "-e", setup + "\n" + script])
+    let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.utf8)) as? Record)
+    XCTAssertEqual(result["dependencies"] as? [String], ["unused"])
+    XCTAssertEqual(result["blocked"] as? [String], [])
+  }
+
   func testSecurityReportFormat() throws {
     let brew = try Inventory.locateBrew()
     let inventory = Inventory(brew: brew)
@@ -43,6 +76,36 @@ final class HomebrewCompatibilityTests: XCTestCase {
     _ = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
   }
 
+  func testModernTapProjectionUsesTheCanonicalHomebrewTrustEntry() throws {
+    let request = ["formula", "cask"].map { ["id": $0 + ":fixture/tools/demo", "type": $0, "name": "fixture/tools/demo"] }
+    let payload = try JSONSerialization.data(withJSONObject: request).base64EncodedString()
+    let setup = """
+      require "trust"
+      require "keg"
+      require "cask/caskroom"
+      raise "installed keg lookup" unless Keg.respond_to?(:from_rack) && Keg.public_method_defined?(:to_path)
+      raise "installed cask lookup" unless Cask::Caskroom.respond_to?(:cask_installed?)
+      tap = Tap.fetch("fixture/tools")
+      path = HOMEBREW_LIBRARY_PATH/"trust.rb"
+      tap.define_singleton_method(:installed?) { true }
+      tap.define_singleton_method(:formula_files_by_name) { {"demo" => path} }
+      tap.define_singleton_method(:cask_files_by_name) { {"demo" => path} }
+      tap.define_singleton_method(:alias_table) { {} }
+      tap.define_singleton_method(:formula_renames) { {} }
+      tap.define_singleton_method(:remote) { "https://github.com/fixture/homebrew-tools" }
+      tap.define_singleton_method(:uses_custom_remote?) { false }
+      Homebrew::Trust.define_singleton_method(:trusted_entries) { |type| type == :formula ? ["fixture/tools/demo"] : [] }
+      Homebrew::Trust.define_singleton_method(:trusted_tap?) { |_| true }
+      Homebrew::Trust.define_singleton_method(:trust!) { |*| raise "unexpected trust change" }
+      """
+    let projection = UpgradeTrust.script.replacingOccurrences(of: "PAYLOAD", with: "\"\(payload)\"")
+    let brew = try Inventory.locateBrew()
+    let output = try Inventory(brew: brew).run(brew, ["ruby", "-e", setup + "\n" + projection])
+    let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [Record])
+    XCTAssertEqual(rows.compactMap { $0["argument"] as? String }, ["fixture/tools/demo", "fixture/tools/demo"])
+    XCTAssertEqual(rows.compactMap { $0["state"] as? String }, ["package", "tap"])
+  }
+
   func testTrustAndCleanupInterfaces() throws {
     let brew = try Inventory.locateBrew()
     let script = """
@@ -60,15 +123,9 @@ final class HomebrewCompatibilityTests: XCTestCase {
       params = Formula.instance_method(:eligible_kegs_for_cleanup).parameters
       raise "keg eligibility" unless params.include?([:key, :quiet])
 
-      # No installed targets and no mutating calls.
-      raise "autoremove" unless Utils::Autoremove.removable_formulae([], []).empty?
-      InstalledDependents.find_some_installed_dependents([], casks: [], formulae: [])
-      safety = [InstalledDependents, Utils::Autoremove].find { |mod| mod.respond_to?(:formulae_safe_to_remove) }
-      raise "missing formulae_safe_to_remove" unless safety
-      if safety == InstalledDependents
+      if InstalledDependents.respond_to?(:formulae_safe_to_remove)
         raise "build dependents" unless InstalledDependents.method(:find_installed_build_dependents).arity == 1
       end
-      raise "dependency safety" unless safety.formulae_safe_to_remove([], []).empty?
       """
     _ = try Inventory(brew: brew).run(brew, ["ruby", "-e", script])
   }

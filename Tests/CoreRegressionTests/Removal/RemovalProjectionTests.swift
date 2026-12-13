@@ -12,6 +12,7 @@ final class RemovalProjectionTests: XCTestCase {
         attr_reader :name, :full_name
         def initialize(name, pinned = false); @name = @full_name = name; @pinned = pinned; end
         def pinned?; @pinned; end
+        def possible_names; [name]; end
         def installed_runtime_formula_dependencies
           case name
           when "unused" then Formula.installed.select { |f| ["child", "shared"].include?(f.name) }
@@ -20,7 +21,14 @@ final class RemovalProjectionTests: XCTestCase {
           end
         end
         def any_installed_keg; self; end
-      def installed_kegs; [self]; end
+        def installed_kegs; [self]; end
+        def tab; self; end
+        def tap; "homebrew/core"; end
+        def installed_on_request_present?; true; end
+        def runtime_dependencies
+          installed_runtime_formula_dependencies.map { |dep| { "full_name" => dep.full_name } }
+        end
+        def installed_on_request; false; end
         def self.installed; @items ||= ["unused", "child", "shared", "pinned", "pinned-child", "unrelated"].map { |n| new(n, n == "pinned") }; end
       end
       module Formulary

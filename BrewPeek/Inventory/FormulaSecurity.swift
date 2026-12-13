@@ -85,10 +85,10 @@ enum FormulaSecurity {
       unscanned.keys.allSatisfy(HomebrewPackageName.isValid),
       unscanned.values.allSatisfy({ !$0.isEmpty }) else { return false }
     guard (report["checked"] as! NSNumber).intValue >= findings.count else { return false }
-    var identities = Set<String>()
+    var identities = Set<HomebrewPackageName>()
     return findings.allSatisfy {
       guard let name = $0["formula"] as? String, HomebrewPackageName.isValid(name),
-        identities.insert(HomebrewPackageName.formulaIdentity(name)).inserted,
+        identities.insert(.formula(name)).inserted,
         ($0["version"] as? String)?.isEmpty == false else { return false }
       return vulnerabilities($0["vulnerabilities"]) && vulnerabilities($0["patched"])
         && (!(($0["vulnerabilities"] as? [Record]) ?? []).isEmpty || !(($0["patched"] as? [Record]) ?? []).isEmpty)

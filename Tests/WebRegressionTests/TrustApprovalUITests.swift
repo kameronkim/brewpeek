@@ -10,6 +10,8 @@ final class TrustApprovalUITests: XCTestCase {
       assert(document.getElementById('start').textContent==='Trust packages','Explicit trust button');
       assert(document.getElementById('confirm-copy').textContent.includes('no package update will start'),'Separate consent copy');
       assert(!document.querySelector('#confirm-list img'),'Trust source escaped');
+      showPlan({...trustPlan,packages:[{...trustPlan.packages[0],trust:'tap'}]},false);
+      assert(document.getElementById('confirm-list').textContent.includes('Tap only'),'Distinguish trusted taps from trusted packages');
       document.getElementById('cancel').click(); return true;
       """)
     try page.wait { page.messages.values.count == 1 }

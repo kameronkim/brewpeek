@@ -21,6 +21,7 @@ module AbstractTab
   FILENAME = "INSTALL_RECEIPT.json"
 end
 class Keg
+  def name; "fixture"; end
   def initialize(path); @path = Pathname.new(path); end
   def to_path; @path.to_s; end
   def to_s; to_path; end
@@ -50,7 +51,7 @@ class Keg
 end
 class Formula
   def name; "fixture"; end
-  def full_name; "fixture"; end
+  def full_name; $state.fetch("full_name", "fixture"); end
   def pinned?; $state.fetch("pinned", false); end
   def excluded?; $state.fetch("excluded", false); end
   def head?; $state.fetch("head_spec", false); end
@@ -75,8 +76,12 @@ class Formula
   end
 end
 module Formulary
+  def self.tap_formula_name_type(ref, warn:)
+    return ["fixture", "homebrew/core", :migration] if ref == "old/tools/fixture"
+    ["fixture", ref.rpartition("/").first, nil]
+  end
   def self.factory(name)
-    raise "unknown fixture formula" unless name == "fixture"
+    raise "unknown fixture formula" unless ["fixture", "homebrew/core/fixture"].include?(name)
     Formula.new
   end
 end
