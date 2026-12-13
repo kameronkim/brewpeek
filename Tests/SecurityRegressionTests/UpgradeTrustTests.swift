@@ -114,7 +114,7 @@ final class UpgradeTrustTests: XCTestCase {
     let f = try TrustTestFixture(), plan = try f.requiredPlan()
     let before = try Data(contentsOf:f.workspace.root.appendingPathComponent("states"))
     XCTAssertTrue(f.commands.allSatisfy { $0.first == "ruby" })
-    f.app.operation.plan = .trust(plan)
+    f.present(plan)
     f.app.handleUpdate(["action":"startTrust","token":"wrong","requestID":"bad"])
     XCTAssertTrue(f.writes.isEmpty)
     f.app.handleUpdate(["action":"cancel"])

@@ -159,14 +159,14 @@ final class InventoryRefreshTests: XCTestCase {
     app.installAppUpdate(offerID: originalID)
     XCTAssertFalse(app.installingAppUpdate)
     app.auxiliaryBusy = false
-    app.operation.phase = .preparing
+    _ = app.operation.beginPreparation(requestID: "preview")
     try verifyBlocked(true)
-    app.operation.requestID = "awaiting confirmation"
-    app.operation.phase = .idle
+    app.operation.publishPlan(.update(UpgradePlan(selected: [], packages: [], excluded: [])), requestID: "preview")
     try verifyBlocked(true)
-    app.operation.phase = .running
+    _ = app.operation.beginPreparation(requestID: "confirmed", rechecking: true)
+    XCTAssertTrue(app.operation.beginExecution("confirmed"))
     try verifyBlocked(true)
-    app.operation = PackageOperationState()
+    XCTAssertTrue(app.operation.complete("confirmed"))
     app.security.inventory = Inventory(brew: "/usr/bin/false")
     try verifyBlocked(false)
     app.security.inventory = nil

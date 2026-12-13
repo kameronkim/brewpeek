@@ -3,7 +3,7 @@ import Cocoa
 extension DesktopApp {
   /// This is the sole trust-writing path, reached only through the dedicated confirmation token.
   func startUpdateTrust(_ plan: UpgradeTrustPlan, requestID: String) {
-    let control = beginPackagePreparation(requestID: requestID, operation: "trust")
+    guard let control = operation.beginPreparation(requestID: requestID, operation: "trust") else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       let revision = UUID().uuidString
@@ -18,15 +18,13 @@ extension DesktopApp {
           let approved = Set(plan.targets.map(\.fingerprint))
           guard blocked.allSatisfy({ approved.contains($0.fingerprint) }) else {
             DispatchQueue.main.async {
-              self.publishPackagePlan(.trust(UpgradeTrustPlan(keys: plan.keys, brew: plan.brew, targets: blocked)), requestID: requestID, changed: true)
+              self.operation.publishPlan(.trust(UpgradeTrustPlan(keys: plan.keys, brew: plan.brew, targets: blocked)), requestID: requestID, changed: true)
             }
             return
           }
           let allowed = self.authorizeMutation {
-            guard self.isCurrentPreparation(requestID) else { _ = self.finishPreparation(requestID); return false }
+            guard self.operation.beginTrustWrite(requestID) else { return false }
             displayed = self.invalidateSecurityForTrustChange(revision: revision)
-            self.operation.phase = .running
-            self.operation.control = nil
             self.sendUpdate(["kind": "trusting", "requestID": requestID])
             return true
           }
@@ -42,8 +40,7 @@ extension DesktopApp {
         }
         guard trusted else { return }
         DispatchQueue.main.async {
-          guard self.operation.requestID == requestID else { return }
-          self.operation.phase = .idle
+          guard self.operation.finishTrustWrite(requestID) else { return }
           self.prepareUpdate(keys: plan.keys, requestID: requestID, brew: plan.brew)
           self.refreshSecurityAfterTrustChange(displayed, storedID: storedID, revision: revision, brew: plan.brew)
         }

@@ -22,7 +22,13 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
-  var operation = PackageOperationState() { didSet { syncAppUpdateControls() } }
+  private(set) lazy var operation = PackageOperationCoordinator(
+    output: output,
+    availabilityChanged: { [weak self] in self?.syncAppUpdateControls() },
+    sendUpdate: { [weak self] event in
+      if event["kind"] as? String == "checking" { self?.reportLoadID = nil }
+      self?.sendUpdate(event)
+    })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
   var busy: Bool { installingAppUpdate || auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
@@ -133,7 +139,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     web.evaluateJavaScript("window.focusPackageSearch()", completionHandler: nil)
   }
   private var canShowPackageNotes: Bool {
-    hasDisplayedData && operation.phase == .idle && !operation.hasPlan && operation.requestID == nil
+    hasDisplayedData && !operation.hasRequest
   }
   @objc func showPackageNotes() {
     guard canShowPackageNotes else { return }
@@ -151,13 +157,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
     if menuItem.action == #selector(removeApp), appUpdates.checking { return false }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
-      return !busy && !operation.hasPlan
-        && operation.requestID == nil
+      return !busy && !operation.hasRequest
     }
     return true
   }
   @objc func removeApp() {
-    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasPlan, operation.requestID == nil
+    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasRequest
     else { return }
     auxiliaryBusy = true
     refreshButton.isEnabled = false

@@ -38,8 +38,12 @@ final class TrustTestFixture {
     XCTFail("An untrusted fixture must require explicit consent")
     throw InventoryError(message:"Expected trust confirmation")
   }
+  func present(_ plan: UpgradeTrustPlan) {
+    _ = app.operation.beginPreparation(requestID: "preview")
+    app.operation.publishPlan(.trust(plan), requestID: "preview")
+  }
   func approve(_ plan:UpgradeTrustPlan,request:String = "approved") {
-    app.operation.plan = .trust(plan)
+    present(plan)
     app.handleUpdate(["action":"startTrust","token":plan.token,"requestID":request])
   }
   func wait(_ condition:()->Bool,file:StaticString = #filePath,line:UInt = #line) throws {

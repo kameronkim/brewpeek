@@ -35,7 +35,7 @@ extension DesktopApp {
       return
     }
     if action == "cancel" {
-      cancelUpdatePreparation()
+      operation.cancel(allowDismissal: !busy)
       return
     }
     if action == "scheduleQuit" || action == "cancelScheduledQuit" {
@@ -46,6 +46,7 @@ extension DesktopApp {
 
     if ["prepare", "prepareUninstall", "prepareVersions"].contains(action),
       let keys = request["keys"] as? [String] { webRecovery.keys = keys }
+    let approved = operation.approvedPlan(token: request["token"] as? String)
     switch action {
     case "reopenUpdatedApp":
       guard !operation.hasPlan, let token = request["token"] as? String,
@@ -54,25 +55,21 @@ extension DesktopApp {
     case "quitUpdateApps":
       requestAppQuit(request, runningApps: matchingRunningApps)
     case "startTrust":
-      guard let token = request["token"] as? String, case let .trust(plan)? = operation.plan,
-        token == plan.token else { return }
+      guard case let .trust(plan)? = approved else { return }
       startUpdateTrust(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "prepareVersions":
       guard let keys = request["keys"] as? [String], keys.count == 1 else { return }
       prepareVersionCleanup(
         key: keys[0], requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "startVersions":
-      guard let token = request["token"] as? String, case let .versions(plan)? = operation.plan,
-        token == plan.token, let selected = request["versions"] as? [String]
-      else { return }
+      guard case let .versions(plan)? = approved, let selected = request["versions"] as? [String] else { return }
       startVersionCleanup(
         plan, selected: selected, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "prepareCleanup":
       guard let id = request["recoveryID"] as? String else { return }
       prepareSavedCleanup(id: id, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "startCleanup":
-      guard let token = request["token"] as? String, case let .cleanup(plan)? = operation.plan, token == plan.token
-      else { return }
+      guard case let .cleanup(plan)? = approved else { return }
       startSavedCleanup(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "discardCleanup":
       guard let id = request["recoveryID"] as? String else { return }
@@ -82,18 +79,14 @@ extension DesktopApp {
       preparePackageRemoval(
         key: keys[0], requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "startUninstall":
-      guard let token = request["token"] as? String,
-        case let .uninstall(plan)? = operation.plan, token == plan.token
-      else { return }
+      guard case let .uninstall(plan)? = approved else { return }
       startPackageRemoval(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "prepare":
       guard let keys = request["keys"] as? [String], !keys.isEmpty else { return }
-      operation.quitRequests.removeAll()
+      operation.clearQuitRequests()
       prepareUpdate(keys: keys, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "start":
-      guard let token = request["token"] as? String,
-        case let .update(plan)? = operation.plan, token == plan.token
-      else { return }
+      guard case let .update(plan)? = approved else { return }
       startUpdate(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
     default:
       break
@@ -101,20 +94,19 @@ extension DesktopApp {
   }
 
   func prepareUpdate(keys: [String], requestID: String, brew: String? = nil) {
-    preparePackagePlan(requestID: requestID, operation: "update") { control, _ in
+    operation.preparePlan(requestID: requestID, operation: "update") { control, _ in
       .update(try Upgrade(brew: brew ?? Inventory.locateBrew()).prepare(keys: keys, control: control))
     }
   }
 
   private func startUpdate(_ plan: UpgradePlan, requestID: String) {
-    operation.requestID = requestID
     let active = matchingRunningApps(for: plan.packages)
     guard active.isEmpty else {
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
       return
     }
-    let control = beginPackagePreparation(
-      requestID: requestID, rechecking: true, operation: "update", message: "Rechecking the confirmed plan…")
+    guard let control = operation.beginPreparation(
+      requestID: requestID, rechecking: true, operation: "update", message: "Rechecking the confirmed plan…") else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       do {
@@ -123,7 +115,7 @@ extension DesktopApp {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
           var closedApps: Set<QuitCaskApp>?
           let allowed = self.authorizeMutation {
-            guard self.acceptRecheckedPlan(
+            guard self.operation.acceptRecheckedPlan(
               .update(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
             ) else { return false }
@@ -154,7 +146,7 @@ extension DesktopApp {
       } catch {
         DispatchQueue.main.async {
           if let required = error as? UpgradeTrustRequired {
-            self.publishPackagePlan(.trust(required.plan), requestID: requestID)
+            self.operation.publishPlan(.trust(required.plan), requestID: requestID)
             return
           }
           guard self.finishPackageOperation([
@@ -166,32 +158,28 @@ extension DesktopApp {
   }
 
   /// Only processes that actually exited before the upgrade can be offered again.
-  func beginPreparedUpdate(_ plan: UpgradePlan, requestID: String) -> Set<QuitCaskApp>? {
-    guard isCurrentPreparation(requestID) else {
-      _ = finishPreparation(requestID)
-      return nil
-    }
+  private func beginPreparedUpdate(_ plan: UpgradePlan, requestID: String) -> Set<QuitCaskApp>? {
     let active = matchingRunningApps(for: plan.packages)
     guard active.isEmpty else {
-      guard finishPreparation(requestID) else { return nil }
+      guard operation.finishPreparation(requestID) else { return nil }
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
       return nil
     }
-    guard beginPackageExecution(record: plan.record, requestID: requestID) else { return nil }
     let updatedIDs = Set(plan.packages.map(\.id))
     let closedApps = Set(operation.quitRequests.compactMap { app, target in
       app.isTerminated && updatedIDs.contains(target.packageID) ? target : nil
     })
-    operation.updateQuit = UpdateQuit(closedApps: closedApps)
+    guard beginPackageExecution(record: plan.record, requestID: requestID,
+      update: UpdateQuit(closedApps: closedApps)) else { return nil }
     return closedApps
   }
 
   typealias RunningCask = (app: NSRunningApplication, packageID: String, path: String)
 
   func requestAppQuit(_ request: Record, runningApps: ([UpgradePackage]) -> [RunningCask]) {
-    guard let requestID = request["requestID"] as? String, requestID == operation.requestID,
-      case let .update(plan)? = operation.plan, request["token"] as? String == plan.token,
-      let prompt = operation.quitPrompt, request["quitToken"] as? String == prompt.token
+    guard let requestID = request["requestID"] as? String,
+      case let .update(plan)? = operation.approvedPlan(token: request["token"] as? String),
+      let prompt = operation.takeQuitPrompt(requestID: requestID, token: request["quitToken"] as? String)
     else { return }
     let active = runningApps(plan.packages)
     // NSRunningApplication equality distinguishes relaunches even if a PID or path is reused.
@@ -199,7 +187,6 @@ extension DesktopApp {
       reportRunningUpdateApps(active, plan: plan, requestID: requestID, changed: true)
       return
     }
-    operation.quitPrompt = nil
     var manual: [RunningCask] = []
     for target in active {
       let (app, packageID, path) = target
@@ -207,7 +194,7 @@ extension DesktopApp {
       if app.processIdentifier == ProcessInfo.processInfo.processIdentifier || !app.terminate() {
         manual.append(target)
       } else if let bundleID {
-        operation.quitRequests[app] = QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID)
+        operation.recordQuit(app, target: QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID))
       }
     }
     // A successful terminate() only confirms that the request was sent.
@@ -223,9 +210,7 @@ extension DesktopApp {
     _ apps: [RunningCask], plan: UpgradePlan, requestID: String, changed: Bool = false
   ) {
     let names = runningAppNames(apps)
-    operation.plan = .update(plan)
-    let prompt = PackageOperationState.QuitPrompt(apps: Set(apps.map(\.app)))
-    operation.quitPrompt = prompt
+    let prompt = operation.awaitAppQuit(plan, requestID: requestID, apps: Set(apps.map(\.app)))
     sendUpdate([
       "quitToken": prompt.token, "runningAppsChanged": changed, "runningAppCount": prompt.apps.count,
       "kind": "error", "runningApps": names, "retryUpdateToken": plan.token,

@@ -42,25 +42,85 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(prefs.string(forKey: "mainWindowFrame"), NSStringFromRect(window.frame))
   }
 
-  func testPreparationOwnershipCancellationAndCompletionReset() {
-    var state = PackageOperationState()
-    let first = state.beginPreparation(requestID: "first", rechecking: false)
-    XCTAssertEqual(state.phase,.preparing); XCTAssertTrue(state.isPreparing); XCTAssertFalse(state.isExecuting)
-    state.plan = plan; state.quitPrompt = .init(apps: [.current])
+  func testCancelledRecheckKeepsOwnershipUntilAcknowledged() {
+    var events: [Record] = []
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: {}, sendUpdate: { events.append($0) })
+    let first = state.beginPreparation(requestID: "first")
+    let initial = plan
+    state.publishPlan(initial, requestID: "first")
+    XCTAssertNil(state.approvedPlan(token: "unrelated"))
+    XCTAssertEqual(state.approvedPlan(token: initial.token)?.token, initial.token)
     let second = state.beginPreparation(requestID: "second", rechecking: true)
-    XCTAssertFalse(first === second); XCTAssertEqual(state.phase,.rechecking); XCTAssertTrue(state.isExecuting)
-    XCTAssertNil(state.plan); XCTAssertNil(state.quitPrompt); XCTAssertNil(state.cancelledRequestID)
-    XCTAssertEqual(state.finishPreparation("first"),.obsolete)
-    XCTAssertFalse(state.complete("first")); XCTAssertTrue(state.control === second); XCTAssertEqual(state.requestID,"second")
-    state.cancelledRequestID = "second"
-    XCTAssertFalse(state.ownsPreparation("second")); XCTAssertEqual(state.finishPreparation("second"),.cancelled)
-    XCTAssertNil(state.requestID); XCTAssertNil(state.control); XCTAssertFalse(state.hasPlan); XCTAssertEqual(state.phase,.idle)
-    _ = state.beginPreparation(requestID:"third",rechecking:false)
-    XCTAssertEqual(state.finishPreparation("third"),.ready); XCTAssertEqual(state.requestID,"third")
-    state.phase = .running; state.quitPrompt = .init(apps: [.current]); state.plan = plan
+    XCTAssertFalse(first === second)
+    XCTAssertTrue(state.isPreparing)
+    XCTAssertTrue(state.isExecuting)
+    XCTAssertNil(state.approvedPlan(token: initial.token))
+    XCTAssertFalse(state.finishPreparation("first"))
+    XCTAssertFalse(state.complete("first"))
+    XCTAssertTrue(state.control === second)
+    state.cancel(allowDismissal: false)
+    XCTAssertNil(state.beginPreparation(requestID: "overlap"))
+    XCTAssertTrue(state.hasRequest)
+    XCTAssertFalse(state.beginExecution("second"))
+    XCTAssertFalse(state.hasRequest)
+    XCTAssertNil(state.control)
+    XCTAssertEqual(events.last?["kind"] as? String, "cancelled")
+    XCTAssertEqual(events.last?["requestID"] as? String, "second")
+  }
+
+  func testChangedPlanRequiresNewConsentAndLatePreparationCannotReplaceExecution() {
+    var availabilityChanges = 0
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: { availabilityChanges += 1 }, sendUpdate: { _ in })
+    let previous = plan, replacement = plan
+    _ = state.beginPreparation(requestID: "first")
+    state.publishPlan(previous, requestID: "first")
+    _ = state.beginPreparation(requestID: "second", rechecking: true)
+    XCTAssertFalse(state.acceptRecheckedPlan(replacement, unchanged: false, requestID: "second"))
+    XCTAssertNil(state.approvedPlan(token: previous.token))
+    XCTAssertEqual(state.approvedPlan(token: replacement.token)?.token, replacement.token)
+    XCTAssertFalse(state.beginExecution("second"))
+    _ = state.beginPreparation(requestID: "third", rechecking: true)
+    XCTAssertTrue(state.beginExecution("third"))
+    XCTAssertNil(state.beginPreparation(requestID: "overlap"))
+    XCTAssertNil(state.beginRecoveryInspection())
+    state.publishPlan(previous, requestID: "third")
+    state.dismissPendingRequest()
+    XCTAssertEqual(state.phase, .running)
+    XCTAssertFalse(state.hasPlan)
     XCTAssertTrue(state.complete("third"))
-    XCTAssertEqual(state.phase,.idle); XCTAssertNil(state.requestID); XCTAssertNil(state.cancelledRequestID)
-    XCTAssertNil(state.control); XCTAssertNil(state.quitPrompt); XCTAssertFalse(state.hasPlan)
+    XCTAssertFalse(state.complete("third"))
+    XCTAssertFalse(state.hasRequest)
+    XCTAssertEqual(availabilityChanges, 2)
+  }
+
+  func testTrustContinuationAndSavedCleanupCannotTakeOverAnotherRequest() throws {
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: {}, sendUpdate: { _ in })
+    let target = QuitCaskApp(packageID: "cask:fixture", path: "/Applications/Fixture.app", bundleID: "test.fixture")
+    state.recordQuit(.current, target: target)
+    _ = state.beginPreparation(requestID: "trust", operation: "trust")
+    XCTAssertTrue(state.beginTrustWrite("trust"))
+    XCTAssertFalse(state.finishTrustWrite("old"))
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    XCTAssertTrue(state.finishTrustWrite("trust"))
+    XCTAssertTrue(state.hasRequest)
+    _ = state.beginPreparation(requestID: "trust", operation: "update")
+    XCTAssertEqual(state.quitRequests[.current], target)
+    state.publishPlan(plan, requestID: "trust")
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    state.cancel(allowDismissal: true)
+    XCTAssertTrue(state.quitRequests.isEmpty)
+
+    let inspection = try XCTUnwrap(state.beginRecoveryInspection())
+    XCTAssertFalse(state.finishRecoveryInspection(UpgradePreparation()))
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    XCTAssertTrue(state.finishRecoveryInspection(inspection))
+    XCTAssertTrue(state.beginDiscard(requestID: "discard"))
+    XCTAssertFalse(state.finishDiscard("old"))
+    XCTAssertTrue(state.finishDiscard("discard"))
+    XCTAssertFalse(state.hasRequest)
   }
 
   func testRecoveryRetainsOnlyDisplayResultsAndReplaysErrorBeforePlan() {
@@ -96,8 +156,8 @@ final class DesktopStateTests: XCTestCase {
     let workspace = try CoreWorkspace()
     let app = DesktopApp(output: workspace.url("inventory.json"))
     app.webRecovery.keys = ["formula:fixture"]
-    _ = app.beginPackagePreparation(requestID: "pending", operation: "update")
-    XCTAssertTrue(app.finishPreparation("pending"))
+    _ = app.operation.beginPreparation(requestID: "pending", operation: "update")
+    XCTAssertTrue(app.operation.finishPreparation("pending"))
     app.sendUpdate(["kind": "error", "requestID": "pending", "message": "Fixture failure"])
     for _ in 0..<2 {
       app.webRecovery.beginRecovery()
@@ -115,12 +175,12 @@ final class DesktopStateTests: XCTestCase {
   func testNativeCancellationAcknowledgementStaleCallbacksAndRecoveryGate() throws {
     _ = NSApplication.shared
     let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
-    _ = app.beginPackagePreparation(requestID:"cancelled")
+    _ = app.operation.beginPreparation(requestID:"cancelled")
     app.handleUpdate(["action":"cancel"])
     XCTAssertEqual(app.operation.cancelledRequestID,"cancelled"); XCTAssertTrue(app.busy)
-    XCTAssertFalse(app.finishPreparation("cancelled")); XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID)
-    _ = app.beginPackagePreparation(requestID:"new")
-    XCTAssertFalse(app.finishPreparation("old")); XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
+    XCTAssertFalse(app.operation.finishPreparation("cancelled")); XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID)
+    _ = app.operation.beginPreparation(requestID:"new")
+    XCTAssertFalse(app.operation.finishPreparation("old")); XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
     XCTAssertFalse(app.finishPackageOperation(["kind":"error"],requestID:"old"))
     XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
     XCTAssertTrue(app.beginPackageExecution(record:plan.record,requestID:"new"))
@@ -155,9 +215,7 @@ final class DesktopStateTests: XCTestCase {
     let desktop = DesktopApp()
     let plan = UpgradePlan(selected: [], packages: [], excluded: [])
     let a = MockApp(), b = MockApp(), relaunched = MockApp()
-    desktop.operation.requestID = "check"
-    desktop.operation.plan = .update(plan)
-    desktop.operation.quitPrompt = .init(apps: [a])
+    _ = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [a])
     func request(_ token: String, _ apps: [MockApp]) {
       desktop.requestAppQuit(["requestID":"check", "token":plan.token, "quitToken":token]) { _ in
         apps.map { ($0, "cask:" + $0.name, "/" + $0.name + ".app") }
@@ -187,7 +245,7 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["retryUpdateToken"] as? String, plan.token)
 
     a.acceptsQuit = false
-    desktop.operation.quitPrompt = .init(apps: [a, b])
+    _ = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [a, b])
     request(try XCTUnwrap(desktop.operation.quitPrompt?.token), [a, b])
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "manual")
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example"])
@@ -197,10 +255,7 @@ final class DesktopStateTests: XCTestCase {
     _ = NSApplication.shared
     let desktop = DesktopApp()
     let plan = UpgradePlan(selected: [], packages: [], excluded: [])
-    desktop.operation.plan = .update(plan)
-    desktop.operation.requestID = "check"
-    let prompt = PackageOperationState.QuitPrompt(apps: [.current])
-    desktop.operation.quitPrompt = prompt
+    let prompt = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [.current])
     desktop.webRecovery.remember(["kind": "error", "requestID": "check", "runningApps": ["Example"],
       "quitToken": prompt.token, "retryUpdateToken": plan.token])
     desktop.requestAppQuit(["requestID": "check", "token": plan.token, "quitToken": prompt.token]) { _ in [] }
@@ -221,8 +276,8 @@ final class DesktopStateTests: XCTestCase {
   func testReopenTargetsExpireOnCancelAndOnlySuccessfulLaunchConsumesResultAction() throws {
     _ = NSApplication.shared
     let workspace = try CoreWorkspace(), app = DesktopApp(output: workspace.url("inventory.json"))
-    app.operation.quitRequests[.current] = QuitCaskApp(
-      packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture")
+    app.operation.recordQuit(.current, target: QuitCaskApp(
+      packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture"))
     app.handleUpdate(["action": "cancel"])
     XCTAssertTrue(app.operation.quitRequests.isEmpty)
 
