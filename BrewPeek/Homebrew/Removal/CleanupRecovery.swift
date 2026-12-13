@@ -29,6 +29,7 @@ struct RemovalTask: Codable {
   let id: String
   let root: SavedRemovalPackage
   var dependencies: [SavedRemovalPackage]
+  var packages: [UpgradePackage] { [root.package] + dependencies.map(\.package) }
   init(_ plan: PackageRemovalPlan) {
     schemaVersion = 1
     id = UUID().uuidString
@@ -70,8 +71,8 @@ enum RemovalTaskStore {
     return task.schemaVersion == 1 && UUID(uuidString: task.id) != nil
       && ["formula", "cask"].contains(task.root.type)
       && task.dependencies.allSatisfy { $0.type == "formula" }
-      && packages.allSatisfy { HomebrewPackageName.isValid($0.fullName) && !$0.current.isEmpty }
-      && Set(packages.map { $0.package.id }).count == packages.count
+      && packages.allSatisfy { HomebrewPackageName.isValid($0.fullName) && $0.package.identity.token == $0.name && !$0.current.isEmpty }
+      && Set(packages.map(\.package.identity)).count == packages.count
   }
   static func save(_ task: RemovalTask, at inventory: URL) throws {
     let file = url(for: inventory)
@@ -187,7 +188,7 @@ extension PackageRemoval {
   func recoveryResult(_ task: RemovalTask, control: UpgradePreparation = UpgradePreparation())
     throws -> Record
   {
-    let installed = try engine.installed(control: control)
+    let installed = try engine.installed(control: control).retainingIDs(of: task.packages)
     let rootGone = !installed.contains { $0.id == task.root.package.id }
     let rows = ([task.root] + task.dependencies).map { saved -> Record in
       var row = saved.package.record
@@ -209,7 +210,7 @@ extension PackageRemoval {
     throws -> CleanupPlan
   {
     try checkHomebrewIdle(control: control)
-    let installed = try engine.installed(control: control)
+    let installed = try engine.installed(control: control).retainingIDs(of: task.packages)
     guard !installed.contains(where: { $0.id == task.root.package.id }) else {
       throw InventoryError(
         message:
@@ -236,7 +237,7 @@ extension PackageRemoval {
     }
     event(["kind": "verifying"])
     let installed: [UpgradePackage]
-    do { installed = try engine.installed() } catch {
+    do { installed = try engine.installed().retainingIDs(of: plan.task.packages) } catch {
       log.append("\n" + error.localizedDescription)
       let rows = ([plan.task.root] + plan.task.dependencies).map { saved -> Record in
         var row = saved.package.record

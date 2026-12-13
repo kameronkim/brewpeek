@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from PackageRemovalChecks: command success alone never proves removal.
+/// Command success alone never proves removal.
 final class PackageRemovalTests: XCTestCase {
   private func rows(_ result: Record) throws -> [Record] { try XCTUnwrap(result["packages"] as? [Record]) }
 
@@ -15,6 +15,23 @@ final class PackageRemovalTests: XCTestCase {
     }
     let control = UpgradePreparation(); control.cancel()
     XCTAssertThrowsError(try f.removal.prepare(key:f.key,control:control))
+  }
+
+  func testCaskWithoutDependenciesChecksSuspiciousReceiptsBeforeUninstall() throws {
+    let f = try RemovalFixture()
+    var formula = RemovalFixture.dependency()
+    func prepare(_ name: Any) throws -> PackageRemovalPlan {
+      formula["installed"] = [["version": "1", "runtime_dependencies": [["full_name": name]]] as Record]
+      try f.workspace.json("before.json", ["formulae": [formula], "casks": [RemovalFixture.cask()]])
+      return try f.removal.prepare(key: f.key)
+    }
+    XCTAssertTrue(try prepare("cmake").dependencies.isEmpty)
+    XCTAssertFalse(f.workspace.commands.contains { $0.hasPrefix("ruby ") })
+    // Only Homebrew knows which keg is active. Simulate a rejected primary receipt.
+    try f.workspace.write("before-plan.json", "invalid")
+    XCTAssertThrowsError(try prepare(42))
+    XCTAssertTrue(f.workspace.commands.contains { $0.hasPrefix("ruby ") })
+    XCTAssertFalse(f.workspace.commands.contains { $0.hasPrefix("uninstall ") })
   }
 
   func testCaskRemovalRequiresVerifiedAbsenceAndUsesOrdinaryUninstall() throws {
@@ -68,6 +85,8 @@ final class PackageRemovalTests: XCTestCase {
     ]
     try f.workspace.json("before.json", [
       "formulae": [dependency], "casks": [RemovalFixture.cask(dependencies: true)]])
+    // A change of spelling must neither lose the confirmed ID nor widen the cleanup scope.
+    dependency["full_name"] = "homebrew/core/unused"
     try f.workspace.json("middle.json", ["formulae": [dependency], "casks": []])
     let plan = try f.removal.prepare(key: f.key)
     _ = try f.removal.execute(plan) { _ in }
@@ -77,6 +96,7 @@ final class PackageRemovalTests: XCTestCase {
     // Recreate an interrupted run with only the selected Cask gone.
     try f.workspace.remove("formula-done")
     let retry = try f.removal.prepareCleanup(RemovalTask(plan))
+    XCTAssertEqual(retry.packages.map(\.id), ["formula:unused"])
     _ = try f.removal.executeCleanup(retry) { _ in }
     XCTAssertEqual(f.workspace.commands.filter { $0.hasPrefix("uninstall --formula") }, [expected, expected])
   }
