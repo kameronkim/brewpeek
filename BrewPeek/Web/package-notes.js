@@ -157,14 +157,23 @@ function selectNoteControl(id, action) {
   cell?.querySelector(`[data-note-action="${action}"]`)?.focus({preventScroll: true});
 }
 
-async function savePackageNote(id, text) {
+async function savePackageNote(id, text, draft) {
+  const original = packageNotes.get(id);
   const write = notesBridge.postMessage({action: 'save', id, text});
   pendingNoteWrites.add(write);
   try {
     const saved = await write;
     if (saved) packageNotes.set(id, saved);
-    else packageNotes.delete(id);
-    noteDrafts.delete(id);
+    else {
+      packageNotes.delete(id);
+      // The full inventory may have restored a deferred editor during the write.
+      if (original !== undefined) {
+        const untouched = singleLineNote(original);
+        deferredDrafts = deferredDrafts.filter(([key, text]) => key !== id || singleLineNote(text) !== untouched);
+        if (noteDrafts.get(id)?.text === untouched) noteDrafts.delete(id);
+      }
+    }
+    if (draft && draft === noteDrafts.get(id)) noteDrafts.delete(id);
     backUpRelaunchDrafts();
   } finally {
     pendingNoteWrites.delete(write);
@@ -227,7 +236,7 @@ $('packages').addEventListener('click', async event => {
   draft.error = '';
   refreshNoteEditor(id);
   try {
-    await savePackageNote(id, draft.text);
+    await savePackageNote(id, draft.text, draft);
   } catch (error) {
     draft.error = 'Could not save the note. ' + String(error.message || error);
     draft.saving = false;

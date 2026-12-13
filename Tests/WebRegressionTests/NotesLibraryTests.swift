@@ -48,6 +48,113 @@ final class NotesLibraryTests: XCTestCase {
       """)
   }
 
+  func testDeletingSavedNotePreservesOnlyChangedDrafts() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
+    _ = try store.save(id: "formula:demo", text: "Saved")
+    let page = try WebTestPage(notesDirectory: directory)
+    try page.run("""
+      const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      await loadPackageNotes();
+      document.querySelector('.package-button').click();
+      document.querySelector('[data-note-action="edit"]').click();
+      const editor = document.querySelector('.note-editor');
+      editor.value = 'Unsaved';
+      editor.dispatchEvent(new Event('input', {bubbles:true}));
+      showPackageNotes();
+      notesList.querySelector('[data-action="ask"]').click();
+      notesList.querySelector('[data-action="delete"]').click();
+      return true;
+      """)
+    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+    XCTAssertTrue(try store.read().isEmpty)
+    try page.run("""
+      $('notes-done').click();
+      assert(document.querySelector('.note-editor')?.value === 'Unsaved', 'Library deletion preserves draft');
+      assert((await captureRelaunchView()).drafts[0]?.[1] === 'Unsaved', 'Keep edits across relaunch');
+      document.querySelector('[data-note-action="save"]').click();
+      return true;
+      """)
+    try page.wait { (try? page.run("return !noteDrafts.size;") as? Bool) == true }
+    XCTAssertEqual(try store.read(), ["formula:demo": "Unsaved"])
+
+    try page.run("""
+      document.querySelector('[data-note-action="edit"]').click();
+      assert(document.querySelector('.note-editor').value === 'Unsaved', 'Reopen the saved note without editing');
+      showPackageNotes();
+      notesList.querySelector('[data-action="ask"]').click();
+      notesList.querySelector('[data-action="delete"]').click();
+      return true;
+      """)
+    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+    try page.run("""
+      $('notes-done').click();
+      assert(!document.querySelector('.note-editor'), 'Close the untouched copy when deleting the note');
+      assert(!(await captureRelaunchView()).drafts.length, 'No deleted note in relaunch drafts');
+      return true;
+      """)
+    XCTAssertTrue(try store.read().isEmpty)
+  }
+
+  func testLibraryDeletionDuringRelaunchChecksDeferredAndRestoredEditorsAfterWrite() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
+    for name in ["early", "edited", "racing", "other"] {
+      _ = try store.save(id: "formula:" + name, text: "Saved")
+    }
+    let page = try WebTestPage(notesDirectory: directory)
+    try page.run("""
+      const names = ['early','edited','racing','other'];
+      const drafts = names.map(name => ['formula:' + name, name === 'edited' ? 'Unsaved' : 'Saved']);
+      window.fullInventory = {formulae:names.map(name => ({id:'formula:' + name,name,type:'formula',version:'1',direct:true})),
+        casks:[],taps:[],environment:{}};
+      setInventory({...fullInventory,formulae:[]}, {cached:true,relaunchView:{drafts}});
+      await loadPackageNotes();
+      showPackageNotes();
+      window.deleteFromLibrary = name => {
+        const button = action => notesList.querySelector('[data-note-id="formula:' + name + '"] [data-action="' + action + '"]');
+        button('ask')?.click();
+        button('delete').click();
+      };
+      assert(currentNoteDrafts().length === 4 && !noteDrafts.size, 'Missing packages defer all editors');
+      return true;
+      """)
+    try HomebrewOperationLock.withLock(at: store.file, lockName: ".package-notes.lock") {
+      try page.run("deleteFromLibrary('early'); return true;")
+      try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+      try page.run("""
+        assert(noteDeleteError && packageNotes.has('formula:early') && currentNoteDrafts().length === 4,
+          'A rejected write retains the note and all pending editors');
+        return true;
+        """)
+    }
+    for name in ["early", "edited"] {
+      try page.run("deleteFromLibrary('\(name)'); return true;")
+      try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+    }
+    try page.run("""
+      const pending = new Map((await captureRelaunchView()).drafts);
+      assert(!pending.has('formula:early') && pending.get('formula:edited') === 'Unsaved' && pending.size === 3,
+        'Remove only the untouched deferred copy before refreshing');
+      deleteFromLibrary('racing');
+      setInventory(fullInventory);
+      assert(deletingNote && noteDrafts.has('formula:racing'), 'Fresh inventory restores an editor before write completion');
+      return true;
+      """)
+    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+    try page.run("""
+      const restored = new Map((await captureRelaunchView()).drafts);
+      assert(restored.size === 2 && restored.get('formula:edited') === 'Unsaved' && restored.get('formula:other') === 'Saved',
+        'Only the edited and unrelated drafts survive the refresh and the next relaunch');
+      assert(document.querySelectorAll('.note-editor').length === 2, 'Deleted notes do not return as editors');
+      return true;
+      """)
+    XCTAssertEqual(try store.read(), ["formula:other": "Saved"])
+  }
+
   func testReportMenuFindsInstalledAndRemovedNotesAndDeletesOnlyTheConfirmedNote() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
