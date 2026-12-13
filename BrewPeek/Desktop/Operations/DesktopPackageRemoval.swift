@@ -14,6 +14,7 @@ extension DesktopApp {
       requestID: requestID, rechecking: true, message: "Rechecking the selected package…") else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
+      var savedTaskID: String?
       do {
         let removal = PackageRemoval(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
@@ -39,6 +40,7 @@ extension DesktopApp {
           guard shouldStart else { return }
           let task = RemovalTask(fresh)
           try RemovalTaskStore.save(task, at: destination)
+          savedTaskID = task.id
           var result = try removal.execute(fresh) { event in
             self.deliverPackageEvent(event, requestID: requestID)
           }
@@ -60,7 +62,7 @@ extension DesktopApp {
           self.deliverPackageResult(result, requestID: requestID)
         }
       } catch {
-        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true)
+        self.deliverPackageError(error, requestID: requestID, recoverRemoval: true, savedTaskID: savedTaskID)
       }
     }
   }
@@ -79,6 +81,8 @@ extension DesktopApp {
           let removal = PackageRemoval(brew: try Inventory.locateBrew())
           var result = try removal.recoveryResult(task, control: control)
           RemovalTaskStore.finishPreservingResult(task, result: &result, at: destination)
+          // A completed task has no retry actions, but still identifies the inspected removal.
+          result["removalTaskID"] = task.id
           return result
         }
       }

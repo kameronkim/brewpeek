@@ -171,7 +171,7 @@ function paintResult(result) {
     ${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}
     ${recoveryActions}
     ${issues.length ? `<div class="issues">${issues.map(issueRow).join('')}</div>` : ''}
-    ${failure ? `<details open><summary>${failureOnly ? 'Details' : 'Previous cleanup failed'}</summary><pre>${esc(failure)}</pre></details>` : ''}
+    ${failure ? `<details open><summary>${failureOnly ? 'Details' : 'Previous operation failed'}</summary><pre>${esc(failure)}</pre></details>` : ''}
     ${!failureOnly ? `
       <details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map(resultRow).join('')}</ul></details>
       <details id="result-log"><summary>Show activity</summary><pre></pre></details>` : ''}

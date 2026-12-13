@@ -41,9 +41,12 @@ extension DesktopApp {
     }
   }
 
-  func deliverPackageError(_ error: Error, requestID: String, recoverRemoval: Bool) {
+  func deliverPackageError(
+    _ error: Error, requestID: String, recoverRemoval: Bool, savedTaskID: String? = nil
+  ) {
     DispatchQueue.main.async {
-      let event: Record = ["kind": "error", "message": error.localizedDescription]
+      var event: Record = ["kind": "error", "message": error.localizedDescription]
+      event["removalTaskID"] = savedTaskID
       let accepted = self.finishPackageOperation(event, requestID: requestID)
       guard accepted && recoverRemoval else { return }
       self.recoveryChecked = false

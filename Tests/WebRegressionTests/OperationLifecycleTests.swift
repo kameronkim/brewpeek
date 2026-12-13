@@ -71,6 +71,62 @@ import XCTest
       """, arguments: ["events": events])
   }
 
+  func testLateCancelReleasesThePageEvenAfterCleanupRecovery() throws {
+    for cancelLast in [false, true] {
+      let (app, page, task) = try cleanupScreen()
+      try page.run("$('retry-cleanup').click(); return true;")
+      let id = try XCTUnwrap(try page.nextMessage("prepareCleanup")["requestID"] as? String)
+      _ = app.operation.beginPreparation(requestID: id, rechecking: true, operation: "cleanup")
+      try page.run("$('cancel').click(); return true;")
+      let cancel = try page.nextMessage("cancel")
+      XCTAssertTrue(app.finishPackageOperation(["kind":"error", "message":"Check failed"], requestID: id))
+      app.handleUpdate(["action":"cancel", "requestID":"older"])
+      XCTAssertEqual(app.webRecovery.pendingEvent?["requestID"] as? String, id)
+      app.sendUpdate(["kind":"recoveryChecking"])
+      if !cancelLast { app.handleUpdate(cancel) }
+      app.sendUpdate(["kind":"result", "operation":"uninstall", "recovered":true,
+        "recoveryID":task.id, "pendingCleanup":true, "verified":true, "packages":[]])
+      if cancelLast { app.handleUpdate(cancel) }
+      try page.run("""
+        assert(!currentRequest.id && !updateBusy() && !$('refresh').disabled, 'Cancellation acknowledged');
+        assert(!$('retry-cleanup').disabled && !$('confirm').open, 'Recovered task available');
+        return true;
+        """)
+    }
+  }
+
+  func testUninstallFailureFollowsOnlyTheSavedRemoval() throws {
+    let (app, page) = try screen()
+    try page.run("checkChanges(['formula:a'], bulk, 'uninstall'); return true;")
+    let id = try XCTUnwrap(try page.nextMessage("prepareUninstall")["requestID"] as? String)
+    _ = app.operation.beginPreparation(requestID: id, rechecking: true, operation: "uninstall")
+    XCTAssertTrue(app.beginPackageExecution(record: [
+      "operation":"uninstall", "packages":[["id":"formula:a", "name":"a"]]], requestID: id))
+    app.deliverPackageError(InventoryError(message: "Launch failed"), requestID: id,
+      recoverRemoval: false, savedTaskID: "saved")
+    try page.wait { !app.operation.hasRequest }
+    try page.run("assert(!$('retry-cleanup') && !$('discard-cleanup'), 'No unverified actions'); return true;")
+    app.sendUpdate(["kind":"recoveryChecking"])
+    var recovered: Record = ["kind":"result", "operation":"uninstall", "recovered":true,
+      "removalTaskID":"saved", "recoveryID":"saved", "verified":true, "pendingCleanup":false,
+      "packages":[["id":"formula:a", "name":"a", "actualVersion":"1",
+        "outcome":"attention", "message":"Still installed."]]]
+    app.sendUpdate(recovered)
+    XCTAssertEqual(app.webRecovery.lastResult?["executionError"] as? String, "Launch failed")
+    try page.run("""
+      assert($('operation').innerText.includes('Launch failed') && $('operation').innerText.includes('Still installed.'),
+        'Recovery shows both the uninstall failure and current registration');
+      assert(!$('retry-cleanup') && $('discard-cleanup'), 'Root still installed');
+      return true;
+      """)
+    recovered.removeValue(forKey: "recoveryID")
+    recovered["packages"] = [["id":"formula:a", "name":"a", "actualVersion":"Not installed",
+      "outcome":"uninstalled", "message":"Uninstalled"]]
+    app.sendUpdate(recovered)
+    XCTAssertEqual(app.webRecovery.lastResult?["executionError"] as? String, "Launch failed")
+    XCTAssertNil(app.webRecovery.cleanupID)
+  }
+
   func testCleanupFailureStaysWithItsSavedTaskAcrossRecovery() throws {
     let (app, page, task) = try cleanupScreen()
     try page.run("$('retry-cleanup').click(); return true;")

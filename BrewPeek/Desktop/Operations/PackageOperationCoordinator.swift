@@ -85,6 +85,12 @@ final class PackageOperationCoordinator {
   }
 
   func cancel(requestID id: String, allowDismissal: Bool) {
+    // The worker may have finished while the page was sending Cancel.
+    // Acknowledge without resetting a concurrent recovery inspection.
+    guard hasRequest else {
+      sendUpdate(["kind": "cancelled", "requestID": id])
+      return
+    }
     guard requestID == id else { return }
     if isPreparing {
       // Do not admit a new job until the worker acknowledges cancellation.

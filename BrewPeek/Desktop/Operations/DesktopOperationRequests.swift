@@ -14,12 +14,7 @@ extension DesktopApp {
     }
     if action == "cancel" {
       guard let id = request["requestID"] as? String, !id.isEmpty else { return }
-      if !operation.hasRequest, webRecovery.pendingEvent?["requestID"] as? String == id {
-        // An error can finish the worker while the page is waiting for cancellation.
-        sendUpdate(["kind": "cancelled", "requestID": id])
-      } else {
-        operation.cancel(requestID: id, allowDismissal: !busy)
-      }
+      operation.cancel(requestID: id, allowDismissal: !busy)
       return
     }
     if action == "scheduleQuit" || action == "cancelScheduledQuit" {

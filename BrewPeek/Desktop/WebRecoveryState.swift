@@ -39,7 +39,8 @@ struct WebRecoveryState {
       pendingEvent?.removeValue(forKey: "recoveryID")
       for key in ["recoveryID", "pendingCleanup", "recovered"] { lastResult?.removeValue(forKey: key) }
     }
-    if kind == "checking" || kind == "cancelled" || kind == "cleanupDiscarded" {
+    if kind == "checking" || kind == "cleanupDiscarded"
+      || (kind == "cancelled" && pendingEvent?["requestID"] as? String == event["requestID"] as? String) {
       pendingEvent = nil
     }
     if kind == "error" || kind == "appQuitRequested" || (isRecovering && kind == "plan") {
