@@ -80,7 +80,8 @@ final class PackageOperationCoordinator {
     return plan
   }
 
-  func cancel(allowDismissal: Bool) {
+  func cancel(requestID id: String, allowDismissal: Bool) {
+    guard requestID == id else { return }
     if isPreparing {
       // Do not admit a new job until the worker acknowledges cancellation.
       cancelledRequestID = requestID
@@ -88,7 +89,7 @@ final class PackageOperationCoordinator {
       control?.cancel()
     } else if allowDismissal && phase == .idle && control == nil {
       reset()
-      sendUpdate(["kind": "cancelled"])
+      sendUpdate(["kind": "cancelled", "requestID": id])
     }
   }
 

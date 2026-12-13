@@ -4,7 +4,7 @@ final class TrustApprovalUITests: XCTestCase {
   func testExplicitTrustConsentAndRecoveryNeverApproveAnUpdate() throws {
     let page = try WebTestPage(width: 900, height: 760)
     try page.run("""
-      inventoryRefreshState='idle';
+      inventoryRefreshState='idle'; activeRequest='trust-preview';
       window.trustPlan={operation:'trust',token:'consent',keys:['cask:vendor/tools/app'],packages:[{id:'cask:vendor/tools/app',name:'vendor/tools/app',type:'cask',source:'<img src=x onerror=alert(1)>',trust:'untrusted'}]};
       showPlan(trustPlan,false);
       assert(document.getElementById('start').textContent==='Trust packages','Explicit trust button');

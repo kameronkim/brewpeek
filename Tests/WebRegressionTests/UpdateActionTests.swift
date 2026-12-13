@@ -1,6 +1,26 @@
 import XCTest
 
 final class UpdateActionTests: XCTestCase {
+  func testDelayedCancellationCannotDismissTheNextConfirmation() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      inventoryRefreshState='idle';
+      const plan = token => ({token,selectedCount:1,packages:[{id:'formula:'+token,name:token,reason:'Selected',version:'1',availableVersion:'2'}]});
+      activeRequest='first';
+      showPlan(plan('a'),false);
+      $('cancel').click();
+      checkChanges(['formula:b']);
+      const next=activeRequest;
+      receiveUpdate({kind:'cancelled',requestID:'first'});
+      receiveUpdate({kind:'cancelled'});
+      receiveUpdate({kind:'plan',requestID:next,plan:plan('b')});
+      assert(next && activeRequest===next && updateMode==='confirming' && updatePlan.token==='b','New approval still belongs to B');
+      return true;
+      """)
+    try page.wait { page.messages.values.count == 2 }
+    XCTAssertEqual(page.messages.values.first as? [String:String], ["action":"cancel","requestID":"first"])
+  }
+
   func testActivityLogCatchesUpWithoutReplacingPreviouslyDisplayedText() throws {
     let page = try WebTestPage()
     try page.run("""

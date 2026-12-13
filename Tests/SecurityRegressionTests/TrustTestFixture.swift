@@ -46,6 +46,9 @@ final class TrustTestFixture {
     present(plan)
     app.handleUpdate(["action":"startTrust","token":plan.token,"requestID":request])
   }
+  func cancel() throws {
+    app.handleUpdate(["action": "cancel", "requestID": try XCTUnwrap(app.operation.requestID)])
+  }
   func wait(_ condition:()->Bool,file:StaticString = #filePath,line:UInt = #line) throws {
     try NativeTestWait.until(condition, file: file, line: line)
   }

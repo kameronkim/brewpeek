@@ -162,7 +162,7 @@ function cancelUpdate() {
   const pending = updateMode === 'checking';
   updatePlan = null;
   setUpdateMode(pending ? 'cancelling' : previousResult ? 'result' : 'ready');
-  postUpdate({ action: 'cancel' });
+  if (activeRequest) postUpdate({ action: 'cancel', requestID: activeRequest });
   if (!pending) activeRequest = null;
   return true;
 }
@@ -217,6 +217,7 @@ function showOperationError(event) {
   finishNotice();
 }
 window.receiveUpdate = function (event) {
+  if (event.kind === 'cancelled' && !event.requestID) return;
   if (event.requestID && event.requestID !== activeRequest) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
   switch (event.kind) {

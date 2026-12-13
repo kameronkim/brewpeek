@@ -59,7 +59,7 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertFalse(state.finishPreparation("first"))
     XCTAssertFalse(state.complete("first"))
     XCTAssertTrue(state.control === second)
-    state.cancel(allowDismissal: false)
+    state.cancel(requestID: "second", allowDismissal: false)
     XCTAssertNil(state.beginPreparation(requestID: "overlap"))
     XCTAssertTrue(state.hasRequest)
     XCTAssertFalse(state.beginExecution("second"))
@@ -110,7 +110,9 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(state.quitRequests[.current], target)
     state.publishPlan(plan, requestID: "trust")
     XCTAssertFalse(state.beginDiscard(requestID: "discard"))
-    state.cancel(allowDismissal: true)
+    state.cancel(requestID: "old", allowDismissal: true)
+    XCTAssertTrue(state.hasPlan)
+    state.cancel(requestID: "trust", allowDismissal: true)
     XCTAssertTrue(state.quitRequests.isEmpty)
 
     let inspection = try XCTUnwrap(state.beginRecoveryInspection())
@@ -167,7 +169,7 @@ final class DesktopStateTests: XCTestCase {
       XCTAssertEqual(events.last?["retryKeys"] as? [String], ["formula:fixture"])
       app.webRecovery.finishRecovery(retainingErrorFor: app.operation.requestID)
     }
-    app.handleUpdate(["action": "cancel"])
+    app.handleUpdate(["action": "cancel", "requestID": "pending"])
     XCTAssertNil(app.operation.requestID)
     XCTAssertTrue(app.webRecovery.replayEvents(plan: nil, requestID: nil).isEmpty)
   }
@@ -176,7 +178,7 @@ final class DesktopStateTests: XCTestCase {
     _ = NSApplication.shared
     let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
     _ = app.operation.beginPreparation(requestID:"cancelled")
-    app.handleUpdate(["action":"cancel"])
+    app.handleUpdate(["action":"cancel","requestID":"cancelled"])
     XCTAssertEqual(app.operation.cancelledRequestID,"cancelled"); XCTAssertTrue(app.busy)
     XCTAssertFalse(app.operation.finishPreparation("cancelled")); XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID)
     _ = app.operation.beginPreparation(requestID:"new")
@@ -276,9 +278,11 @@ final class DesktopStateTests: XCTestCase {
   func testReopenTargetsExpireOnCancelAndOnlySuccessfulLaunchConsumesResultAction() throws {
     _ = NSApplication.shared
     let workspace = try CoreWorkspace(), app = DesktopApp(output: workspace.url("inventory.json"))
+    _ = app.operation.beginPreparation(requestID: "quit")
+    app.operation.publishPlan(plan, requestID: "quit")
     app.operation.recordQuit(.current, target: QuitCaskApp(
       packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture"))
-    app.handleUpdate(["action": "cancel"])
+    app.handleUpdate(["action": "cancel", "requestID": "quit"])
     XCTAssertTrue(app.operation.quitRequests.isEmpty)
 
     var web = WebRecoveryState()
