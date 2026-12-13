@@ -11,18 +11,22 @@ struct VersionCleanupPlan {
   var key: String { package.id }
   var name: String { package.token }
   let versions: [InstalledVersion]
+  func accepts(_ selected: [String]) -> Bool {
+    guard !selected.isEmpty, Set(selected).count == selected.count else { return false }
+    let eligible = Set(versions.filter(\.removable).map(\.version))
+    return selected.allSatisfy(eligible.contains)
+  }
   var fingerprint: [String] {
     versions.map { $0.version + "|" + $0.fingerprint + "|" + String($0.removable) }.sorted()
   }
   var record: Record {
     [
-      "operation": "version-cleanup", "token": token, "selectedCount": 1, "key": key,
+      "operation": "version-cleanup", "token": token,
       "packages": versions.map { v -> Record in
         [
           "id": key + "@" + v.version, "name": name, "version": v.version,
           "removable": v.removable,
           "reason": v.removable ? "Old installed version" : "Kept by Homebrew",
-          "availableVersion": v.removable ? "Remove" : "Keep",
         ]
       },
     ]
@@ -128,9 +132,7 @@ struct VersionCleanup {
   func execute(_ plan: VersionCleanupPlan, selected: [String], event: @escaping (Record) -> Void)
     throws -> Record
   {
-    guard !selected.isEmpty, Set(selected).count == selected.count,
-      selected.allSatisfy({ v in plan.versions.contains { $0.version == v && $0.removable } })
-    else {
+    guard plan.accepts(selected) else {
       throw InventoryError(message: "Select only old versions that Homebrew allows removing.")
     }
     let expected = plan.versions.map { v -> Record in
@@ -162,7 +164,7 @@ struct VersionCleanup {
           "message": removed
             ? (result.0 == 0
               ? "Version removed" : "Removed, but Homebrew reported an error. Review activity.")
-            : "Version remains installed. Review activity and retry.",
+            : "Version remains installed. Review activity.",
         ]
       }
     } catch {
@@ -171,13 +173,13 @@ struct VersionCleanup {
         [
           "id": plan.key + "@" + version, "name": plan.name + " " + version,
           "outcome": "attention", "actualVersion": "Unknown",
-          "message": "Could not verify version removal. Refresh before retrying.",
+          "message": "Could not verify version removal. Refresh to check the inventory.",
         ]
       }
     }
     return [
       "kind": "result", "operation": "version-cleanup", "packages": records,
-      "details": details, "verified": verified, "exitCode": result.0, "retryKeys": [plan.key],
+      "details": details, "verified": verified, "exitCode": result.0,
     ]
   }
 }

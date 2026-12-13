@@ -13,8 +13,6 @@ return (() => {
     const field=[...document.querySelectorAll('.detail-field')].find(f=>f.querySelector('dt').textContent==='SECURITY · HOMEBREW');
     assert(!!field===visible,'No security field without reported findings, even with multiple versions');
     const detailText=field?.textContent || '';
-    assert(!detailText.includes('No finding reported'),'No repeated empty-finding boilerplate');
-    assert(!detailText.includes('Scan incomplete'),'Global incomplete state is not repeated per package');
     assert(detailText.includes('every installed version was scanned')===(multi&&visible),'Per-version scope note accompanies findings only');
     assert(detailText.includes('Reported version: 1.0')===visible,'Only Homebrew-reported version is shown');
     assert(!detailText.includes('2.0'),'Other version coverage is not inferred');

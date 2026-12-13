@@ -4,8 +4,7 @@ import XCTest
 
 final class NotesLibraryTests: XCTestCase {
   func testLibraryFindsRenamedPackagesAndDeletesOnlyTheNoteUnderTheSavedName() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     let notes = ["cask:docker": "Containers", "cask:docker-desktop": "New setup",
       "formula:docker": "CLI only", "formula:vendor/tools/old": "Build", "formula:other/tools/old": "Other tap"]
@@ -38,9 +37,9 @@ final class NotesLibraryTests: XCTestCase {
       search('docker-desktop');
       row('cask:docker').querySelector('[data-action="ask"]').click();
       row('cask:docker').querySelector('[data-action="delete"]').click();
+      await waitFor(() => !deletingNote);
       return true;
       """)
-    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
     XCTAssertEqual(try store.read(), notes.filter { $0.key != "cask:docker" })
     try page.run("""
       assert(notesList.children.length===1 && notesList.firstElementChild.dataset.noteId==='cask:docker-desktop',
@@ -49,8 +48,7 @@ final class NotesLibraryTests: XCTestCase {
   }
 
   func testDeletingSavedNotePreservesOnlyChangedDrafts() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     _ = try store.save(id: "formula:demo", text: "Saved")
     let page = try WebTestPage(notesDirectory: directory)
@@ -66,18 +64,18 @@ final class NotesLibraryTests: XCTestCase {
       showPackageNotes();
       notesList.querySelector('[data-action="ask"]').click();
       notesList.querySelector('[data-action="delete"]').click();
+      await waitFor(() => !deletingNote);
       return true;
       """)
-    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
     XCTAssertTrue(try store.read().isEmpty)
     try page.run("""
       $('notes-done').click();
       assert(document.querySelector('.note-editor')?.value === 'Unsaved', 'Library deletion preserves draft');
       assert((await captureRelaunchView()).drafts[0]?.[1] === 'Unsaved', 'Keep edits across relaunch');
       document.querySelector('[data-note-action="save"]').click();
+      await waitFor(() => !noteDrafts.size);
       return true;
       """)
-    try page.wait { (try? page.run("return !noteDrafts.size;") as? Bool) == true }
     XCTAssertEqual(try store.read(), ["formula:demo": "Unsaved"])
 
     try page.run("""
@@ -86,9 +84,9 @@ final class NotesLibraryTests: XCTestCase {
       showPackageNotes();
       notesList.querySelector('[data-action="ask"]').click();
       notesList.querySelector('[data-action="delete"]').click();
+      await waitFor(() => !deletingNote);
       return true;
       """)
-    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
     try page.run("""
       $('notes-done').click();
       assert(!document.querySelector('.note-editor'), 'Close the untouched copy when deleting the note');
@@ -99,8 +97,7 @@ final class NotesLibraryTests: XCTestCase {
   }
 
   func testLibraryDeletionDuringRelaunchChecksDeferredAndRestoredEditorsAfterWrite() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     for name in ["early", "edited", "racing", "other"] {
       _ = try store.save(id: "formula:" + name, text: "Saved")
@@ -123,8 +120,7 @@ final class NotesLibraryTests: XCTestCase {
       return true;
       """)
     try HomebrewOperationLock.withLock(at: store.file, lockName: ".package-notes.lock") {
-      try page.run("deleteFromLibrary('early'); return true;")
-      try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+      try page.run("deleteFromLibrary('early'); await waitFor(() => !deletingNote); return true;")
       try page.run("""
         assert(noteDeleteError && packageNotes.has('formula:early') && currentNoteDrafts().length === 4,
           'A rejected write retains the note and all pending editors');
@@ -132,8 +128,7 @@ final class NotesLibraryTests: XCTestCase {
         """)
     }
     for name in ["early", "edited"] {
-      try page.run("deleteFromLibrary('\(name)'); return true;")
-      try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
+      try page.run("deleteFromLibrary('\(name)'); await waitFor(() => !deletingNote); return true;")
     }
     try page.run("""
       const pending = new Map((await captureRelaunchView()).drafts);
@@ -142,9 +137,9 @@ final class NotesLibraryTests: XCTestCase {
       deleteFromLibrary('racing');
       setInventory(fullInventory);
       assert(deletingNote && noteDrafts.has('formula:racing'), 'Fresh inventory restores an editor before write completion');
+      await waitFor(() => !deletingNote);
       return true;
       """)
-    try page.wait { (try? page.run("return !deletingNote;") as? Bool) == true }
     try page.run("""
       const restored = new Map((await captureRelaunchView()).drafts);
       assert(restored.size === 2 && restored.get('formula:edited') === 'Unsaved' && restored.get('formula:other') === 'Saved',
@@ -156,8 +151,7 @@ final class NotesLibraryTests: XCTestCase {
   }
 
   func testReportMenuFindsInstalledAndRemovedNotesAndDeletesOnlyTheConfirmedNote() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     let formula = "formula:vendor/tools/demo", cask = "cask:demo", orphan = "formula:wget"
     _ = try store.save(id: formula, text: "Use for <clips>")
@@ -166,16 +160,9 @@ final class NotesLibraryTests: XCTestCase {
 
     let page = try WebTestPage(notesDirectory: directory)
     try page.run("""
-      window.until = async condition => {
-        for (let i=0; i<200; i++) {
-          if (condition()) return;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        throw Error('Note action timed out');
-      };
       window.sample = {formulae:[{id:'formula:vendor/tools/demo', type:'formula', name:'demo', version:'1'}],
         casks:[{id:'cask:demo', type:'cask', name:'demo', version:'1'}], taps:[], environment:{}};
-      setInventory(sample); await until(() => notesReady);
+      setInventory(sample); await waitFor(() => notesReady);
       $('search').focus(); return true;
       """)
 
@@ -191,7 +178,7 @@ final class NotesLibraryTests: XCTestCase {
     XCTAssertTrue(desktop.validateMenuItem(item))
     XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
     try page.run("""
-      await until(() => notesDialog.open);
+      await waitFor(() => notesDialog.open);
       window.row = id => [...notesList.children].find(li => li.dataset.noteId === id);
       window.filterNotes = value => { notesSearch.value=value; notesSearch.dispatchEvent(new Event('input')); };
       const id='formula:vendor/tools/demo', orphan='formula:wget';
@@ -215,15 +202,15 @@ final class NotesLibraryTests: XCTestCase {
     try HomebrewOperationLock.withLock(at: store.file, lockName: ".package-notes.lock") {
       _ = try page.run("""
         row('formula:wget').querySelector('[data-action="delete"]').click();
-        await until(() => $('notes-status').textContent.includes('Could not delete'));
+        await waitFor(() => $('notes-status').textContent.includes('Could not delete'));
         assert(packageNotes.has('formula:wget'),'Failed delete retains the note');return true;
         """)
     }
     try page.run("""
       row('formula:wget').querySelector('[data-action="delete"]').click();
-      await until(() => !packageNotes.has('formula:wget'));
+      await waitFor(() => !packageNotes.has('formula:wget'));
       filterNotes('');assert(notesList.children.length===2,'Only the confirmed note disappears');
-      $('notes-done').click(); await until(() => !popupScroll);
+      $('notes-done').click(); await waitFor(() => !popupScroll);
       assert(document.activeElement===$('search'),'Done returns focus to the inventory');
       return true;
       """)

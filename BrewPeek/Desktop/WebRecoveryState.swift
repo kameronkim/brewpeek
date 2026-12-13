@@ -7,8 +7,10 @@ struct WebRecoveryState {
   var isRestoring = false
   var pendingEvent: Record?
   var lastResult: Record?
+  // Closing the card does not discard the saved task or its retry identity.
+  private(set) var cleanupID: String?
   var operationKind = "update"
-  var keys: [String] = []
+  var updateKeys: [String] = []
 
   mutating func remember(_ event: Record) {
     let kind = event["kind"] as? String
@@ -16,7 +18,10 @@ struct WebRecoveryState {
     if let plan = event["plan"] as? Record {
       operationKind = plan["operation"] as? String ?? "update"
     }
-    if kind == "started" { lastResult = nil }
+    if kind == "started" {
+      lastResult = nil
+      updateKeys = []
+    }
     if kind == "reopenFinished", event["message"] == nil,
       let id = event["resultID"] as? String, lastResult?["requestID"] as? String == id,
       let token = event["token"] as? String, var targets = lastResult?["reopenApps"] as? [String: Record] {
@@ -27,9 +32,12 @@ struct WebRecoveryState {
       var result = event
       result.removeValue(forKey: "snapshot")
       lastResult = result
-    } else if kind == "cleanupDiscarded", var result = lastResult {
-      for key in ["recoveryID", "pendingCleanup", "recovered"] { result.removeValue(forKey: key) }
-      lastResult = result
+      cleanupID = result["recoveryID"] as? String
+    } else if kind == "cleanupDiscarded" || kind == "recoveryEmpty" {
+      cleanupID = nil
+      // Keep the error available to dismiss, without restoring a retry for a missing task.
+      pendingEvent?.removeValue(forKey: "recoveryID")
+      for key in ["recoveryID", "pendingCleanup", "recovered"] { lastResult?.removeValue(forKey: key) }
     }
     if kind == "checking" || kind == "cancelled" || kind == "cleanupDiscarded" {
       pendingEvent = nil
@@ -37,7 +45,11 @@ struct WebRecoveryState {
     if kind == "error" || kind == "appQuitRequested" || (isRecovering && kind == "plan") {
       var pending = event
       pending["operation"] = operationKind
-      pending["retryKeys"] = keys
+      if operationKind == "cleanup" || operationKind == "cleanup-discard" {
+        pending["recoveryID"] = cleanupID
+      } else if operationKind == "update" || operationKind == "trust" {
+        pending["retryKeys"] = updateKeys
+      }
       pendingEvent = pending
     }
     if kind == "result" || kind == "started" { pendingEvent = nil }

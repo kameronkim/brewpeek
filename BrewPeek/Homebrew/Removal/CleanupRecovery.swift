@@ -74,6 +74,12 @@ enum RemovalTaskStore {
       && packages.allSatisfy { HomebrewPackageName.isValid($0.fullName) && $0.package.identity.token == $0.name && !$0.current.isEmpty }
       && Set(packages.map(\.package.identity)).count == packages.count
   }
+  static func checkUninstall(_ packageID: String, at inventory: URL) throws {
+    guard let task = try load(at: inventory), task.root.package.id != packageID else { return }
+    throw InventoryError(
+      message: "Close this dialog and click Refresh to review the saved cleanup task. "
+        + "Finish or discard it before uninstalling another package.")
+  }
   static func save(_ task: RemovalTask, at inventory: URL) throws {
     let file = url(for: inventory)
     try FileManager.default.createDirectory(
@@ -144,7 +150,7 @@ struct CleanupPlan {
   }
   var record: Record {
     [
-      "operation": "cleanup", "token": token, "selectedCount": packages.count,
+      "operation": "cleanup", "token": token, "recoveryID": task.id,
       "packages": packages.map { p -> Record in
         var row = p.record
         row["action"] = "uninstall"
@@ -195,7 +201,7 @@ extension PackageRemoval {
       let actual = installed.first { $0.id == saved.package.id }
       row["actualVersion"] = actual?.current.joined(separator: ", ") ?? "Not installed"
       row["outcome"] = actual == nil ? "uninstalled" : "attention"
-      row["message"] = actual == nil ? "Uninstalled" : "Still installed. Review before retrying."
+      row["message"] = actual == nil ? "Uninstalled" : "Still installed."
       return row
     }
     return [
@@ -214,7 +220,7 @@ extension PackageRemoval {
     guard !installed.contains(where: { $0.id == task.root.package.id }) else {
       throw InventoryError(
         message:
-          "The selected package is still installed. Retry its uninstall before dependency cleanup.")
+          "The selected package is still installed. Choose Uninstall in the package details before reviewing dependencies.")
     }
     let review = try reviewDependencies(
       of: task.root.package, confirmed: task.dependencies.map(\.package), installed: installed,

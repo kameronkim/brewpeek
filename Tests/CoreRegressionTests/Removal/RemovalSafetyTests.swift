@@ -82,6 +82,11 @@ final class RemovalSafetyTests: XCTestCase {
     try check(["chain"])
   }
 
+  func testCaskPreviewExcludesSharedPinnedAndUnrelatedDependencies() throws {
+    try check(["mixed-runtime"], dependencies: ["bar", "cmake"], phases: [false])
+    try check(["mixed-excluded"], phases: [false])
+  }
+
   func testExistingRuntimeProtectionAndOrdinaryRemovalRemainUnchanged() throws {
     try check(["runtime"])
     try check(["bottle"], dependencies: ["cmake"])
@@ -194,7 +199,7 @@ final class RemovalSafetyTests: XCTestCase {
   func testExecutionChecksReceiptMatchedScopeBeforeRemovingDependencies() throws {
     let fixture = try XCTUnwrap(Bundle.module.url(forResource: "projection_fixture", withExtension: "rb", subdirectory: "Fixtures/HomebrewAutoremove"))
     for capability in ["supported", "moved", "missing", "broken"] {
-      let f = try RemovalFixture(dependencies: true)
+      let f = try RemovalFixture(dependencies: true, projection: (fixture, capability))
       func formula(_ name: String, receipt: Int = 1) -> Record {
         var record = RemovalFixture.dependency(receipt: receipt)
         record["name"] = name; record["full_name"] = name
@@ -208,18 +213,6 @@ final class RemovalSafetyTests: XCTestCase {
       let remaining: Record = ["formulae": [formula("bar", receipt: 2), formula("cmake")], "casks": [Record]()]
       try f.workspace.json("middle.json", remaining)
       try f.workspace.json("after.json", remaining)
-      try f.workspace.write("fixture-path", fixture.path)
-      try f.workspace.write("capability", capability)
-      let path = f.workspace.url("brew-fixture")
-      let script = try String(contentsOf: path, encoding: .utf8)
-      let anchor = "if test -f done; then cat after-plan.json; else cat before-plan.json; fi"
-      XCTAssertTrue(script.contains(anchor))
-      try f.workspace.write("brew-fixture", script.replacingOccurrences(of: anchor, with: #"""
-        if test -f done; then
-          printf '%s' "$3" > execution-projection.rb
-          exec "${BREWPEEK_TEST_RUBY:-/usr/bin/ruby}" "$(cat fixture-path)" unused after "$(cat capability)" "$PWD/execution-projection.rb"
-        else cat before-plan.json; fi
-        """#))
       let result = try f.removal.execute(plan) { _ in }
       let rows = try XCTUnwrap(result["packages"] as? [Record])
       XCTAssertEqual(rows.first?["outcome"] as? String, "uninstalled")

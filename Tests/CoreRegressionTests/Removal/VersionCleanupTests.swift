@@ -72,7 +72,7 @@ final class VersionCleanupTests: XCTestCase {
     XCTAssertEqual(after.versions.filter(\.removable).map(\.version), ["0.1"])
     XCTAssertNotEqual(before.fingerprint, after.fingerprint)
     let rows = try XCTUnwrap(after.record["packages"] as? [Record])
-    XCTAssertEqual(rows.map { $0["availableVersion"] as? String }, ["Remove", "Keep"])
+    XCTAssertEqual(rows.map { $0["removable"] as? Bool }, [true, false])
     XCTAssertTrue(f.calls.isEmpty)
   }
 
@@ -176,8 +176,9 @@ final class VersionCleanupTests: XCTestCase {
 
   func testExecutionRemovesOnlySelectedEligibleVersionAndVerifiesResult() throws {
     let f = try Fixture(), plan = try f.prepare()
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.2"]) { _ in })
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.1", "0.1"]) { _ in })
+    for invalid in [[], ["0.2"], ["0.1", "0.1"], ["0.1", "unknown"]] {
+      XCTAssertThrowsError(try f.cleanup.execute(plan, selected: invalid) { _ in })
+    }
     let result = try f.cleanup.execute(plan, selected: ["0.1"]) { _ in }
     XCTAssertEqual(result["verified"] as? Bool, true)
     XCTAssertEqual((result["packages"] as? [Record])?.first?["outcome"] as? String, "removed")

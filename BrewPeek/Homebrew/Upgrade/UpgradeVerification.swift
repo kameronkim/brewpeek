@@ -33,12 +33,12 @@ struct UpgradeCommandResult {
     let lines = output.split(whereSeparator: \.isNewline)
     let message: String
     if lines.contains(Substring(BrewProcess.authenticationCancelledLine)) {
-      message = "Authentication cancelled. Retry when ready."
+      message = "Authentication cancelled."
     } else if lines.contains(where: {
       $0 == "sudo: a password is required" || $0 == "sudo: no password was provided"
         || $0 == "sudo: 3 incorrect password attempts"
     }) {
-      message = "Administrator authentication did not complete. Review activity and retry."
+      message = "Administrator authentication did not complete. Review activity."
     } else { return }
     if targets.count == 1 {
       authenticationByID[targets[0].id] = message

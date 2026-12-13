@@ -128,8 +128,18 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertFalse(state.hasRequest)
   }
 
+  @MainActor func testDiscardBlocksTerminationOnlyUntilTheStoreFinishes() {
+    let app = DesktopApp()
+    _ = app.operation.beginPreparation(requestID: "review")
+    app.operation.publishPlan(.discard(id: "task", token: "approval"), requestID: "review")
+    XCTAssertTrue(app.operation.beginDiscard(requestID: "discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateCancel)
+    XCTAssertTrue(app.operation.finishDiscard("discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateNow)
+  }
+
   func testRecoveryRetainsOnlyDisplayResultsAndReplaysErrorBeforePlan() {
-    var web = WebRecoveryState(); web.keys = ["formula:fixture"]
+    var web = WebRecoveryState()
     web.remember(["kind":"result","packages":[],"snapshot":["large":"inventory"],"recoveryID":"saved","pendingCleanup":true,"recovered":true])
     XCTAssertNil(web.lastResult?["snapshot"])
     web.remember(["kind":"cleanupDiscarded"])
@@ -139,7 +149,7 @@ final class DesktopStateTests: XCTestCase {
     let replay = web.replayEvents(plan:plan,requestID:"current")
     XCTAssertEqual(replay.compactMap { $0["kind"] as? String },["result","checking","error"])
     XCTAssertEqual(replay.last?["operation"] as? String,"uninstall")
-    XCTAssertEqual(replay.last?["retryKeys"] as? [String],web.keys)
+    XCTAssertNil(replay.last?["retryKeys"])
     web.beginRecovery()
     XCTAssertTrue(web.isRecovering); XCTAssertFalse(web.isLoading); XCTAssertFalse(web.isRestoring)
     XCTAssertNotNil(web.lastResult); XCTAssertNotNil(web.pendingEvent)
@@ -160,7 +170,7 @@ final class DesktopStateTests: XCTestCase {
     _ = NSApplication.shared
     let workspace = try CoreWorkspace()
     let app = DesktopApp(output: workspace.url("inventory.json"))
-    app.webRecovery.keys = ["formula:fixture"]
+    app.webRecovery.updateKeys = ["formula:fixture"]
     _ = app.operation.beginPreparation(requestID: "pending", operation: "update")
     XCTAssertTrue(app.operation.finishPreparation("pending"))
     app.sendUpdate(["kind": "error", "requestID": "pending", "message": "Fixture failure"])

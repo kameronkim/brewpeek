@@ -132,7 +132,7 @@ final class PackageRemovalTests: XCTestCase {
     try f.workspace.json("middle.json",["formulae":[RemovalFixture.rootFormula(),RemovalFixture.dependency()],"casks":[]])
     try f.workspace.write("status","1")
     let result = try rows(f.removal.execute(plan) { _ in })
-    XCTAssertEqual(result.first?["message"] as? String,"Still registered as installed. Review activity and retry.")
+    XCTAssertEqual(result.first?["message"] as? String,"Still registered as installed. Review activity.")
     XCTAssertEqual(result.dropFirst().first?["message"] as? String,"Dependency removal did not start. Review activity.")
   }
 
