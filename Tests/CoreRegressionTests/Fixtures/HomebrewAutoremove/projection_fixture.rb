@@ -121,7 +121,7 @@ class CaskDependent
 end
 module Homebrew
   module EnvConfig
-    def self.no_cleanup_formulae; $scenario == "cleanup-excluded" ? "bar" : ""; end
+    def self.no_cleanup_formulae; ["cleanup-excluded", "mixed-excluded"].include?($scenario) ? "bar" : ""; end
   end
   class Cleanup
     def self.skip_clean_formula?(formula); formula.name == "bar"; end
@@ -238,6 +238,12 @@ def project(scenario, phase, script, path)
     bar.any_installed_keg.tab.installed_on_request = ["direct-active", "direct-both"].include?($scenario)
     older = Tab.new([], false, ["direct-older", "direct-both"].include?($scenario))
     bar.installed_kegs.unshift(Keg.new(bar, older))
+  when "mixed-runtime", "mixed-excluded"
+    bar = Formula.new("bar", runtime: ["cmake", "shared"])
+    pinned = Formula.new("pinned", runtime: ["pinned-child"], pinned: true)
+    Formula.installed = [bar, cmake, pinned, Formula.new("pinned-child"), Formula.new("shared"), Formula.new("unrelated")]
+    selected = Cask::Cask.new("remove-me", ["bar", "pinned"])
+    Cask::Caskroom.casks = [selected, Cask::Cask.new("keep-me", ["shared"])]
   when "cask-kept", "bottle"
     Cask::Caskroom.casks << Cask::Cask.new("keep-me", ["bar"])
   when "missing-only", "missing-mixed", "untrusted"
