@@ -191,22 +191,4 @@ enum InventoryStore {
     snapshot.removeValue(forKey: "securityRevision")
     return snapshot
   }
-  static func migrateLegacy(to url: URL) throws {
-    let legacy = url.deletingLastPathComponent().appendingPathComponent("homebrew-inventory.html")
-    guard FileManager.default.fileExists(atPath: legacy.path) else { return }
-    if !FileManager.default.fileExists(atPath: url.path) {
-      let html = try String(contentsOf: legacy, encoding: .utf8)
-      guard let start = html.range(of: "const brewData = "),
-        let end = html.range(of: ";\n", range: start.upperBound..<html.endIndex)
-      else {
-        throw InventoryError(
-          message: NSLocalizedString(
-            "Could not read the data from the previous report.", comment: ""))
-      }
-      let value = try decode(Data(html[start.upperBound..<end.lowerBound].utf8))
-      try save(value, to: url)
-    }
-    _ = try load(url)
-    try FileManager.default.removeItem(at: legacy)
-  }
 }

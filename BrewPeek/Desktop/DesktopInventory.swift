@@ -2,22 +2,6 @@ import Cocoa
 import WebKit
 
 extension DesktopApp {
-  func migrateInventory() {
-    do {
-      let legacy = output.deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Homebrew Report Desktop", isDirectory: true)
-      let current = output.deletingLastPathComponent()
-      if !FileManager.default.fileExists(atPath: current.path),
-        FileManager.default.fileExists(atPath: legacy.path)
-      {
-        try FileManager.default.moveItem(at: legacy, to: current)
-      }
-      try InventoryStore.migrateLegacy(to: output)
-    } catch {
-      // Keep legacy files intact if migration fails; fresh collection can still proceed.
-    }
-  }
-
   @objc func refresh() {
     guard !busy, !operation.hasPlan, operation.requestID == nil
     else { return }
@@ -50,7 +34,6 @@ extension DesktopApp {
       do {
         self.securityCommands.wait()
         try inventory.generate(output: destination)
-        try InventoryStore.migrateLegacy(to: destination)
         DispatchQueue.main.async {
           self.finishRefresh()
         }

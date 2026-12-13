@@ -2,10 +2,10 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Preserve saved data even when fresh collection/migration fails.
+/// Preserve saved data even when fresh collection fails.
 final class InventoryStoreTests: XCTestCase {
   private var snapshot: Record {
-    ["formulae": [], "casks": [], "taps": [], "environment": ["updated": "test", "shell": "</script>\"한글"]]
+    ["formulae": [], "casks": [], "taps": [], "environment": ["updated": "test"]]
   }
 
   func testCollectionFailurePreservesSavedJSONAndSchema() throws {
@@ -29,21 +29,5 @@ final class InventoryStoreTests: XCTestCase {
 
   func testInvalidSnapshotIsRejected() {
     XCTAssertThrowsError(try InventoryStore.decode(Data("{}".utf8)))
-  }
-
-  func testLegacyMigrationPreservesSpecialCharactersAndRemovesOldReport() throws {
-    let w = try CoreWorkspace(), output = w.url("inventory.json")
-    let json = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
-    try w.write("homebrew-inventory.html", "<script>\nconst brewData = " + json + ";\n</script>")
-    try InventoryStore.migrateLegacy(to: output)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: w.url("homebrew-inventory.html").path))
-    XCTAssertEqual((try InventoryStore.load(output)["environment"] as? Record)?["shell"] as? String, "</script>\"한글")
-  }
-
-  func testUnreadableLegacyReportIsKept() throws {
-    let w = try CoreWorkspace()
-    try w.write("homebrew-inventory.html", "broken")
-    XCTAssertThrowsError(try InventoryStore.migrateLegacy(to: w.url("inventory.json")))
-    XCTAssertEqual(try String(contentsOf: w.url("homebrew-inventory.html"), encoding: .utf8), "broken")
   }
 }

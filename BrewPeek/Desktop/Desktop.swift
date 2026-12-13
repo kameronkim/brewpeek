@@ -60,7 +60,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     installMenu()
     configureMainWindow()
     NSApp.activate(ignoringOtherApps: true)
-    migrateInventory()
     refresh()
     checkAppVersion(manual: false)
   }
