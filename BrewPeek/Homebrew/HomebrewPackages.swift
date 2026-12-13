@@ -67,16 +67,6 @@ final class HomebrewPackages {
     inventory = Inventory(brew: brew)
     process = BrewProcess(brew: brew)
   }
-  func readOnly(
-    _ arguments: [String], control: UpgradePreparation, combinedOutput: Bool = false,
-    environmentOverrides: [String: String] = [:]
-  ) throws -> String {
-    try process.readOnly(arguments, control: control, combinedOutput: combinedOutput,
-      environmentOverrides: environmentOverrides)
-  }
-  func dependencyProjection(_ script: String, control: UpgradePreparation) throws -> String {
-    try process.dependencyProjection(script, control: control)
-  }
   func command(
     _ arguments: [String], environmentOverrides: [String: String] = [:],
     streaming: ((String) -> Void)? = nil
@@ -87,7 +77,7 @@ final class HomebrewPackages {
   }
   func readJSON(_ arguments: [String], control: UpgradePreparation?) throws -> Record {
     let text =
-      try control.map { try readOnly(arguments, control: $0) }
+      try control.map { try process.readOnly(arguments, control: $0) }
       ?? inventory.run(inventory.brew, arguments)
     guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
       throw InventoryError(message: "Homebrew returned invalid package information.")
@@ -156,7 +146,7 @@ final class HomebrewPackages {
   /// Share app path resolution without reparsing validated installed fields.
   private func resolveCaskroom(_ casks: [Record], control: UpgradePreparation?) throws {
     if caskroom == nil, casks.contains(where: CaskApps.needsAppDirectory) {
-      let path = try control.map { try readOnly(["--caskroom"], control: $0) }
+      let path = try control.map { try process.readOnly(["--caskroom"], control: $0) }
         ?? inventory.run(inventory.brew, ["--caskroom"])
       let directory = path.trimmingCharacters(in: .whitespacesAndNewlines)
       guard directory.hasPrefix("/") else {

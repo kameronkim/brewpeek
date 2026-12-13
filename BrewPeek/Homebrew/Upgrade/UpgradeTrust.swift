@@ -105,7 +105,7 @@ enum UpgradeTrust {
     var resolved = official
     if !external.isEmpty {
       let payload = try JSONSerialization.data(withJSONObject: external).base64EncodedString()
-      let text = try process.trustInspection(script.replacingOccurrences(of: "PAYLOAD", with: "\"" + payload + "\""), control: control)
+      let text = try process.inspectMetadata(script.replacingOccurrences(of: "PAYLOAD", with: "\"" + payload + "\""), control: control)
       guard let records = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Record] else {
         throw InventoryError(message: "Homebrew returned invalid trust information.")
       }

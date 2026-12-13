@@ -134,7 +134,7 @@ final class UpgradePreparationTests: XCTestCase {
         try HomebrewOperationLock.withLock(at:w.url("inventory.json")) {}
       }
     }
-    XCTAssertThrowsError(try engine.homebrew.readOnly(["upgrade","node"],control:UpgradePreparation()))
+    XCTAssertThrowsError(try engine.homebrew.process.readOnly(["upgrade","node"],control:UpgradePreparation()))
     XCTAssertFalse(FileManager.default.fileExists(atPath:w.url("MUTATED").path))
   }
 }

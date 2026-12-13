@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from CommandEnvironmentChecks; only selected policy variables are printed.
+/// Only selected policy variables are printed.
 final class CommandEnvironmentTests: XCTestCase {
   func testFailedPreparationKeepsOnlyTheDiagnosticTail() throws {
     let workspace = try SecurityWorkspace()

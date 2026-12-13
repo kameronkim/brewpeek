@@ -156,7 +156,7 @@ struct CleanupPlan {
 }
 extension PackageRemoval {
   func checkHomebrewIdle(control: UpgradePreparation) throws {
-    let response = try engine.dependencyProjection(
+    let response = try engine.process.inspectMetadata(
       #"""
       require "json"
       busy = Dir.glob((HOMEBREW_LOCKS/"*.lock").to_s).filter_map do |path|

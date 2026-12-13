@@ -255,7 +255,7 @@ struct PackageRemoval {
     let encoded = try JSONSerialization.data(withJSONObject: payload).base64EncodedString()
     let script = Self.dependencyScript.replacingOccurrences(
       of: "PAYLOAD", with: "\"" + encoded + "\"")
-    let text = try engine.dependencyProjection(script, control: control ?? UpgradePreparation())
+    let text = try engine.process.inspectMetadata(script, control: control ?? UpgradePreparation())
     guard let data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
       throw InventoryError(message: "Homebrew could not verify removable dependencies.")
     }

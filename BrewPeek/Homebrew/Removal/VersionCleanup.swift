@@ -106,7 +106,7 @@ struct VersionCleanup {
     guard let identity = HomebrewPackageName(id: key), identity.type == "formula" else {
       throw InventoryError(message: "Select an installed Formula to review versions.")
     }
-    let text = try engine.dependencyProjection(
+    let text = try engine.process.inspectMetadata(
       Self.script(["name": identity.qualifiedName]), control: control)
     guard let data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record,
       let name = data["name"] as? String, let fullName = data["fullName"] as? String,

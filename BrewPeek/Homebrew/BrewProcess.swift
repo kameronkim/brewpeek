@@ -38,13 +38,8 @@ final class BrewProcess {
       arguments, control: control, combinedOutput: combinedOutput,
       environmentOverrides: environmentOverrides)
   }
-  /// Called only with the bundled read-only dependency projection, never with web-provided code.
-  func dependencyProjection(_ script: String, control: UpgradePreparation) throws -> String {
-    try runPreparation(
-      ["ruby", "-e", script], control: control,
-      environmentOverrides: ["HOMEBREW_DEV_CMD_RUN": "1"])
-  }
-  func trustInspection(_ script: String, control: UpgradePreparation) throws -> String {
+  /// Only bundled read-only Ruby scripts with native inputs may use this path.
+  func inspectMetadata(_ script: String, control: UpgradePreparation) throws -> String {
     try runPreparation(["ruby", "-e", script], control: control,
       environmentOverrides: ["HOMEBREW_DEV_CMD_RUN": "1"])
   }

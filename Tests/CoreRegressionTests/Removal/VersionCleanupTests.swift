@@ -39,7 +39,7 @@ final class VersionCleanupTests: XCTestCase {
     func save() throws { try workspace.json("state.json", state) }
     func prepare() throws -> VersionCleanupPlan { try cleanup.prepare(key: "formula:fixture") }
     func upstream() throws -> [String] {
-      let text = try cleanup.engine.dependencyProjection(
+      let text = try cleanup.engine.process.inspectMetadata(
         #"puts JSON.generate(Formulary.factory("fixture").eligible_kegs_for_cleanup(quiet: true).map { |k| k.version.to_s })"#,
         control: UpgradePreparation())
       return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String])

@@ -242,7 +242,7 @@ final class Upgrade {
     var actionableIDs = Set<String>()
     var previews: [String] = []
     for (args, batch) in try UpgradeTrust.commands(selected, preview: true) {
-      let output = try homebrew.readOnly(args, control: control, combinedOutput: true)
+      let output = try homebrew.process.readOnly(args, control: control, combinedOutput: true)
       previews.append(output)
       let preview = try Self.parsePreview(output)
       guard !preview.names.isEmpty else { continue }
