@@ -38,7 +38,7 @@ extension DesktopApp {
       update.reopenBeforeQuit = !update.closedApps.isEmpty && reopen
       if !update.closedApps.isEmpty { preferences.set(reopen, forKey: UpdateQuit.preferenceKey) }
     }
-    operation.updateQuit = update
+    operation.setReopenBeforeQuit(update.reopenBeforeQuit)
     sendUpdate(["kind": "quitScheduled", "requestID": id, "scheduled": update.reopenBeforeQuit != nil])
   }
 
@@ -63,7 +63,7 @@ extension DesktopApp {
     var messages = targets.count == update.closedApps.count ? [] : ["Some updated apps could not be located."]
     var remaining = Set(targets.keys)
     var retryTargets = targets
-    operation.updateQuit?.isReopening = true
+    operation.beginReopening()
     func finishReopening() {
       var completed = result
       completed["reopenApps"] = retryTargets

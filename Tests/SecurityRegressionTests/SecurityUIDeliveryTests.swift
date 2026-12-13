@@ -60,7 +60,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
     XCTAssertEqual(try page.run("return brewData.snapshotID") as? String, "newer")
     XCTAssertNil(pending["securityCheck"])
     XCTAssertNotNil(pending["securityRevision"])
-    f.app.handleUpdate(["action": "cancel"])
+    try f.cancel()
     try f.workspace.write("release-scan", "")
     try f.wait { f.app.security.latest?.report["status"] as? String == "succeeded" }
     let finished = try InventoryStore.load(f.workspace.inventory)
@@ -166,7 +166,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
     try f.workspace.write("delay-scan", "")
     f.approve(try f.requiredPlan())
     try f.wait { if case .update? = f.app.operation.plan { return true }; return false }
-    f.app.handleUpdate(["action": "cancel"])
+    try f.cancel()
     XCTAssertFalse(f.app.operation.hasPlan)
     XCTAssertEqual(try p.run("return brewData.securityCheck.status;") as? String, "checking")
     try f.workspace.write("release-scan", "")

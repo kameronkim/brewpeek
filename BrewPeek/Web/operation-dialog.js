@@ -168,6 +168,16 @@ function showPlan(plan, changed) {
     column.hidden = false;
     column.style.width = [26, 37, 37][i] + '%';
   });
+  if (operationKind === 'cleanup-discard') {
+    cleanupTaskID = plan.recoveryID;
+    $('confirm-title').textContent = 'Discard pending cleanup?';
+    $('confirm-copy').textContent = 'This removes the saved cleanup task. Installed packages stay on this Mac.';
+    document.querySelector('.confirm-scroll').hidden = true;
+    document.querySelector('.confirm-bottom > p').hidden = true;
+    $('start').textContent = 'Discard task';
+    $('confirm-title').focus({preventScroll: true});
+    return;
+  }
   if (operationKind === 'trust') {
     requestedKeys = plan.keys;
     document.querySelector('.confirm-heading .eyebrow').textContent = 'PACKAGE TRUST';
@@ -249,15 +259,9 @@ $('confirm').addEventListener('keydown', (event) => {
   list.scrollTop = positions[event.key];
 });
 function confirmDiscardCleanup(trigger) {
-  if (!cleanupTaskID || updateBusy()) return;
+  if (!cleanupTaskID || updateBusy() || inventoryRefreshState !== 'idle') return;
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
-  operationKind = 'cleanup-discard';
-  updatePlan = {token: cleanupTaskID};
-  setUpdateMode('confirming'); setConfirmState('confirming');
-  $('confirm-title').textContent = 'Discard pending cleanup?';
-  $('confirm-copy').textContent = 'This removes the saved cleanup task. Installed packages stay on this Mac.';
-  document.querySelector('.confirm-scroll').hidden = true;
-  document.querySelector('.confirm-bottom > p').hidden = true;
-  $('start').textContent = 'Discard task';
-  $('confirm-title').focus({preventScroll: true});
+  activeRequest = crypto.randomUUID();
+  setUpdateMode('checking');
+  postUpdate({action: 'prepareDiscardCleanup', recoveryID: cleanupTaskID, requestID: activeRequest});
 }

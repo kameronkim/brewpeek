@@ -162,7 +162,7 @@ function cancelUpdate() {
   const pending = updateMode === 'checking';
   updatePlan = null;
   setUpdateMode(pending ? 'cancelling' : previousResult ? 'result' : 'ready');
-  postUpdate({ action: 'cancel' });
+  if (activeRequest) postUpdate({ action: 'cancel', requestID: activeRequest });
   if (!pending) activeRequest = null;
   return true;
 }
@@ -183,7 +183,7 @@ $('start').onclick = () => {
     $('confirm-copy').textContent = 'Removing the saved cleanup task. Installed packages stay on this Mac.';
     $('cancel').disabled = true;
   }
-  postUpdate({ action: operationKind === 'trust' ? 'startTrust' : operationKind === 'version-cleanup' ? 'startVersions' : operationKind === 'cleanup-discard' ? 'discardCleanup' : operationKind === 'cleanup' ? 'startCleanup' : operationKind === 'uninstall' ? 'startUninstall' : 'start', token, versions, recoveryID: cleanupTaskID, requestID: activeRequest });
+  postUpdate({ action: operationKind === 'trust' ? 'startTrust' : operationKind === 'version-cleanup' ? 'startVersions' : operationKind === 'cleanup-discard' ? 'discardCleanup' : operationKind === 'cleanup' ? 'startCleanup' : operationKind === 'uninstall' ? 'startUninstall' : 'start', token, versions, requestID: activeRequest });
 };
 $('packages').addEventListener(
   'click',
@@ -217,6 +217,7 @@ function showOperationError(event) {
   finishNotice();
 }
 window.receiveUpdate = function (event) {
+  if (event.kind === 'cancelled' && !event.requestID) return;
   if (event.requestID && event.requestID !== activeRequest) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
   switch (event.kind) {
@@ -374,7 +375,7 @@ window.restoreUpdateState = function (events) {
       operationKind = event.plan.operation || 'update';
       requestedKeys = event.plan.operation === 'trust' ? event.plan.keys : event.plan.operation === 'version-cleanup'
         ? [event.plan.key]
-        : event.plan.packages.filter((p) => p.reason === 'Selected').map((p) => p.id);
+        : operationKind === 'cleanup-discard' ? [] : event.plan.packages.filter((p) => p.reason === 'Selected').map((p) => p.id);
     } else if (event.kind === 'result') {
       operationKind = event.operation || 'update';
       requestedKeys = event.retryKeys || [];

@@ -38,7 +38,7 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     } else {
       try f.wait { if case .update? = f.app.operation.plan { return true }; return false }
       XCTAssertNotNil(f.app.security.inventory)
-      f.app.handleUpdate(["action":"cancel"])
+      try f.cancel()
       XCTAssertFalse(f.app.operation.hasPlan)
     }
     try f.wait { f.scans >= baseline + (delayed ? 2:1) }

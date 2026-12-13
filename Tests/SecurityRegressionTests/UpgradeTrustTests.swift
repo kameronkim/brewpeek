@@ -35,7 +35,7 @@ final class UpgradeTrustTests: XCTestCase {
       ["upgrade", "--dry-run", "--no-ask", "--formula", "vendor/tools/alpha"],
       ["upgrade", "--dry-run", "--no-ask", "--cask", "vendor/tools/app"],
     ])
-    f.app.handleUpdate(["action":"cancel"])
+    try f.cancel()
     XCTAssertFalse(FileManager.default.fileExists(atPath: f.workspace.root.appendingPathComponent("implicit-write").path))
   }
 
@@ -114,10 +114,10 @@ final class UpgradeTrustTests: XCTestCase {
     let f = try TrustTestFixture(), plan = try f.requiredPlan()
     let before = try Data(contentsOf:f.workspace.root.appendingPathComponent("states"))
     XCTAssertTrue(f.commands.allSatisfy { $0.first == "ruby" })
-    f.app.operation.plan = .trust(plan)
+    f.present(plan)
     f.app.handleUpdate(["action":"startTrust","token":"wrong","requestID":"bad"])
     XCTAssertTrue(f.writes.isEmpty)
-    f.app.handleUpdate(["action":"cancel"])
+    try f.cancel()
     XCTAssertFalse(f.app.operation.hasPlan); XCTAssertTrue(f.writes.isEmpty)
     XCTAssertEqual(try Data(contentsOf:f.workspace.root.appendingPathComponent("states")),before)
   }
@@ -129,7 +129,7 @@ final class UpgradeTrustTests: XCTestCase {
     XCTAssertEqual(f.writes.count,2)
     XCTAssertFalse(FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("implicit-write").path))
     XCTAssertFalse(f.commands.contains { $0.first == "upgrade" && !$0.contains("--dry-run") })
-    f.app.handleUpdate(["action":"cancel"])
+    try f.cancel()
   }
 
   func testMissingInstallationBlocksTheWholeTrustBatchBeforeWrites() throws {
@@ -152,14 +152,14 @@ final class UpgradeTrustTests: XCTestCase {
     f.approve(plan,request:"changed-source")
     try f.wait { if case .trust(let changed)? = f.app.operation.plan { return changed.token != plan.token }; return false }
     XCTAssertTrue(f.writes.isEmpty)
-    f.app.handleUpdate(["action":"cancel"])
+    try f.cancel()
   }
 
   func testCancellationDuringTrustRecheckCannotSaveTrust() throws {
     let f = try TrustTestFixture(), plan = try f.requiredPlan()
     try f.workspace.write("slow-inspect","")
     f.approve(plan,request:"cancel-during-recheck")
-    f.app.handleUpdate(["action":"cancel"])
+    try f.cancel()
     try f.wait { f.app.operation.phase == .idle }
     XCTAssertFalse(f.app.operation.hasPlan); XCTAssertTrue(f.writes.isEmpty)
   }

@@ -2,7 +2,7 @@ import Cocoa
 
 extension DesktopApp {
   func preparePackageRemoval(key: String, requestID: String) {
-    preparePackagePlan(requestID: requestID, operation: "uninstall") { control, destination in
+    operation.preparePlan(requestID: requestID, operation: "uninstall") { control, destination in
       if let task = try RemovalTaskStore.load(at: destination), task.root.package.id != key {
         throw InventoryError(
           message: "Finish or discard the saved cleanup task before starting another uninstall.")
@@ -13,8 +13,8 @@ extension DesktopApp {
   }
 
   func startPackageRemoval(_ plan: PackageRemovalPlan, requestID: String) {
-    let control = beginPackagePreparation(
-      requestID: requestID, rechecking: true, message: "Rechecking the selected package…")
+    guard let control = operation.beginPreparation(
+      requestID: requestID, rechecking: true, message: "Rechecking the selected package…") else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       do {
@@ -28,13 +28,13 @@ extension DesktopApp {
           }
           let fresh = try removal.prepare(key: plan.package.id, control: control)
           let shouldStart = self.authorizeMutation {
-            guard self.acceptRecheckedPlan(
+            guard self.operation.acceptRecheckedPlan(
               .uninstall(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
             ) else { return false }
             let active = self.runningApps(for: [fresh.package])
             guard active.isEmpty else {
-              guard self.finishPreparation(requestID) else { return false }
+              guard self.operation.finishPreparation(requestID) else { return false }
               self.sendUpdate([
                 "kind": "error", "runningApps": active, "requestID": requestID,
                 "message": "Close these apps before uninstalling: "
@@ -48,9 +48,7 @@ extension DesktopApp {
           let task = RemovalTask(fresh)
           try RemovalTaskStore.save(task, at: destination)
           var result = try removal.execute(fresh) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           RemovalTaskStore.finishPreservingResult(task, result: &result, at: destination)
           self.refreshInventoryAfterOperation(requestID: requestID,
@@ -77,11 +75,10 @@ extension DesktopApp {
   }
 
   func restorePendingRemoval() {
-    guard !recoveryChecked, !busy, inventoryRefreshState == "idle" else { return }
+    guard !recoveryChecked, !busy, inventoryRefreshState == "idle",
+      let control = operation.beginRecoveryInspection() else { return }
     recoveryChecked = true
     auxiliaryBusy = true
-    let control = UpgradePreparation()
-    operation.control = control
     sendUpdate(["kind": "recoveryChecking"])
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
@@ -95,8 +92,7 @@ extension DesktopApp {
         }
       }
       DispatchQueue.main.async {
-        guard self.operation.control === control else { return }
-        self.operation.control = nil
+        guard self.operation.finishRecoveryInspection(control) else { return }
         self.auxiliaryBusy = false
         switch result {
         case .success(let record): self.sendUpdate(record ?? ["kind": "recoveryEmpty"])
@@ -108,7 +104,7 @@ extension DesktopApp {
   }
 
   func prepareSavedCleanup(id: String, requestID: String) {
-    preparePackagePlan(requestID: requestID, operation: "cleanup") { control, destination in
+    operation.preparePlan(requestID: requestID, operation: "cleanup") { control, destination in
       guard let task = try RemovalTaskStore.load(at: destination), task.id == id else {
         throw InventoryError(message: "The saved cleanup task changed. Refresh before retrying.")
       }
@@ -118,9 +114,9 @@ extension DesktopApp {
   }
 
   func startSavedCleanup(_ plan: CleanupPlan, requestID: String) {
-    let control = beginPackagePreparation(
+    guard let control = operation.beginPreparation(
       requestID: requestID, rechecking: true, operation: "cleanup",
-      message: "Rechecking remaining dependencies…")
+      message: "Rechecking remaining dependencies…") else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       do {
@@ -132,7 +128,7 @@ extension DesktopApp {
           }
           let fresh = try removal.prepareCleanup(task, control: control)
           let shouldStart = self.authorizeMutation {
-            guard self.acceptRecheckedPlan(
+            guard self.operation.acceptRecheckedPlan(
               .cleanup(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
               requestID: requestID
             ) else { return false }
@@ -140,9 +136,7 @@ extension DesktopApp {
           }
           guard shouldStart else { return }
           var result = try removal.executeCleanup(fresh) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           RemovalTaskStore.finishPreservingResult(
             task, result: &result, at: destination, cleanup: true)
@@ -158,24 +152,20 @@ extension DesktopApp {
   }
 
   func discardSavedCleanup(id: String, requestID: String) {
-    webRecovery.operationKind = "cleanup-discard"
-    auxiliaryBusy = true
-    operation.requestID = requestID
+    guard operation.beginDiscard(requestID: requestID) else { return }
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
-      do {
+      let result = Result {
         try HomebrewOperationLock.withLock(at: destination) {
           try RemovalTaskStore.clear(at: destination, id: id)
         }
-        DispatchQueue.main.async {
-          self.auxiliaryBusy = false
-          self.operation.requestID = nil
+      }
+      DispatchQueue.main.async {
+        guard self.operation.finishDiscard(requestID) else { return }
+        switch result {
+        case .success:
           self.sendUpdate(["kind": "cleanupDiscarded", "requestID": requestID])
-        }
-      } catch {
-        DispatchQueue.main.async {
-          self.auxiliaryBusy = false
-          self.operation.requestID = nil
+        case .failure(let error):
           self.sendUpdate([
             "kind": "error", "operation": "cleanup-discard",
             "message": error.localizedDescription, "requestID": requestID,
@@ -184,5 +174,4 @@ extension DesktopApp {
       }
     }
   }
-
 }

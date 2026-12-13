@@ -3,7 +3,7 @@ import WebKit
 
 extension DesktopApp {
   @objc func refresh() {
-    guard !busy, !operation.hasPlan, operation.requestID == nil
+    guard !busy, !operation.hasRequest
     else { return }
     if appUpdates.retryOnRefresh { checkAppVersion(manual: false) }
     security.pauseForRefresh()
@@ -131,8 +131,7 @@ extension DesktopApp {
       guard !auxiliaryBusy, operation.phase == .idle else { return }
       reportLoadID = nil
       webRecovery.finishRecovery()
-      operation.plan = nil
-      operation.requestID = nil
+      operation.dismissPendingRequest()
       pageReady = false
       hasDisplayedData = false
       web.isHidden = true
