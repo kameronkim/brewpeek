@@ -7,9 +7,9 @@ struct InstalledVersion {
 }
 struct VersionCleanupPlan {
   let token = UUID().uuidString
-  let key: String
-  let name: String
-  let fullName: String
+  let package: HomebrewPackageName
+  var key: String { package.id }
+  var name: String { package.token }
   let versions: [InstalledVersion]
   var fingerprint: [String] {
     versions.map { $0.version + "|" + $0.fingerprint + "|" + String($0.removable) }.sorted()
@@ -38,8 +38,21 @@ struct VersionCleanup {
     require "digest"
     require "cleanup"
     request = JSON.parse(PAYLOAD.unpack1("m0"))
-    formula = Formulary.factory(request.fetch("name"))
-    def version_records(formula)
+    name = request.fetch("name")
+    formula = Formulary.factory(name)
+    \#(HomebrewPackageName.rubyFormulaQualifier)
+    raise "The selected Formula changed. Refresh and try again." unless qualified.call(formula.full_name) == name
+    def same_origin?(contents, keg, name)
+      # Missing origin data keeps Homebrew's legacy cleanup policy.
+      tap = JSON.parse(contents).dig("source", "tap")
+      return true if tap.nil?
+      ref = "#{tap}/#{keg.name}"
+      return true if ref == name
+      return false unless tap.is_a?(String) && tap.include?("/") && %r{\#(HomebrewPackageName.pattern)}.match?(ref)
+      short, source, mapping = Formulary.tap_formula_name_type(ref, warn: false)
+      [:migration, :rename].include?(mapping) && "#{source}/#{short}" == name
+    end
+    def version_records(formula, name)
       eligible = if formula.pinned? || Homebrew::Cleanup.skip_clean_formula?(formula)
         []
       else
@@ -48,21 +61,22 @@ struct VersionCleanup {
       formula.installed_kegs.sort_by(&:version).map do |keg|
         path = Pathname.new(keg)
         receipt = path/"INSTALL_RECEIPT.json"
-        receipt_identity = begin
-          Digest::SHA256.file(receipt).hexdigest
+        contents = begin
+          receipt.binread
         rescue Errno::ENOENT
-          "missing"
+          nil
         end
+        receipt_identity = contents ? Digest::SHA256.hexdigest(contents) : "missing"
         identity = [path.to_s, path.stat.ino, receipt_identity,
                     keg.linked?, keg.optlinked?].join("|")
         {"version" => keg.version.to_s, "fingerprint" => identity,
-         "removable" => eligible.include?(keg)}
+         "removable" => eligible.include?(keg) && (!contents || same_origin?(contents, keg, name))}
       end
     end
     if request["selected"]
       formula.lock
       begin
-        records = version_records(formula)
+        records = version_records(formula, name)
         selected = request.fetch("selected")
         raise "No versions selected" if selected.empty?
         raise "Installed versions changed. Review them again." unless records == request.fetch("expected")
@@ -79,7 +93,7 @@ struct VersionCleanup {
       end
     else
       puts JSON.generate({"name" => formula.name, "fullName" => formula.full_name,
-                          "versions" => version_records(formula)})
+                          "versions" => version_records(formula, name)})
     end
     """#
   static func script(_ payload: Record) throws -> String {
@@ -89,14 +103,15 @@ struct VersionCleanup {
   func prepare(key: String, control: UpgradePreparation = UpgradePreparation()) throws
     -> VersionCleanupPlan
   {
-    guard key.hasPrefix("formula:"), HomebrewPackageName.isValid(String(key.dropFirst(8))) else {
+    guard let identity = HomebrewPackageName(id: key), identity.type == "formula" else {
       throw InventoryError(message: "Select an installed Formula to review versions.")
     }
     let text = try engine.dependencyProjection(
-      Self.script(["name": String(key.dropFirst(8))]), control: control)
+      Self.script(["name": identity.qualifiedName]), control: control)
     guard let data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record,
       let name = data["name"] as? String, let fullName = data["fullName"] as? String,
-      "formula:" + fullName == key, let records = data["versions"] as? [Record], !records.isEmpty
+      name == identity.token, HomebrewPackageName.formula(fullName) == identity,
+      let records = data["versions"] as? [Record], !records.isEmpty
     else { throw InventoryError(message: "Could not verify installed versions.") }
     let versions = try records.map { r -> InstalledVersion in
       guard let version = r["version"] as? String, !version.isEmpty,
@@ -108,7 +123,7 @@ struct VersionCleanup {
     guard Set(versions.map(\.version)).count == versions.count else {
       throw InventoryError(message: "Homebrew returned duplicate installed versions.")
     }
-    return VersionCleanupPlan(key: key, name: name, fullName: fullName, versions: versions)
+    return VersionCleanupPlan(package: identity, versions: versions)
   }
   func execute(_ plan: VersionCleanupPlan, selected: [String], event: @escaping (Record) -> Void)
     throws -> Record
@@ -125,7 +140,7 @@ struct VersionCleanup {
       [
         "ruby", "-e",
         Self.script([
-          "name": plan.fullName, "expected": expected, "selected": selected,
+          "name": plan.package.qualifiedName, "expected": expected, "selected": selected,
         ]),
       ], environmentOverrides: ["HOMEBREW_DEV_CMD_RUN": "1", "HOMEBREW_NO_AUTOREMOVE": "1"]
     ) { line in
