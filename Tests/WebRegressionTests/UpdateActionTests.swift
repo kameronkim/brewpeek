@@ -75,7 +75,15 @@ final class UpdateActionTests: XCTestCase {
     app.handleUpdate(stale)
     XCTAssertTrue(app.operation.hasPlan)
     XCTAssertEqual(try RemovalTaskStore.load(at: app.output)?.id, task.id)
-    app.handleUpdate(page.messages.values[2])
+    try page.run("""
+      assert(updateMode==='confirming' && $('confirm').open,'Rejected approval restores the plan');
+      $('start').click(); return true;
+      """)
+    try page.wait { page.messages.values.count == 4 }
+    let retry = page.messages.values[3]
+    XCTAssertNotEqual(retry["requestID"] as? String, stale["requestID"] as? String)
+    app.handleUpdate(stale)
+    app.handleUpdate(retry)
     try page.wait { !app.operation.hasRequest }
     XCTAssertNil(try RemovalTaskStore.load(at: app.output))
     XCTAssertTrue(app.validateMenuItem(refresh))

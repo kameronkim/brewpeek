@@ -74,6 +74,12 @@ enum RemovalTaskStore {
       && packages.allSatisfy { HomebrewPackageName.isValid($0.fullName) && $0.package.identity.token == $0.name && !$0.current.isEmpty }
       && Set(packages.map(\.package.identity)).count == packages.count
   }
+  static func checkUninstall(_ packageID: String, at inventory: URL) throws {
+    guard let task = try load(at: inventory), task.root.package.id != packageID else { return }
+    throw InventoryError(
+      message: "Close this dialog and click Refresh to review the saved cleanup task. "
+        + "Finish or discard it before uninstalling another package.")
+  }
   static func save(_ task: RemovalTask, at inventory: URL) throws {
     let file = url(for: inventory)
     try FileManager.default.createDirectory(

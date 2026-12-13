@@ -94,14 +94,17 @@ function setConfirmState(mode) {
   delete $('confirm').dataset.issue;
   $('quit-update-apps').hidden = true;
   $('confirm').dataset.operation = operationKind;
-  document.querySelector('.confirm-heading .eyebrow').textContent = operationKind === 'trust' ? 'PACKAGE TRUST' : operationKind === 'version-cleanup' ? 'VERSION CLEANUP' : operationKind.startsWith('cleanup') ? 'DEPENDENCY CLEANUP' : operationKind === 'uninstall' ? 'PACKAGE UNINSTALL' : 'PACKAGE UPDATE';
+  const config = operationConfig[operationKind];
+  document.querySelector('.confirm-heading .eyebrow').textContent = config.heading;
   $('start').disabled = false;
-  $('start').textContent = operationKind === 'uninstall' ? 'Uninstall' : 'Update';
-  document.querySelector('.confirm-bottom > p').textContent = operationKind === 'uninstall' ? 'Settings and support files may remain.' : 'Homebrew may also update related packages.';
-  document.querySelector('.confirm-scroll').setAttribute('aria-label', operationKind === 'trust' ? 'Packages requiring trust' : operationKind === 'version-cleanup' ? 'Installed versions' : operationKind.startsWith('cleanup') ? 'Remaining dependencies' : operationKind === 'uninstall' ? 'Packages to uninstall' : 'Packages to update');
+  $('start').textContent = config.button;
+  const note = document.querySelector('.confirm-bottom > p');
+  note.textContent = config.note || '';
+  note.hidden = mode !== 'confirming' || !config.note;
+  const list = document.querySelector('.confirm-scroll');
+  list.setAttribute('aria-label', config.list || '');
+  list.hidden = mode !== 'confirming' || !config.list;
   $('confirm').dataset.state = mode;
-  document.querySelector('.confirm-scroll').hidden = mode !== 'confirming';
-  document.querySelector('.confirm-bottom > p').hidden = mode !== 'confirming';
   $('confirm-error').hidden = mode !== 'check-failed';
   $('start').hidden = mode !== 'confirming';
   $('retry-plan').hidden = mode !== 'check-failed';
@@ -113,10 +116,7 @@ function setConfirmState(mode) {
 function showChecking(message) {
   setUpdateMode('checking');
   $('confirm-title').textContent = message || 'Checking changes…';
-  $('confirm-copy').textContent =
-    operationKind === 'version-cleanup' ? 'Checking old versions…' : operationKind.startsWith('cleanup') ? 'Checking remaining dependencies…' : operationKind === 'uninstall'
-      ? 'Checking package and dependencies…'
-      : 'Checking packages and dependencies…';
+  $('confirm-copy').textContent = operationConfig[operationKind].checking;
   setConfirmState('checking');
   $('confirm-title').focus({ preventScroll: true });
 }
@@ -149,7 +149,7 @@ function showCheckError({
     $('confirm-error').innerHTML = runningApps.length ?
       `<ul class="running-apps" aria-label="Apps to close">${runningApps.map((name) => `<li><strong>${esc(name)}</strong><span>Running</span></li>`).join('')}</ul>` : '';
   } else {
-    $('confirm-title').textContent = operationKind === 'version-cleanup' ? 'Could not review versions' : operationKind === 'cleanup-discard' ? 'Could not discard cleanup' : operationKind === 'cleanup' ? 'Could not prepare cleanup' : operationKind === 'uninstall' ? 'Could not prepare uninstall' : 'Could not check updates';
+    $('confirm-title').textContent = operationConfig[operationKind].error;
     $('confirm-copy').textContent = 'Review the details and try again.';
     $('confirm-error').innerHTML = `<pre>${esc(message)}</pre>`;
   }
@@ -172,22 +172,16 @@ function showPlan(plan, changed) {
     cleanupTaskID = plan.recoveryID;
     $('confirm-title').textContent = 'Discard pending cleanup?';
     $('confirm-copy').textContent = 'This removes the saved cleanup task. Installed packages stay on this Mac.';
-    document.querySelector('.confirm-scroll').hidden = true;
-    document.querySelector('.confirm-bottom > p').hidden = true;
-    $('start').textContent = 'Discard task';
     $('confirm-title').focus({preventScroll: true});
     return;
   }
   if (operationKind === 'trust') {
     requestedKeys = plan.keys;
-    document.querySelector('.confirm-heading .eyebrow').textContent = 'PACKAGE TRUST';
     $('confirm-title').textContent = 'Trust these packages?';
     $('confirm-copy').textContent = (changed ? 'The trust targets changed. Review them again. ' : '') + 'Homebrew will save trust for each listed package. This changes Homebrew trust settings; no package update will start.';
     const headers = document.querySelectorAll('.confirm-table th');
     headers[0].textContent = 'Package'; headers[1].textContent = 'Source'; headers[2].textContent = 'Trust';
     $('confirm-list').innerHTML = plan.packages.map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.type)}</small></td><td>${esc(p.source)}</td><td>${p.trust === 'tap' ? 'Tap only' : 'Not trusted'}</td></tr>`).join('');
-    $('start').textContent = 'Trust packages';
-    document.querySelector('.confirm-bottom > p').textContent = 'Only the listed packages will be trusted. You will review updates separately.';
     return;
   }
   if (operationKind === 'version-cleanup') {
@@ -198,10 +192,8 @@ function showPlan(plan, changed) {
     headers[0].textContent = 'Name'; headers[1].textContent = 'Version'; headers[2].hidden = true;
     confirmColumns[0].style.width = '40%'; confirmColumns[1].style.width = '60%'; confirmColumns[2].hidden = true;
     $('confirm-list').innerHTML = plan.packages.map(p => `<tr><td>${p.removable ? `<label class="version-choice"><input type="checkbox" data-remove-version="${esc(p.version)}">${esc(p.name)}</label>` : `${esc(p.name)}<small class="dependency-note">${esc(p.reason)}</small>`}</td><td>${esc(p.version)}</td></tr>`).join('');
-    $('start').textContent = 'Remove selected versions';
     $('start').disabled = true;
     $('confirm-list').onchange = () => { $('start').disabled = !$('confirm-list').querySelector('[data-remove-version]:checked'); };
-    document.querySelector('.confirm-bottom > p').textContent = 'Only selected old versions are removed. Package caches and dependencies are kept.';
     document.querySelector('.confirm-scroll').scrollTop = 0;
     $('confirm-title').focus({preventScroll: true});
     return;
@@ -215,8 +207,7 @@ function showPlan(plan, changed) {
     $('confirm-title').textContent = plan.packages.length ? 'Remove remaining dependencies?' : 'No dependencies to remove';
     $('confirm-copy').textContent = (changed ? 'The plan changed. Review it before continuing. ' : '') + `${plan.rootName} is already uninstalled. ${plan.packages.length} unused ${plan.packages.length === 1 ? 'dependency is' : 'dependencies are'} ready to remove.`;
     $('confirm-list').innerHTML = [...plan.packages, ...(plan.kept || [])].map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.message || p.relationship || p.reason)}</small>${p.action === 'uninstall' ? confirmationNote(p.id) : ''}</td><td>${esc(p.version)}</td><td>${esc(p.status)}</td></tr>`).join('');
-    $('start').textContent = plan.packages.length ? 'Remove dependencies' : 'Finish review';
-    document.querySelector('.confirm-bottom > p').textContent = 'Shared, directly installed, pinned, and changed installations are kept.';
+    if (!plan.packages.length) $('start').textContent = 'Finish review';
     document.querySelector('.confirm-scroll').scrollTop = 0;
     $('confirm-title').focus({ preventScroll: true });
     return;
@@ -258,10 +249,3 @@ $('confirm').addEventListener('keydown', (event) => {
   event.preventDefault();
   list.scrollTop = positions[event.key];
 });
-function confirmDiscardCleanup(trigger) {
-  if (!cleanupTaskID || updateBusy() || inventoryRefreshState !== 'idle') return;
-  if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
-  activeRequest = crypto.randomUUID();
-  setUpdateMode('checking');
-  postUpdate({action: 'prepareDiscardCleanup', recoveryID: cleanupTaskID, requestID: activeRequest});
-}

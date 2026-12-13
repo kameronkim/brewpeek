@@ -11,6 +11,11 @@ struct VersionCleanupPlan {
   var key: String { package.id }
   var name: String { package.token }
   let versions: [InstalledVersion]
+  func accepts(_ selected: [String]) -> Bool {
+    guard !selected.isEmpty, Set(selected).count == selected.count else { return false }
+    let eligible = Set(versions.filter(\.removable).map(\.version))
+    return selected.allSatisfy(eligible.contains)
+  }
   var fingerprint: [String] {
     versions.map { $0.version + "|" + $0.fingerprint + "|" + String($0.removable) }.sorted()
   }
@@ -128,9 +133,7 @@ struct VersionCleanup {
   func execute(_ plan: VersionCleanupPlan, selected: [String], event: @escaping (Record) -> Void)
     throws -> Record
   {
-    guard !selected.isEmpty, Set(selected).count == selected.count,
-      selected.allSatisfy({ v in plan.versions.contains { $0.version == v && $0.removable } })
-    else {
+    guard plan.accepts(selected) else {
       throw InventoryError(message: "Select only old versions that Homebrew allows removing.")
     }
     let expected = plan.versions.map { v -> Record in

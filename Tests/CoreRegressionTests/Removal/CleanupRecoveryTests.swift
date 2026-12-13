@@ -108,9 +108,14 @@ final class CleanupRecoveryTests: XCTestCase {
 
   func testOnlyMatchingTaskCanBeExplicitlyDiscarded() throws {
     let f = try RecoveryFixture()
+    try RemovalTaskStore.checkUninstall(f.task.root.package.id, at: f.destination)
+    XCTAssertThrowsError(try RemovalTaskStore.checkUninstall("formula:other", at: f.destination)) {
+      XCTAssertTrue($0.localizedDescription.contains("Refresh"))
+    }
     XCTAssertThrowsError(try RemovalTaskStore.clear(at:f.destination,id:UUID().uuidString))
     XCTAssertNotNil(try RemovalTaskStore.load(at:f.destination))
     try RemovalTaskStore.clear(at:f.destination,id:f.task.id)
+    try RemovalTaskStore.checkUninstall("formula:other", at: f.destination)
     XCTAssertNil(try RemovalTaskStore.load(at:f.destination))
   }
 }

@@ -50,11 +50,11 @@ function beginProgress(plan) {
   clearProgressData();
   progressPackages = plan.packages;
   setUpdateMode('running');
+  const config = operationConfig[operationKind];
   $('operation').innerHTML =
-    `<section class="operation" data-operation="${operationKind}"><p id="operation-copy"${operationKind === 'update' ? ' hidden' : ''}>${operationKind === 'version-cleanup' ? 'Homebrew is removing only the selected old versions.' : operationKind === 'cleanup' ? 'Homebrew is removing the confirmed remaining dependencies.' : operationKind === 'uninstall' ? 'Homebrew is removing the selected package and any confirmed unused dependencies.' : ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;
-  const phase = operationKind === 'version-cleanup' ? 'VERSION CLEANUP IN PROGRESS' : operationKind === 'cleanup' ? 'CLEANUP IN PROGRESS' : operationKind === 'uninstall' ? 'UNINSTALL IN PROGRESS' : 'UPDATE IN PROGRESS';
-  const title = operationKind === 'version-cleanup' ? 'Removing old versions' : operationKind === 'cleanup' ? 'Removing unused dependencies' : operationKind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` : 'Updating packages';
-  renderOperationSummary(phase, title, true);
+    `<section class="operation" data-operation="${operationKind}"><p id="operation-copy"${config.progressCopy ? '' : ' hidden'}>${config.progressCopy || ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;
+  const title = operationKind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` : config.progressTitle;
+  renderOperationSummary(config.phase, title, true);
   if (operationKind === 'update') {
     const status = document.createElement('div');
     status.id = 'quit-status';
@@ -198,17 +198,15 @@ function paintResult(result) {
       (result.details || '') + (result.refreshError ? '\n' + result.refreshError : '');
     activityRendered = true;
   };
-  if ($('retry-cleanup')) $('retry-cleanup').onclick = () => checkCleanup($('retry-cleanup'));
-  if ($('discard-cleanup')) $('discard-cleanup').onclick = () => confirmDiscardCleanup($('discard-cleanup'));
+  if ($('retry-cleanup')) $('retry-cleanup').onclick = () => reviewCleanup('cleanup', $('retry-cleanup'));
+  if ($('discard-cleanup')) $('discard-cleanup').onclick = () => reviewCleanup('cleanup-discard', $('discard-cleanup'));
   $('dismiss').onclick = () => {
     const view = captureInventoryView();
     previousResult = null;
-    postUpdate({ action: 'dismissResults' });
-    requestedKeys = [];
-    activeRequest = null;
+    postUpdate({ action: 'dismissResults', resultID: result.resultID });
     $('operation').replaceChildren();
     clearOperationSummary();
-    setUpdateMode('ready');
+    if (updateMode === 'result') setUpdateMode('ready');
     restoreInventoryView(view);
   };
   syncUpdateRetryButtons();

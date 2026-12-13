@@ -8,9 +8,6 @@ extension DesktopApp {
   }
 
   func startVersionCleanup(_ plan: VersionCleanupPlan, selected: [String], requestID: String) {
-    guard !selected.isEmpty, Set(selected).count == selected.count,
-      selected.allSatisfy({ v in plan.versions.contains { $0.version == v && $0.removable } })
-    else { return }
     guard let control = operation.beginPreparation(
       requestID: requestID, rechecking: true, operation: "version-cleanup",
       message: "Rechecking installed versions…") else { return }

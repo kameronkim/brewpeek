@@ -3,10 +3,7 @@ import Cocoa
 extension DesktopApp {
   func preparePackageRemoval(key: String, requestID: String) {
     operation.preparePlan(requestID: requestID, operation: "uninstall") { control, destination in
-      if let task = try RemovalTaskStore.load(at: destination), task.root.package.id != key {
-        throw InventoryError(
-          message: "Finish or discard the saved cleanup task before starting another uninstall.")
-      }
+      try RemovalTaskStore.checkUninstall(key, at: destination)
       return .uninstall(
         try PackageRemoval(brew: Inventory.locateBrew()).prepare(key: key, control: control))
     }
@@ -20,12 +17,7 @@ extension DesktopApp {
       do {
         let removal = PackageRemoval(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
-          if let task = try RemovalTaskStore.load(at: destination),
-            task.root.package.id != plan.package.id
-          {
-            throw InventoryError(
-              message: "Another saved cleanup task exists. Review it before continuing.")
-          }
+          try RemovalTaskStore.checkUninstall(plan.package.id, at: destination)
           let fresh = try removal.prepare(key: plan.package.id, control: control)
           let shouldStart = self.authorizeMutation {
             guard self.operation.acceptRecheckedPlan(

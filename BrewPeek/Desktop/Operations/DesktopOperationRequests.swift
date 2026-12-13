@@ -1,0 +1,112 @@
+import Foundation
+
+extension DesktopApp {
+  func handleUpdate(_ body: Any) {
+    guard let request = body as? Record, let action = request["action"] as? String else { return }
+    if action == "installAppUpdate" {
+      if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
+      return
+    }
+    if action == "dismissResults" {
+      guard let id = request["resultID"] as? String, webRecovery.lastResult?["resultID"] as? String == id else { return }
+      webRecovery.lastResult = nil
+      return
+    }
+    if action == "cancel" {
+      guard let id = request["requestID"] as? String, !id.isEmpty else { return }
+      if !operation.hasRequest, webRecovery.pendingEvent?["requestID"] as? String == id {
+        // An error can finish the worker while the page is waiting for cancellation.
+        sendUpdate(["kind": "cancelled", "requestID": id])
+      } else {
+        operation.cancel(requestID: id, allowDismissal: !busy)
+      }
+      return
+    }
+    if action == "scheduleQuit" || action == "cancelScheduledQuit" {
+      setUpdateQuit(action: action, request: request)
+      return
+    }
+    if action == "reopenUpdatedApp" {
+      guard !busy, !operation.hasPlan, let token = request["token"] as? String,
+        let resultID = request["resultID"] as? String else { return }
+      reopenUpdatedApp(token: token, resultID: resultID)
+      return
+    }
+    if action == "quitUpdateApps" {
+      if !busy { requestAppQuit(request, runningApps: matchingRunningApps) }
+      return
+    }
+
+    guard let id = request["requestID"] as? String, !id.isEmpty else { return }
+    // A duplicate message must not interrupt the worker that already owns this ID.
+    guard operation.requestID != id else { return }
+    guard !busy, operation.control == nil, inventoryRefreshState == "idle",
+      acceptRequest(action, request, id: id)
+    else {
+      var event: Record = ["kind": "rejected", "requestID": id]
+      // A stale approval cannot consume the plan still awaiting confirmation.
+      if let plan = operation.plan, let owner = operation.requestID {
+        event["plan"] = plan.record
+        event["ownerID"] = owner
+      }
+      sendUpdate(event)
+      return
+    }
+  }
+
+  private func acceptRequest(_ action: String, _ request: Record, id: String) -> Bool {
+    if operation.hasPlan {
+      guard let plan = operation.approvedPlan(token: request["token"] as? String) else { return false }
+      return acceptApproval(action, request, plan: plan, id: id)
+    }
+
+    switch action {
+    case "prepare", "prepareUninstall", "prepareVersions":
+      guard let keys = request["keys"] as? [String], !keys.isEmpty,
+        !keys.contains(""), action == "prepare" || keys.count == 1 else { return false }
+      webRecovery.keys = keys
+      if action == "prepare" {
+        operation.clearQuitRequests()
+        prepareUpdate(keys: keys, requestID: id)
+      } else if action == "prepareVersions" {
+        prepareVersionCleanup(key: keys[0], requestID: id)
+      } else {
+        preparePackageRemoval(key: keys[0], requestID: id)
+      }
+    case "prepareCleanup", "prepareDiscardCleanup":
+      guard let task = request["recoveryID"] as? String, !task.isEmpty else { return false }
+      if action == "prepareCleanup" {
+        prepareSavedCleanup(id: task, requestID: id)
+      } else {
+        guard webRecovery.lastResult?["recoveryID"] as? String == task,
+          operation.beginPreparation(requestID: id, operation: "cleanup-discard") != nil
+        else { return false }
+        operation.publishPlan(.discard(id: task, token: UUID().uuidString), requestID: id)
+      }
+    default:
+      return false
+    }
+    return true
+  }
+
+  private func acceptApproval(_ action: String, _ request: Record, plan: PackageOperationPlan, id: String) -> Bool {
+    switch (action, plan) {
+    case ("start", .update(let plan)):
+      startUpdate(plan, requestID: id)
+    case ("startTrust", .trust(let plan)):
+      startUpdateTrust(plan, requestID: id)
+    case ("startVersions", .versions(let plan)):
+      guard let selected = request["versions"] as? [String], plan.accepts(selected) else { return false }
+      startVersionCleanup(plan, selected: selected, requestID: id)
+    case ("startCleanup", .cleanup(let plan)):
+      startSavedCleanup(plan, requestID: id)
+    case ("discardCleanup", .discard(let task, _)):
+      discardSavedCleanup(id: task, requestID: id)
+    case ("startUninstall", .uninstall(let plan)):
+      startPackageRemoval(plan, requestID: id)
+    default:
+      return false
+    }
+    return true
+  }
+}

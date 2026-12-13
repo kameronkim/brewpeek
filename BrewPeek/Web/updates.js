@@ -1,4 +1,47 @@
 // Native Homebrew package operations. No package changes are simulated in this bundle.
+const operationConfig = {
+  update: {
+    prepare: 'prepare', start: 'start', button: 'Update',
+    heading: 'PACKAGE UPDATE', list: 'Packages to update',
+    checking: 'Checking packages and dependencies…', error: 'Could not check updates',
+    note: 'Homebrew may also update related packages.',
+    phase: 'UPDATE IN PROGRESS', progressTitle: 'Updating packages'
+  },
+  uninstall: {
+    prepare: 'prepareUninstall', start: 'startUninstall', button: 'Uninstall',
+    heading: 'PACKAGE UNINSTALL', list: 'Packages to uninstall',
+    checking: 'Checking package and dependencies…', error: 'Could not prepare uninstall',
+    note: 'Settings and support files may remain.',
+    phase: 'UNINSTALL IN PROGRESS', progressCopy: 'Homebrew is removing the selected package and any confirmed unused dependencies.'
+  },
+  'version-cleanup': {
+    prepare: 'prepareVersions', start: 'startVersions', button: 'Remove selected versions',
+    heading: 'VERSION CLEANUP', list: 'Installed versions',
+    checking: 'Checking old versions…', error: 'Could not review versions',
+    note: 'Only selected old versions are removed. Package caches and dependencies are kept.',
+    phase: 'VERSION CLEANUP IN PROGRESS', progressTitle: 'Removing old versions',
+    progressCopy: 'Homebrew is removing only the selected old versions.'
+  },
+  cleanup: {
+    prepare: 'prepareCleanup', start: 'startCleanup', button: 'Remove dependencies',
+    heading: 'DEPENDENCY CLEANUP', list: 'Remaining dependencies',
+    checking: 'Checking remaining dependencies…', error: 'Could not prepare cleanup',
+    note: 'Shared, directly installed, pinned, and changed installations are kept.',
+    phase: 'CLEANUP IN PROGRESS', progressTitle: 'Removing unused dependencies',
+    progressCopy: 'Homebrew is removing the confirmed remaining dependencies.'
+  },
+  'cleanup-discard': {
+    prepare: 'prepareDiscardCleanup', start: 'discardCleanup', button: 'Discard task',
+    heading: 'DEPENDENCY CLEANUP', checking: 'Checking remaining dependencies…', error: 'Could not discard cleanup'
+  },
+  trust: {
+    start: 'startTrust', button: 'Trust packages',
+    heading: 'PACKAGE TRUST', list: 'Packages requiring trust',
+    checking: 'Checking packages and dependencies…', error: 'Could not check updates',
+    note: 'Only the listed packages will be trusted. You will review updates separately.'
+  }
+};
+
 let updateMode = 'ready',
   updatePlan = null,
   requestedKeys = [],
@@ -106,26 +149,37 @@ function scrollOperationIntoView() {
   const top = scrollY + anchor.getBoundingClientRect().top - toolbarHeight - spacing;
   scrollTo(scrollX, Math.max(0, top));
 }
-function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
-  if (updateBusy() || inventoryRefreshState !== 'idle' || !keys.length) return;
-  if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
+function submitOperation(request, message) {
   retryUpdateToken = null;
+  activeRequest = crypto.randomUUID();
+  const discard = operationConfig['cleanup-discard'];
+  if (request.action === discard.prepare) setUpdateMode('checking');
+  else showChecking(message);
+  if (request.action === discard.start) {
+    setUpdateMode('discarding');
+    $('confirm-copy').textContent = 'Removing the saved cleanup task. Installed packages stay on this Mac.';
+    $('cancel').disabled = true;
+  }
+  postUpdate({ ...request, requestID: activeRequest });
+}
+function finishRequest() {
+  updatePlan = null;
+  activeRequest = null;
+  retryUpdateToken = null;
+  setUpdateMode(previousResult ? 'result' : 'ready');
+}
+function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
+  if (packageActionsUnavailable() || !keys.length) return;
+  if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
   operationKind = operation;
   requestedKeys = keys;
-  activeRequest = crypto.randomUUID();
-  showChecking();
-  postUpdate({ action: operationKind === 'version-cleanup' ? 'prepareVersions' : operationKind === 'uninstall' ? 'prepareUninstall' : 'prepare', keys, requestID: activeRequest });
+  submitOperation({ action: operationConfig[operationKind].prepare, keys });
 }
 function retryOperation(trigger) {
   if (operationKind === 'update' && retryUpdateToken) {
-    if (updateBusy() || inventoryRefreshState !== 'idle') return;
-    const token = retryUpdateToken;
-    retryUpdateToken = null;
-    activeRequest = crypto.randomUUID();
-    showChecking('Rechecking the confirmed plan…');
-    postUpdate({ action: 'start', token, requestID: activeRequest });
-  } else if (operationKind === 'cleanup-discard') confirmDiscardCleanup(trigger);
-  else if (operationKind === 'cleanup') checkCleanup(trigger);
+    if (packageActionsUnavailable()) return;
+    submitOperation({ action: operationConfig.update.start, token: retryUpdateToken }, 'Rechecking the confirmed plan…');
+  } else if (operationKind === 'cleanup-discard' || operationKind === 'cleanup') reviewCleanup(operationKind, trigger);
   else checkChanges(requestedKeys, trigger, operationKind === 'trust' ? 'update' : operationKind);
 }
 $('quit-update-apps').onclick = (event) => {
@@ -159,11 +213,11 @@ function operationPackageNotes(packages, { includeReason = true } = {}) {
 function cancelUpdate() {
   retryUpdateToken = null;
   if (['discarding', 'trusting'].includes(updateMode)) return false;
-  const pending = updateMode === 'checking';
-  updatePlan = null;
-  setUpdateMode(pending ? 'cancelling' : previousResult ? 'result' : 'ready');
   if (activeRequest) postUpdate({ action: 'cancel', requestID: activeRequest });
-  if (!pending) activeRequest = null;
+  if (updateMode === 'checking') {
+    updatePlan = null;
+    setUpdateMode('cancelling');
+  } else finishRequest();
   return true;
 }
 $('cancel').onclick = () => {
@@ -176,14 +230,8 @@ $('start').onclick = () => {
   const token = updatePlan?.token;
   if (!token) return;
   const versions = [...$('confirm-list').querySelectorAll('[data-remove-version]:checked')].map(input => input.dataset.removeVersion);
-  activeRequest = crypto.randomUUID();
-  showChecking(operationKind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
-  if (operationKind === 'cleanup-discard') {
-    setUpdateMode('discarding');
-    $('confirm-copy').textContent = 'Removing the saved cleanup task. Installed packages stay on this Mac.';
-    $('cancel').disabled = true;
-  }
-  postUpdate({ action: operationKind === 'trust' ? 'startTrust' : operationKind === 'version-cleanup' ? 'startVersions' : operationKind === 'cleanup-discard' ? 'discardCleanup' : operationKind === 'cleanup' ? 'startCleanup' : operationKind === 'uninstall' ? 'startUninstall' : 'start', token, versions, requestID: activeRequest });
+  submitOperation({ action: operationConfig[operationKind].start, token, versions },
+    operationKind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
 };
 $('packages').addEventListener(
   'click',
@@ -202,9 +250,7 @@ function showOperationError(event) {
     showCheckError(event);
     return;
   }
-  updatePlan = null;
-  activeRequest = null;
-  setUpdateMode(previousResult ? 'result' : 'ready');
+  finishRequest();
   if (previousResult) paintResult(previousResult);
   else {
     clearOperationSummary();
@@ -217,7 +263,7 @@ function showOperationError(event) {
   finishNotice();
 }
 window.receiveUpdate = function (event) {
-  if (event.kind === 'cancelled' && !event.requestID) return;
+  if (['cancelled', 'rejected'].includes(event.kind) && !event.requestID) return;
   if (event.requestID && event.requestID !== activeRequest) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
   switch (event.kind) {
@@ -233,12 +279,12 @@ window.receiveUpdate = function (event) {
       break;
     case 'cleanupDiscarded':
       $('confirm').close();
-      updatePlan = null; activeRequest = null; cleanupTaskID = null;
+      cleanupTaskID = null;
       if (previousResult) {
         delete previousResult.recoveryID; delete previousResult.pendingCleanup; delete previousResult.recovered;
         paintResult(previousResult);
       }
-      setUpdateMode(previousResult ? 'result' : 'ready');
+      finishRequest();
       break;
     case 'trusting':
       setUpdateMode('trusting');
@@ -254,10 +300,15 @@ window.receiveUpdate = function (event) {
     case 'plan':
       showPlan(event.plan, event.changed);
       break;
+    case 'rejected':
     case 'cancelled':
-      retryUpdateToken = null;
-      activeRequest = null;
-      setUpdateMode(previousResult ? 'result' : 'ready');
+      if (event.plan && event.ownerID) {
+        activeRequest = event.ownerID;
+        showPlan(event.plan, true);
+        break;
+      }
+      $('confirm').close();
+      finishRequest();
       restoreCancelledFocus();
       break;
     case 'started':
@@ -303,11 +354,9 @@ window.receiveUpdate = function (event) {
       const view = captureInventoryView();
       // The inventory owns the snapshot; retained results only need display and retry data.
       const { snapshot, ...result } = event;
-      updatePlan = null;
-      activeRequest = null;
       clearProgressData();
       previousResult = result;
-      setUpdateMode('result');
+      finishRequest();
       if (snapshot) window.setInventory(snapshot, { preserveView: false });
       paintResult(result);
       restoreInventoryView(view);
@@ -357,13 +406,12 @@ window.receiveUpdate = function (event) {
       break;
   }
 };
-function checkCleanup(trigger = document.activeElement) {
-  if (!cleanupTaskID || updateBusy() || inventoryRefreshState !== 'idle') return;
+function reviewCleanup(kind, trigger) {
+  if (!cleanupTaskID || packageActionsUnavailable()) return;
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
-  operationKind = 'cleanup'; requestedKeys = [];
-  activeRequest = crypto.randomUUID();
-  showChecking('Checking remaining dependencies…');
-  postUpdate({action: 'prepareCleanup', recoveryID: cleanupTaskID, requestID: activeRequest});
+  operationKind = kind;
+  requestedKeys = [];
+  submitOperation({ action: operationConfig[kind].prepare, recoveryID: cleanupTaskID }, operationConfig[kind].checking);
 }
 // A terminated web process is restored only after the native worker finishes.
 // Replaying display events never posts a package command back to Swift.

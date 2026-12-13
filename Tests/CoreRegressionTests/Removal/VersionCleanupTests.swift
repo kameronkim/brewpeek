@@ -176,8 +176,9 @@ final class VersionCleanupTests: XCTestCase {
 
   func testExecutionRemovesOnlySelectedEligibleVersionAndVerifiesResult() throws {
     let f = try Fixture(), plan = try f.prepare()
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.2"]) { _ in })
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.1", "0.1"]) { _ in })
+    for invalid in [[], ["0.2"], ["0.1", "0.1"], ["0.1", "unknown"]] {
+      XCTAssertThrowsError(try f.cleanup.execute(plan, selected: invalid) { _ in })
+    }
     let result = try f.cleanup.execute(plan, selected: ["0.1"]) { _ in }
     XCTAssertEqual(result["verified"] as? Bool, true)
     XCTAssertEqual((result["packages"] as? [Record])?.first?["outcome"] as? String, "removed")

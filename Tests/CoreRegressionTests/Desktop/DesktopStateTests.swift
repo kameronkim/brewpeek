@@ -128,6 +128,16 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertFalse(state.hasRequest)
   }
 
+  @MainActor func testDiscardBlocksTerminationOnlyUntilTheStoreFinishes() {
+    let app = DesktopApp()
+    _ = app.operation.beginPreparation(requestID: "review")
+    app.operation.publishPlan(.discard(id: "task", token: "approval"), requestID: "review")
+    XCTAssertTrue(app.operation.beginDiscard(requestID: "discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateCancel)
+    XCTAssertTrue(app.operation.finishDiscard("discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateNow)
+  }
+
   func testRecoveryRetainsOnlyDisplayResultsAndReplaysErrorBeforePlan() {
     var web = WebRecoveryState(); web.keys = ["formula:fixture"]
     web.remember(["kind":"result","packages":[],"snapshot":["large":"inventory"],"recoveryID":"saved","pendingCleanup":true,"recovered":true])

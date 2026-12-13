@@ -3,6 +3,9 @@ import WebKit
 
 extension DesktopApp {
   func sendUpdate(_ event: Record) {
+    var event = event
+    // Recovered results can arrive without a request ID, even for the same saved task.
+    if event["kind"] as? String == "result" { event["resultID"] = UUID().uuidString }
     if let snapshot = event["snapshot"] as? Record { observeSecuritySnapshot(snapshot) }
     webRecovery.remember(event)
     if webRecovery.isRecovering {
@@ -22,94 +25,6 @@ extension DesktopApp {
       if let snapshot = event["snapshot"] as? Record { self.startSecurityRefresh(snapshot) }
     }
   }
-  func handleUpdate(_ body: Any) {
-    guard let request = body as? Record, let action = request["action"] as? String else { return }
-    if action == "installAppUpdate" {
-      if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
-      return
-    }
-    guard !installingAppUpdate else { return }
-    if action == "dismissResults" {
-      guard !busy, !operation.hasPlan else { return }
-      webRecovery.lastResult = nil
-      return
-    }
-    if action == "cancel" {
-      guard let id = request["requestID"] as? String, !id.isEmpty else { return }
-      if !operation.hasRequest, webRecovery.pendingEvent?["requestID"] as? String == id {
-        // An error can finish the worker while the page is waiting for cancellation.
-        sendUpdate(["kind": "cancelled", "requestID": id])
-      } else {
-        operation.cancel(requestID: id, allowDismissal: !busy)
-      }
-      return
-    }
-    if action == "scheduleQuit" || action == "cancelScheduledQuit" {
-      setUpdateQuit(action: action, request: request)
-      return
-    }
-    if action == "prepareDiscardCleanup" {
-      guard let requestID = request["requestID"] as? String else { return }
-      guard !busy, !operation.hasPlan, inventoryRefreshState == "idle",
-        let id = request["recoveryID"] as? String, webRecovery.lastResult?["recoveryID"] as? String == id,
-        operation.beginPreparation(requestID: requestID, operation: "cleanup-discard") != nil
-      else {
-        sendUpdate(["kind": "cancelled", "requestID": requestID])
-        return
-      }
-      operation.publishPlan(.discard(id: id, token: UUID().uuidString), requestID: requestID)
-      return
-    }
-    guard !busy else { return }
-
-    if ["prepare", "prepareUninstall", "prepareVersions"].contains(action),
-      let keys = request["keys"] as? [String] { webRecovery.keys = keys }
-    let approved = operation.approvedPlan(token: request["token"] as? String)
-    switch action {
-    case "reopenUpdatedApp":
-      guard !operation.hasPlan, let token = request["token"] as? String,
-        let resultID = request["resultID"] as? String else { return }
-      reopenUpdatedApp(token: token, resultID: resultID)
-    case "quitUpdateApps":
-      requestAppQuit(request, runningApps: matchingRunningApps)
-    case "startTrust":
-      guard case let .trust(plan)? = approved else { return }
-      startUpdateTrust(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "prepareVersions":
-      guard let keys = request["keys"] as? [String], keys.count == 1 else { return }
-      prepareVersionCleanup(
-        key: keys[0], requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "startVersions":
-      guard case let .versions(plan)? = approved, let selected = request["versions"] as? [String] else { return }
-      startVersionCleanup(
-        plan, selected: selected, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "prepareCleanup":
-      guard let id = request["recoveryID"] as? String else { return }
-      prepareSavedCleanup(id: id, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "startCleanup":
-      guard case let .cleanup(plan)? = approved else { return }
-      startSavedCleanup(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "discardCleanup":
-      guard case let .discard(id, _)? = approved else { return }
-      discardSavedCleanup(id: id, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "prepareUninstall":
-      guard let keys = request["keys"] as? [String], keys.count == 1 else { return }
-      preparePackageRemoval(
-        key: keys[0], requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "startUninstall":
-      guard case let .uninstall(plan)? = approved else { return }
-      startPackageRemoval(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "prepare":
-      guard let keys = request["keys"] as? [String], !keys.isEmpty else { return }
-      operation.clearQuitRequests()
-      prepareUpdate(keys: keys, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    case "start":
-      guard case let .update(plan)? = approved else { return }
-      startUpdate(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
-    default:
-      break
-    }
-  }
 
   func prepareUpdate(keys: [String], requestID: String, brew: String? = nil) {
     operation.preparePlan(requestID: requestID, operation: "update") { control, _ in
@@ -117,7 +32,7 @@ extension DesktopApp {
     }
   }
 
-  private func startUpdate(_ plan: UpgradePlan, requestID: String) {
+  func startUpdate(_ plan: UpgradePlan, requestID: String) {
     let active = matchingRunningApps(for: plan.packages)
     guard active.isEmpty else {
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
@@ -235,7 +150,7 @@ extension DesktopApp {
     ])
   }
 
-  private func matchingRunningApps(for packages: [UpgradePackage]) -> [RunningCask] {
+  func matchingRunningApps(for packages: [UpgradePackage]) -> [RunningCask] {
     let targets = packages.filter { $0.type == "cask" }.flatMap { package in
       package.apps.compactMap { path in
         CaskApps.AppIdentity(path: path).map { (id: package.id, path: path, identity: $0) }
@@ -269,8 +184,11 @@ extension DesktopApp {
       }
       return false
     }
-    guard
-      operation.isExecuting || operation.hasPlan
+    if operation.phase == .discarding {
+      sendUpdate(["kind": "closeBlocked", "message": "Wait for BrewPeek to finish discarding the saved cleanup task."])
+      return false
+    }
+    guard operation.isExecuting || operation.hasPlan
     else {
       return true
     }
