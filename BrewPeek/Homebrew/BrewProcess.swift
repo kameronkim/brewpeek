@@ -17,26 +17,22 @@ final class BrewProcess {
     return env
   }
   /// File-backed output lets cancellation interrupt silent commands without waiting for pipe EOF.
-  /// Only metadata queries and upgrade --dry-run are accepted; mutations use command() instead.
+  /// Only metadata queries are accepted here. Previews require an inspected command.
   func readOnly(
-    _ arguments: [String], control: UpgradePreparation, combinedOutput: Bool = false,
-    environmentOverrides: [String: String] = [:]
+    _ arguments: [String], control: UpgradePreparation, combinedOutput: Bool = false
   )
     throws -> String
   {
-    guard
-      arguments.first == "info" || arguments == ["--caskroom"]
-        || (arguments.first == "upgrade" && arguments.contains("--dry-run"))
-    else {
+    guard arguments.first == "info" || arguments == ["--caskroom"] else {
       throw InventoryError(message: "Invalid preparation command.")
     }
-    if arguments.first == "upgrade" {
-      let names = arguments.dropFirst().filter { !$0.hasPrefix("--") }
-      guard !names.isEmpty, names.allSatisfy(UpgradeTrust.isSafeArgument) else { throw InventoryError(message: "Unsafe upgrade preview arguments. Inspect package trust first.") }
+    return try runPreparation(arguments, control: control, combinedOutput: combinedOutput)
+  }
+  func previewUpgrade(_ command: UpgradeTrust.Command, control: UpgradePreparation) throws -> String {
+    guard command.arguments.starts(with: ["upgrade", "--dry-run", "--no-ask"]) else {
+      throw InventoryError(message: "Invalid upgrade preview.")
     }
-    return try runPreparation(
-      arguments, control: control, combinedOutput: combinedOutput,
-      environmentOverrides: environmentOverrides)
+    return try runPreparation(command.arguments, control: control, combinedOutput: true)
   }
   /// Only bundled read-only Ruby scripts with native inputs may use this path.
   func inspectMetadata(_ script: String, control: UpgradePreparation) throws -> String {

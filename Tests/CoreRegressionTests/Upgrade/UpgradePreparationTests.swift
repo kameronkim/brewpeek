@@ -47,6 +47,18 @@ final class UpgradePreparationTests: XCTestCase {
       [["--formula", "homebrew/core/demo"], ["--cask", "homebrew/cask/demo"]])
   }
 
+  func testStoredIdentitySurvivesDifferentOfficialSpellingInMetadata() throws {
+    let f = try UpgradeFixture()
+    let key = "formula:homebrew/core/node"
+    let plan = try f.engine.prepare(keys: [key])
+    XCTAssertEqual(plan.selected.map(\.id), [key])
+    let result = try f.engine.execute(plan) { _ in }
+    let rows = try XCTUnwrap(result["packages"] as? [Record]).filter { $0["name"] as? String == "node" }
+    XCTAssertEqual(rows.compactMap { $0["id"] as? String }, [key])
+    XCTAssertEqual(rows.first?["outcome"] as? String, "updated")
+    XCTAssertThrowsError(try f.engine.prepare(keys: [key, "formula:node"]))
+  }
+
   func testInvalidSelectionsAndEmptyPlansAreRejected() throws {
     let f = try UpgradeFixture()
     for name in ["--help","node;touch /tmp/oops","../node","a/b/c/d",""] { XCTAssertFalse(HomebrewPackageName.isValid(name),name) }

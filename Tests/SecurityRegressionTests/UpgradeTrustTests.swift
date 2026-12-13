@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from UpgradeTrustChecks without modifying application sources at test time.
 final class UpgradeTrustTests: XCTestCase {
   func testTapAndPackageTrustPreviewUseExactPathsWithoutTrustWrites() throws {
     for state in ["tap","package"] {
@@ -20,6 +19,44 @@ final class UpgradeTrustTests: XCTestCase {
       XCTAssertTrue(try XCTUnwrap(commands.last).arguments.contains("--cask"))
       XCTAssertTrue(try UpgradeTrust.commands(plan.selected,preview:false).allSatisfy { !$0.arguments.contains("--dry-run") })
     }
+  }
+
+  func testModernTapTrustNeedsExplicitItemConsentBeforeNamedUpgrade() throws {
+    let f = try TrustTestFixture(state: "tap")
+    try f.workspace.write("named", "")
+    let trust = try f.requiredPlan()
+    XCTAssertEqual(trust.targets.map(\.state), ["tap", "tap"])
+    XCTAssertTrue(f.writes.isEmpty)
+    XCTAssertFalse(f.commands.contains { $0.first == "upgrade" })
+    f.approve(trust)
+    try f.wait { if case .update? = f.app.operation.plan { return true }; return false }
+    XCTAssertEqual(f.writes, f.keys)
+    XCTAssertEqual(f.commands.filter { $0.first == "upgrade" }, [
+      ["upgrade", "--dry-run", "--no-ask", "--formula", "vendor/tools/alpha"],
+      ["upgrade", "--dry-run", "--no-ask", "--cask", "vendor/tools/app"],
+    ])
+    f.app.handleUpdate(["action":"cancel"])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: f.workspace.root.appendingPathComponent("implicit-write").path))
+  }
+
+  func testModernPreviewAndExecutionRequireMatchingInspectedTargets() throws {
+    let f = try TrustTestFixture(state: "package")
+    try f.workspace.write("named", "")
+    try f.workspace.write("execute-fixture", "")
+    let engine = Upgrade(brew: f.brew)
+    let plan = try engine.prepare(keys: f.keys)
+    var wrong = plan.selected[0]
+    wrong.upgradeTrust = plan.selected[1].upgradeTrust
+    XCTAssertThrowsError(try UpgradeTrust.commands([wrong], preview: true))
+    let execution = try UpgradeTrust.commands(plan.selected, preview: false)
+    XCTAssertThrowsError(try engine.homebrew.process.previewUpgrade(execution[0], control: UpgradePreparation()))
+    let result = try engine.execute(plan) { _ in }
+    XCTAssertEqual(result["exitCode"] as? Int32, 0)
+    XCTAssertEqual(f.commands.filter { $0.first == "upgrade" && !$0.contains("--dry-run") }, [
+      ["upgrade", "--no-ask", "--formula", "vendor/tools/alpha"],
+      ["upgrade", "--no-ask", "--cask", "vendor/tools/app"],
+    ])
+    XCTAssertTrue(f.writes.isEmpty)
   }
 
   func testOnePreviewRowCannotAdmitBothSameNameFormulae() throws {
@@ -93,6 +130,20 @@ final class UpgradeTrustTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("implicit-write").path))
     XCTAssertFalse(f.commands.contains { $0.first == "upgrade" && !$0.contains("--dry-run") })
     f.app.handleUpdate(["action":"cancel"])
+  }
+
+  func testMissingInstallationBlocksTheWholeTrustBatchBeforeWrites() throws {
+    let f = try TrustTestFixture(), plan = try f.requiredPlan()
+    try f.workspace.write("missing", try XCTUnwrap(f.keys.last))
+    f.approve(plan)
+    try f.wait { f.app.operation.requestID == nil || !f.writes.isEmpty }
+    XCTAssertTrue(f.writes.isEmpty)
+    XCTAssertFalse(f.commands.contains { $0.first == "upgrade" })
+    XCTAssertEqual(f.scans, 0)
+    XCTAssertThrowsError(try Upgrade(brew: f.brew).prepare(keys: f.keys)) { error in
+      XCTAssertFalse(error is UpgradeTrustRequired)
+      XCTAssertTrue(error.localizedDescription.contains("vendor/tools/app"))
+    }
   }
 
   func testChangedTapReferenceRequiresNewConsentBeforeAnyTrustWrite() throws {

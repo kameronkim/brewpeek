@@ -1,12 +1,17 @@
 import Foundation
 
 struct UpgradeTrustTarget {
-  let id: String
+  let package: HomebrewPackageName
   let state: String
   let argument: String
   let reference: String
-  var type: String { String(id.split(separator: ":", maxSplits: 1)[0]) }
-  var name: String { String(id.split(separator: ":", maxSplits: 1)[1]) }
+  var id: String { package.id }
+  var type: String { package.type }
+  var name: String { package.fullName }
+  // Named upgrades can persist an item even when its entire tap is trusted.
+  var requiresApproval: Bool {
+    state == "untrusted" || (state == "tap" && argument == package.qualifiedName)
+  }
   var fingerprint: [String] { [id, argument, reference] }
   var record: Record { ["id": id, "name": name, "type": type, "source": reference, "trust": state] }
 }
@@ -29,22 +34,61 @@ enum UpgradeTrust {
   static let script = #"""
     require "json"
     require "trust"
+    require "keg"
+    require "cask/caskroom"
     request = JSON.parse(PAYLOAD.unpack1("m0"))
+    # 7.0.14 removed path arguments. Qualified dry runs stopped writing trust in 7.0.21.
+    version = HOMEBREW_VERSION.match(/\A(\d+)\.(\d+)\.(\d+)/)
+    raise "Could not verify Homebrew's preview behavior." unless version
+    release = version.captures.map(&:to_i)
+    named = (release <=> [7, 0, 14]) >= 0
+    if named && (release <=> [7, 0, 21]) < 0
+      raise "Update Homebrew to 7.0.21 or later to preview external tap upgrades without changing trust."
+    end
+    # Verify the installed origin without evaluating an untrusted recipe.
+    installed = lambda do |type, token, origin|
+      root = (type == :formula ? HOMEBREW_CELLAR : Cask::Caskroom.path)/token
+      next false unless root.directory? && !root.symlink?
+      entry = if type == :formula
+        keg = Keg.from_rack(root)
+        Pathname.new(keg) if keg
+      elsif Cask::Caskroom.cask_installed?(token)
+        root/".metadata"
+      end
+      next false unless entry && !entry.symlink?
+      receipt = entry/"INSTALL_RECEIPT.json"
+      next false unless receipt.file? && !receipt.symlink?
+      data = JSON.parse(receipt.read)
+      data.is_a?(Hash) && data["source"].is_a?(Hash) && data["source"]["tap"] == origin
+    rescue SystemCallError, JSON::ParserError
+      false
+    end
     result = request.map do |item|
       type = item.fetch("type").to_sym
       raise "Invalid package type" unless [:formula, :cask].include?(type)
       tap_name = item.fetch("name").split("/").first(2).join("/")
       token = item.fetch("name").split("/").last
       tap = Tap.fetch(tap_name)
-      if tap.official? && ["homebrew/core", "homebrew/cask"].include?(tap.name)
+      if tap.official? && tap.name == (type == :formula ? "\#(HomebrewPackageName.coreTap)" : "\#(HomebrewPackageName.caskTap)")
         {"id" => item.fetch("id"), "state" => "official", "argument" => item.fetch("name"), "reference" => tap.name}
       else
         raise "Tap is not installed" unless tap.installed?
         files = type == :formula ? tap.formula_files_by_name : tap.cask_files_by_name
         path = files[token]
         raise "Canonical package file not found; aliases require explicit canonical selection" unless path && path.file?
-        state = if tap.official?
+        implicit = tap.respond_to?(:implicitly_trusted?) ? tap.implicitly_trusted? : tap.official?
+        state = if implicit
           "official"
+        elsif named
+          # Use the exact entry Homebrew would store for this tap's current remote.
+          _, entry = Homebrew::Trust.target(item.fetch("name"), type: type)
+          if Homebrew::Trust.trusted_entries(type).include?(entry)
+            "package"
+          elsif Homebrew::Trust.trusted_tap?(tap)
+            "tap"
+          else
+            "untrusted"
+          end
         elsif Homebrew::Trust.trusted_tap?(tap)
           "tap"
         elsif Homebrew::Trust.trusted?(type, item.fetch("name"))
@@ -52,79 +96,98 @@ enum UpgradeTrust {
         else
           "untrusted"
         end
-        {"id" => item.fetch("id"), "state" => state, "argument" => path.expand_path.to_s, "reference" => tap.reference}
+        argument = named ? item.fetch("name") : path.expand_path.to_s
+        {"id" => item.fetch("id"), "state" => state, "argument" => argument, "reference" => tap.reference,
+         "installed" => installed.call(type, token, tap.name)}
       end
     end
     puts JSON.generate(result)
     """#
 
-  static func isSafeArgument(_ value: String) -> Bool {
-    if value.hasPrefix("/") {
-      // Homebrew's full_name? is exactly two slashes. Absolute Tap paths must not match it.
-      return value.hasSuffix(".rb") && value.filter { $0 == "/" }.count > 2 && !value.contains("\n")
+  struct Command {
+    let arguments: [String]
+    let targets: [UpgradePackage]
+    fileprivate init(arguments: [String], targets: [UpgradePackage]) {
+      self.arguments = arguments
+      self.targets = targets
     }
-    return (value.hasPrefix("homebrew/core/") || value.hasPrefix("homebrew/cask/"))
-      && value.split(separator: "/").count == 3 && HomebrewPackageName.isValid(value)
   }
 
-  static func commands(_ packages: [UpgradePackage], preview: Bool) throws -> [(arguments: [String], targets: [UpgradePackage])] {
-    guard !packages.isEmpty, packages.allSatisfy({ isSafeArgument($0.upgradeArgument) }) else {
-      throw InventoryError(message: "Unsafe upgrade arguments. Review package trust again.")
+  private static func validArgument(_ value: String, for package: HomebrewPackageName) -> Bool {
+    if value == package.qualifiedName { return true }
+    return value.hasPrefix("/") && value.hasSuffix("/" + package.token + ".rb")
+      && value.filter { $0 == "/" }.count > 2 && !value.contains("\n")
+  }
+
+  static func commands(_ packages: [UpgradePackage], preview: Bool) throws -> [Command] {
+    guard !packages.isEmpty else { throw InventoryError(message: "Select at least one package.") }
+    for package in packages {
+      guard let identity = HomebrewPackageName(id: package.id) else {
+        throw InventoryError(message: "Invalid package identity.")
+      }
+      if identity.isOfficial && package.upgradeTrust == nil { continue }
+      guard let target = package.upgradeTrust, target.id == package.id, !target.requiresApproval,
+        validArgument(target.argument, for: identity)
+      else { throw InventoryError(message: "Unsafe upgrade arguments. Review package trust again.") }
     }
     let formulaNames = Set(packages.filter { $0.type == "formula" }.map(\.name))
     let hasSharedName = packages.contains { $0.type == "cask" && formulaNames.contains($0.name) }
-    let groups = hasSharedName || packages.contains { $0.type == "cask" && $0.upgradeArgument.hasPrefix("/") }
+    let groups = hasSharedName || packages.contains { !$0.identity.isOfficial }
       ? [packages.filter { $0.type == "formula" }, packages.filter { $0.type == "cask" }].filter { !$0.isEmpty }
       : [packages]
     return groups.map { group in
       var args = ["upgrade"] + (preview ? ["--dry-run"] : []) + ["--no-ask"]
-      if groups.count > 1 || group.contains(where: { $0.type == "cask" && $0.upgradeArgument.hasPrefix("/") }) {
+      if groups.count > 1 || group.contains(where: { !$0.identity.isOfficial }) {
         args.append(group[0].type == "cask" ? "--cask" : "--formula")
       }
-      return (args + group.map(\.upgradeArgument), group)
+      return Command(arguments: args + group.map(\.upgradeArgument), targets: group)
     }
   }
 
   static func inspect(_ keys: [String], process: BrewProcess, control: UpgradePreparation) throws -> [UpgradeTrustTarget] {
+    guard !keys.isEmpty else { throw InventoryError(message: "Select at least one package.") }
+    var seen = Set<HomebrewPackageName>()
     var official: [String: UpgradeTrustTarget] = [:]
-    var external: [Record] = []
+    var external: [HomebrewPackageName] = []
     for key in keys {
-      let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
-      guard parts.count == 2, ["formula", "cask"].contains(parts[0]), HomebrewPackageName.isValid(parts[1]) else {
+      guard let package = HomebrewPackageName(id: key), seen.insert(package).inserted else {
         throw InventoryError(message: "Invalid package trust target.")
       }
-      let prefix = parts[0] == "cask" ? "homebrew/cask/" : "homebrew/core/"
-      if !parts[1].contains("/") || parts[1].hasPrefix(prefix) {
-        let argument = parts[1].hasPrefix(prefix) ? parts[1] : prefix + parts[1]
-        official[key] = UpgradeTrustTarget(id: key, state: "official", argument: argument, reference: String(prefix.dropLast()))
+      if package.isOfficial {
+        official[key] = UpgradeTrustTarget(package: package, state: "official",
+          argument: package.qualifiedName, reference: package.officialTap)
       } else {
-        guard parts[1].split(separator: "/").count == 3 else { throw InventoryError(message: "Invalid Tap package name.") }
-        external.append(["id": key, "type": parts[0], "name": parts[1]])
+        external.append(package)
       }
     }
     var resolved = official
     if !external.isEmpty {
-      let payload = try JSONSerialization.data(withJSONObject: external).base64EncodedString()
+      let requests = external.map { ["id": $0.id, "type": $0.type, "name": $0.fullName] }
+      let payload = try JSONSerialization.data(withJSONObject: requests).base64EncodedString()
       let text = try process.inspectMetadata(script.replacingOccurrences(of: "PAYLOAD", with: "\"" + payload + "\""), control: control)
       guard let records = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Record] else {
         throw InventoryError(message: "Homebrew returned invalid trust information.")
       }
       for row in records {
-        guard let id = row["id"] as? String, external.contains(where: { $0["id"] as? String == id }), resolved[id] == nil,
+        guard let id = row["id"] as? String, let package = external.first(where: { $0.id == id }), resolved[id] == nil,
           let state = row["state"] as? String, ["official", "tap", "package", "untrusted"].contains(state),
-          let path = row["argument"] as? String, path.hasPrefix("/"), path.hasSuffix(".rb"), !path.contains("\n"),
+          let argument = row["argument"] as? String, validArgument(argument, for: package),
           let reference = row["reference"] as? String, !reference.isEmpty else {
           throw InventoryError(message: "Homebrew returned invalid trust information.")
         }
-        resolved[id] = UpgradeTrustTarget(id: id, state: state, argument: path, reference: reference)
+        let target = UpgradeTrustTarget(package: package, state: state, argument: argument, reference: reference)
+        guard !target.requiresApproval || row["installed"] as? Bool == true else {
+          throw InventoryError(message: "Could not verify the installation of \(package.fullName). Refresh and try again.")
+        }
+        resolved[id] = target
       }
     }
-    guard keys.count == Set(keys).count, resolved.count == keys.count else { throw InventoryError(message: "Homebrew trust inspection was incomplete.") }
+    guard resolved.count == keys.count else { throw InventoryError(message: "Homebrew trust inspection was incomplete.") }
     return keys.compactMap { resolved[$0] }
   }
 
   static func requireTrusted(_ targets: [UpgradeTrustTarget], keys: [String], brew: String) throws {
-    let blocked = targets.filter { $0.state == "untrusted" }
+    let blocked = targets.filter(\.requiresApproval)
     if !blocked.isEmpty { throw UpgradeTrustRequired(plan: UpgradeTrustPlan(keys: keys, brew: brew, targets: blocked)) }
   }
 }

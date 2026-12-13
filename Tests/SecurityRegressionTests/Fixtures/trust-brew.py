@@ -13,6 +13,7 @@ os.chdir(root)
 args = sys.argv[1:]
 with open('commands', 'a') as log:
     log.write(json.dumps(args) + '\n')
+named = Path('named').exists()
 packages = json.loads(Path('packages').read_text())
 states = json.loads(Path('states').read_text())
 if os.getenv('HOMEBREW_NO_REQUIRE_TAP_TRUST'):
@@ -47,7 +48,9 @@ if args[0] == 'ruby':
     for request in requests:
         p = next(p for p in packages if p['type'] + ':' + p['full'] == request['id'])
         rows.append({'id': request['id'], 'state': states[request['id']],
-                     'argument': package_path(p), 'reference': Path('reference').read_text()})
+                     'installed': not Path('missing').exists() or Path('missing').read_text() != request['id'],
+                     'argument': p['full'] if named else package_path(p),
+                     'reference': Path('reference').read_text()})
     print(json.dumps(rows))
 elif args[0] == 'info':
     result = {'formulae': [], 'casks': []}
@@ -66,7 +69,10 @@ elif args[0] == 'info':
     print(json.dumps(result))
 elif args[0] == 'upgrade':
     for name in names():
-        if name.startswith('vendor/'):
+        if named and name.startswith('/'):
+            raise SystemExit(73)
+        kind = 'cask' if '--cask' in args else 'formula'
+        if name.startswith('vendor/') and (not named or states.get(kind + ':' + name) != 'package'):
             Path('implicit-write').write_text(name)
             raise SystemExit(71)
     selected = chosen()

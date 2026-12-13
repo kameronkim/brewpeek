@@ -172,10 +172,10 @@ function showPlan(plan, changed) {
     requestedKeys = plan.keys;
     document.querySelector('.confirm-heading .eyebrow').textContent = 'PACKAGE TRUST';
     $('confirm-title').textContent = 'Trust these packages?';
-    $('confirm-copy').textContent = (changed ? 'The trust targets changed. Review them again. ' : '') + 'Homebrew requires trust before it can load these packages. This changes Homebrew trust settings; no package update will start.';
+    $('confirm-copy').textContent = (changed ? 'The trust targets changed. Review them again. ' : '') + 'Homebrew will save trust for each listed package. This changes Homebrew trust settings; no package update will start.';
     const headers = document.querySelectorAll('.confirm-table th');
     headers[0].textContent = 'Package'; headers[1].textContent = 'Source'; headers[2].textContent = 'Trust';
-    $('confirm-list').innerHTML = plan.packages.map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.type)}</small></td><td>${esc(p.source)}</td><td>Not trusted</td></tr>`).join('');
+    $('confirm-list').innerHTML = plan.packages.map(p => `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(p.type)}</small></td><td>${esc(p.source)}</td><td>${p.trust === 'tap' ? 'Tap only' : 'Not trusted'}</td></tr>`).join('');
     $('start').textContent = 'Trust packages';
     document.querySelector('.confirm-bottom > p').textContent = 'Only the listed packages will be trusted. You will review updates separately.';
     return;

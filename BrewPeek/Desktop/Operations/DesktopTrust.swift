@@ -14,7 +14,7 @@ extension DesktopApp {
         var trusted = false
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try UpgradeTrust.inspect(plan.keys, process: process, control: control)
-          let blocked = fresh.filter { $0.state == "untrusted" }
+          let blocked = fresh.filter(\.requiresApproval)
           let approved = Set(plan.targets.map(\.fingerprint))
           guard blocked.allSatisfy({ approved.contains($0.fingerprint) }) else {
             DispatchQueue.main.async {

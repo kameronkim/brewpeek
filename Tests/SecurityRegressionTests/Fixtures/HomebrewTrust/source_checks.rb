@@ -1,19 +1,31 @@
 # Executes Homebrew 7.0.11's unmodified trust.rb against a private filesystem and metadata doubles.
+HOMEBREW_VERSION = "7.0.11"
 require "tmpdir"
 require "fileutils"
 require "pathname"
 require "json"
 require "stringio"
 ROOT = Dir.mktmpdir("bp-trust-source-", ARGV.fetch(2))
+HOMEBREW_PREFIX = Pathname(ROOT)
+HOMEBREW_CELLAR = HOMEBREW_PREFIX/"Cellar"
 at_exit { FileUtils.remove_entry(ROOT) if File.exist?(ROOT) }
 ENV["HOMEBREW_USER_CONFIG_HOME"] = File.join(ROOT, "config")
 ENV["USER"] ||= ENV.fetch("LOGNAME", "fixture")
 Dir.mkdir(ENV.fetch("HOMEBREW_USER_CONFIG_HOME"), 0700)
 stubs = File.join(ROOT, "stubs"); Dir.mkdir(stubs)
-%w[env_config tap utils utils/output].each do |name|
+%w[env_config tap utils utils/output keg cask/caskroom].each do |name|
   path = File.join(stubs, name + ".rb"); FileUtils.mkdir_p(File.dirname(path)); File.write(path, "")
 end
 $LOAD_PATH.unshift(stubs)
+class Keg
+  def self.from_rack(root) = root/"1.0"
+end
+module Cask
+  class Caskroom
+    def self.path = HOMEBREW_PREFIX/"Caskroom"
+    def self.cask_installed?(token) = (path/token/"installed").file?
+  end
+end
 module T
   class Type; def self.[](*) = nil; end
   Hash = Type; Array = Type
@@ -96,6 +108,14 @@ def reset_trust
     [:tap, :formula, :cask, :command].each { |type| Homebrew::Trust.clear!(type) }
   end
 end
+def inspect_item(code)
+  old_stdout = $stdout
+  $stdout = StringIO.new
+  eval(code, TOPLEVEL_BINDING)
+  JSON.parse($stdout.string).fetch(0)
+ensure
+  $stdout = old_stdout
+end
 trust_path=Homebrew::Trust.trust_file
 raise "Unsafe test configuration" unless trust_path.to_s.start_with?(ROOT + "/")
 [:formula, :cask].each do |type|
@@ -111,15 +131,28 @@ raise "Unsafe test configuration" unless trust_path.to_s.start_with?(ROOT + "/")
     $writes=0
     request=[{"id"=>"#{type}:#{full_name}","type"=>type.to_s,"name"=>full_name}]
     code=projection.sub("PAYLOAD", JSON.generate([JSON.generate(request)].pack("m0")))
-    old_stdout=$stdout; $stdout=StringIO.new
-    begin
-      eval(code, TOPLEVEL_BINDING)
-      rows=JSON.parse($stdout.string)
-    ensure
-      $stdout=old_stdout
+    if state == "untrusted"
+      entry = type == :formula ? HOMEBREW_CELLAR/token/"1.0" : HOMEBREW_PREFIX/"Caskroom"/token/".metadata"
+      receipt = entry/"INSTALL_RECEIPT.json"
+      check(!inspect_item(code).fetch("installed"), "Missing #{type} accepted")
+      entry.mkpath
+      if type == :formula
+        retained = entry.parent/"0.9"
+        retained.mkpath
+        (retained/"INSTALL_RECEIPT.json").write(JSON.generate(source: {tap: tap_name}))
+      else
+        receipt.write(JSON.generate(source: {tap: tap_name}))
+        check(!inspect_item(code).fetch("installed"), "Stale cask receipt accepted")
+        (entry.parent/"installed").write("")
+      end
+      receipt.write(JSON.generate(source: {tap: "other/tools"}))
+      check(!inspect_item(code).fetch("installed"), "Foreign #{type} accepted")
+      receipt.write(JSON.generate(source: {tap: tap_name}))
     end
-    check(rows.fetch(0).fetch("state") == state, "Incorrect state #{type}/#{state}")
-    argument=rows.fetch(0).fetch("argument")
+    row = inspect_item(code)
+    check(row.fetch("installed"), "Installed #{type} missed") if state == "untrusted"
+    check(row.fetch("state") == state, "Incorrect state #{type}/#{state}")
+    argument = row.fetch("argument")
     # This is the actual upgrade entrypoint trust function, with the exact safe argument produced.
     Homebrew::Trust.trust_fully_qualified_items!([argument], type: type)
     ARGV.replace([argument])
@@ -144,6 +177,19 @@ raise "Unsafe test configuration" unless trust_path.to_s.start_with?(ROOT + "/")
       check(Homebrew::Trust.trusted?(type,full_name), "Approved item should be trusted")
     end
     puts "PASS official trust.rb #{type}/#{state}: no preview/cancel writes; enforcement retained"
+  end
+end
+# Simulate releases where neither a path nor a qualified dry run is safe to use.
+request = [{"id"=>"formula:vendor/tools/alpha", "type"=>"formula", "name"=>"vendor/tools/alpha"}]
+code = projection.sub("PAYLOAD", JSON.generate([JSON.generate(request)].pack("m0")))
+%w[7.0.14 7.0.20].each do |version|
+  sandbox = Module.new
+  sandbox.const_set(:HOMEBREW_VERSION, version)
+  begin
+    sandbox.module_eval(code)
+    raise "Unexpectedly allowed an external preview on #{version}"
+  rescue RuntimeError => error
+    raise unless error.message.start_with?("Update Homebrew to 7.0.21")
   end
 end
 # Confirm that the old fully-qualified dry-run argument reproduces the reported side effect.

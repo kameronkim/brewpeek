@@ -9,7 +9,7 @@ struct UpgradePlan {
     packages.map {
       [$0.id, $0.current.joined(separator: ","), $0.next, $0.headPreview?.from ?? ""].joined(separator: "|")
     }.sorted()
-      + selected.map { $0.id + "|" + $0.upgradeArgument }.sorted()
+      + selected.map { ($0.upgradeTrust?.fingerprint ?? [$0.id, $0.argument]).joined(separator: "|") }.sorted()
   }
   var record: Record {
     [
@@ -223,7 +223,7 @@ final class Upgrade {
   {
     let trust = try UpgradeTrust.inspect(keys, process: homebrew.process, control: control)
     try UpgradeTrust.requireTrusted(trust, keys: keys, brew: homebrew.inventory.brew)
-    let installed = try homebrew.installed(control: control)
+    let installed = try homebrew.installed(control: control).retainingIDs(of: trust.map(\.package))
     let selected = try keys.map { id -> UpgradePackage in
       guard var package = installed.first(where: { $0.id == id }), HomebrewPackageName.isValid(package.fullName)
       else {
@@ -231,18 +231,16 @@ final class Upgrade {
           message: "The selected package is no longer installed. Refresh and try again.")
       }
       package.reason = "Selected"
-      package.upgradePath = trust.first { $0.id == id }?.argument
+      package.upgradeTrust = trust.first { $0.id == id }
       return package
-    }
-    guard !selected.isEmpty, Set(keys).count == keys.count else {
-      throw InventoryError(message: "Select at least one package.")
     }
     var packages: [UpgradePackage] = []
     var included = Set<String>()
     var actionableIDs = Set<String>()
     var previews: [String] = []
-    for (args, batch) in try UpgradeTrust.commands(selected, preview: true) {
-      let output = try homebrew.process.readOnly(args, control: control, combinedOutput: true)
+    for command in try UpgradeTrust.commands(selected, preview: true) {
+      let batch = command.targets
+      let output = try homebrew.process.previewUpgrade(command, control: control)
       previews.append(output)
       let preview = try Self.parsePreview(output)
       guard !preview.names.isEmpty else { continue }
@@ -282,7 +280,8 @@ final class Upgrade {
     let before = try homebrew.installed()
     let progress = UpgradeProgress(items: plan.packages, before: before, event: event)
     var command = UpgradeCommandResult()
-    for (arguments, targets) in try UpgradeTrust.commands(plan.selected, preview: false) {
+    for invocation in try UpgradeTrust.commands(plan.selected, preview: false) {
+      let arguments = invocation.arguments, targets = invocation.targets
       do {
         let batch = try homebrew.command(arguments, streaming: progress.consume)
         command.record(status: batch.0, output: batch.1, targets: targets, activity: progress.takeBatchActivity())

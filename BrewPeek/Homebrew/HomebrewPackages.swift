@@ -18,8 +18,8 @@ struct UpgradePackage {
   var reason: String
   var dependencies: [HomebrewPackageName] = []
   var relationship: String = ""
-  var upgradePath: String? = nil
-  var upgradeArgument: String { upgradePath ?? argument }
+  var upgradeTrust: UpgradeTrustTarget? = nil
+  var upgradeArgument: String { upgradeTrust?.argument ?? argument }
   // Native comparison data; the legacy receipt string remains compatible with saved removals.
   var installationReceipts: [InstallationReceipt]? = nil
   func hasSameInstallation(as other: UpgradePackage) -> Bool {
