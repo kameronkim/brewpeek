@@ -48,6 +48,18 @@ extension DesktopApp {
       setUpdateQuit(action: action, request: request)
       return
     }
+    if action == "prepareDiscardCleanup" {
+      guard let requestID = request["requestID"] as? String else { return }
+      guard !busy, !operation.hasPlan, inventoryRefreshState == "idle",
+        let id = request["recoveryID"] as? String, webRecovery.lastResult?["recoveryID"] as? String == id,
+        operation.beginPreparation(requestID: requestID, operation: "cleanup-discard") != nil
+      else {
+        sendUpdate(["kind": "cancelled", "requestID": requestID])
+        return
+      }
+      operation.publishPlan(.discard(id: id, token: UUID().uuidString), requestID: requestID)
+      return
+    }
     guard !busy else { return }
 
     if ["prepare", "prepareUninstall", "prepareVersions"].contains(action),
@@ -78,7 +90,7 @@ extension DesktopApp {
       guard case let .cleanup(plan)? = approved else { return }
       startSavedCleanup(plan, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "discardCleanup":
-      guard let id = request["recoveryID"] as? String else { return }
+      guard case let .discard(id, _)? = approved else { return }
       discardSavedCleanup(id: id, requestID: request["requestID"] as? String ?? UUID().uuidString)
     case "prepareUninstall":
       guard let keys = request["keys"] as? [String], keys.count == 1 else { return }

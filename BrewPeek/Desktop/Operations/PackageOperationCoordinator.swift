@@ -18,6 +18,7 @@ enum PackageOperationPlan {
   case trust(UpgradeTrustPlan)
   case uninstall(PackageRemovalPlan)
   case cleanup(CleanupPlan)
+  case discard(id: String, token: String)
   case versions(VersionCleanupPlan)
 
   var token: String {
@@ -26,6 +27,7 @@ enum PackageOperationPlan {
     case .trust(let plan): return plan.token
     case .uninstall(let plan): return plan.token
     case .cleanup(let plan): return plan.token
+    case .discard(_, let token): return token
     case .versions(let plan): return plan.token
     }
   }
@@ -36,6 +38,8 @@ enum PackageOperationPlan {
     case .trust(let plan): return plan.record
     case .uninstall(let plan): return plan.record
     case .cleanup(let plan): return plan.record
+    case .discard(let id, let token):
+      return ["operation": "cleanup-discard", "recoveryID": id, "token": token]
     case .versions(let plan): return plan.record
     }
   }
@@ -238,7 +242,8 @@ final class PackageOperationCoordinator {
   }
 
   func beginDiscard(requestID: String) -> Bool {
-    guard phase == .idle, !hasPlan, control == nil else { return false }
+    guard phase == .idle, case .discard? = plan, control == nil else { return false }
+    plan = nil
     phase = .discarding
     self.requestID = requestID
     return true

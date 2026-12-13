@@ -1,4 +1,5 @@
 import XCTest
+@testable import BrewPeek
 
 final class UpdateActionTests: XCTestCase {
   func testDelayedCancellationCannotDismissTheNextConfirmation() throws {
@@ -19,6 +20,48 @@ final class UpdateActionTests: XCTestCase {
       """)
     try page.wait { page.messages.values.count == 2 }
     XCTAssertEqual(page.messages.values.first as? [String:String], ["action":"cancel","requestID":"first"])
+  }
+
+  @MainActor func testDiscardConfirmationBlocksRefreshAndOnlyClearsTheReviewedTask() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let app = DesktopApp(output: directory.appendingPathComponent("inventory.json"))
+    let page = try WebTestPage()
+    try page.run("setInventory({formulae:[],casks:[],taps:[],environment:{}}); setRefreshState('idle'); return true;")
+    app.web = page.web
+    app.pageReady = true
+    let pkg = UpgradePackage(name: "demo", fullName: "demo", type: "formula", current: ["1"],
+      next: "", receipt: "fixture", apps: [], reason: "Selected")
+    let task = RemovalTask(PackageRemovalPlan(package: pkg))
+    try RemovalTaskStore.save(task, at: app.output)
+    app.sendUpdate(["kind": "result", "operation": "uninstall", "verified": true,
+      "recoveryID": task.id, "pendingCleanup": true, "packages": []])
+    let refresh = NSMenuItem(title: "Refresh", action: #selector(DesktopApp.refresh), keyEquivalent: "r")
+    try page.run("$('discard-cleanup').click(); return true;")
+    try page.wait { page.messages.values.count == 1 }
+    let preview = page.messages.values[0]
+    app.auxiliaryBusy = true
+    app.handleUpdate(preview)
+    app.auxiliaryBusy = false
+    try page.run("assert(!updateBusy() && !$('confirm').open, 'Refresh won the race'); $('discard-cleanup').click(); return true;")
+    try page.wait { page.messages.values.count == 2 }
+    app.handleUpdate(page.messages.values[1])
+    XCTAssertFalse(app.validateMenuItem(refresh))
+    try page.run("""
+      assert($('confirm').open && updateMode==='confirming' && operationKind==='cleanup-discard','Native confirmation');
+      $('start').click(); return true;
+      """)
+    try page.wait { page.messages.values.count == 3 }
+    var stale = page.messages.values[2]
+    stale["token"] = "obsolete"
+    app.handleUpdate(stale)
+    XCTAssertTrue(app.operation.hasPlan)
+    XCTAssertEqual(try RemovalTaskStore.load(at: app.output)?.id, task.id)
+    app.handleUpdate(page.messages.values[2])
+    try page.wait { !app.operation.hasRequest }
+    XCTAssertNil(try RemovalTaskStore.load(at: app.output))
+    XCTAssertTrue(app.validateMenuItem(refresh))
+    try page.run("assert(!$('confirm').open && !updateBusy() && !$('discard-cleanup'),'Review ended'); return true;")
   }
 
   func testActivityLogCatchesUpWithoutReplacingPreviouslyDisplayedText() throws {

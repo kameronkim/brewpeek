@@ -157,7 +157,6 @@ extension DesktopApp {
 
   func discardSavedCleanup(id: String, requestID: String) {
     guard operation.beginDiscard(requestID: requestID) else { return }
-    webRecovery.operationKind = "cleanup-discard"
     let destination = output
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result {
