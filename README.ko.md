@@ -77,6 +77,8 @@ Homebrew가 설치된 Apple Silicon Mac에서 사용할 수 있습니다. [GitHu
 | Actual app | 앱 번들이 있는 Cask에서 확인한 실제 앱의 버전·경로·용량 |
 | Security · Homebrew | 미해결 항목의 보고된 버전, 취약점 번호 링크와 심각도 |
 
+**Installed path** 또는 **Actual app**의 경로를 클릭하면 Finder에서 해당 폴더나 앱을 확인할 수 있습니다.
+
 ## 패키지 메모
 
 패키지 상세에서 **Add note**를 눌러 사용 용도를 적어 두세요. 메모는 목록의 패키지 이름 아래에 표시되고, 검색창에 메모 내용을 입력해 패키지를 찾을 수 있습니다.
