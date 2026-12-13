@@ -3,7 +3,7 @@ let pendingCancelFocus = null;
 function lockBackground() {
   if (popupScroll) return;
   popupReturnFocus ||= captureInventoryFocus();
-  popupScroll = { x: scrollX, y: scrollY };
+  popupScroll = { x: scrollX, y: scrollY, editorTop: visibleNoteEditorTop(popupReturnFocus) };
   document.documentElement.classList.add('modal-open');
   document.body.classList.add('modal-open');
 }
@@ -13,8 +13,13 @@ function unlockBackground() {
   popupScroll = null;
   document.documentElement.classList.remove('modal-open');
   document.body.classList.remove('modal-open');
-  scrollTo(saved.x, saved.y);
   restoreInventoryFocus(popupReturnFocus);
+  // Background results can shift the editor while focus is inside the dialog.
+  const editor = document.activeElement;
+  if (saved.editorTop != null && editor?.matches('.note-editor')) {
+    saved.y = scrollY + editor.getBoundingClientRect().top - saved.editorTop;
+  }
+  scrollTo(saved.x, saved.y);
   if (updateMode === 'cancelling' && popupReturnFocus) {
     pendingCancelFocus = { origin: popupReturnFocus, interim: document.activeElement };
   }

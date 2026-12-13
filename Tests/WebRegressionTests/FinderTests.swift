@@ -24,6 +24,25 @@ final class FinderTests: XCTestCase {
     XCTAssertTrue(messages.allSatisfy { $0["snapshotID"] as? String == "snap" && $0["path"] == nil })
   }
 
+  func testRefreshKeepsFinderFocusOnlyOnTheSameKindAndPath() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const path = '/Applications/A & <B>.app', other = '/Applications/Other.app';
+      const load = paths => setInventory({snapshotID:'snap', formulae:[], taps:[], environment:{},
+        casks:[{id:'cask:demo',name:'demo',type:'cask',direct:true,version:'1',
+          paths:[path],apps:paths.map(path => ({path}))}]});
+      load([path,other]);
+      document.querySelector('.package-button').click();
+      document.querySelector('[data-reveal="apps"]').focus();
+      load([other,path]);
+      assert(document.activeElement === document.querySelector('[data-reveal="apps"][data-index="1"]'),
+        'Focus follows the app path across a reorder');
+      load([other]);
+      assert(document.activeElement === document.body, 'Do not transfer focus to another path, kind or package title');
+      return true;
+      """)
+  }
+
   func testOnlyExistingDirectoriesFromMatchingSnapshotAreRevealed() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let app = root.appendingPathComponent("Example.app", isDirectory: true)

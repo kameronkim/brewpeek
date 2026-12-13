@@ -59,6 +59,12 @@ function backUpRelaunchDrafts() {
 
 const singleLineNote = text => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
 
+function visibleNoteEditorTop(focus) {
+  if (!focus?.element.matches('.note-editor')) return null;
+  const top = focus.element.getBoundingClientRect().top;
+  return top >= 0 && top < innerHeight ? top : null;
+}
+
 function packageNoteFields(p) {
   const id = key(p), note = packageNotes.get(id), draft = noteDrafts.get(id);
   const former = formerNotes(p);

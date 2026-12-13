@@ -45,6 +45,8 @@ function captureInventoryFocus(element = document.activeElement) {
     update: element.hasAttribute('data-update'),
     uninstall: element.hasAttribute('data-uninstall'),
     versions: element.hasAttribute('data-version-cleanup'),
+    reveal: element.dataset.reveal,
+    path: element.dataset.reveal ? element.textContent : null,
     noteAction: element.dataset.noteAction,
     selection: element.matches('.note-editor') ? [element.selectionStart, element.selectionEnd] : null,
     sort: element.dataset.sort,
@@ -58,14 +60,21 @@ function restoreInventoryFocus(focus) {
     const row = [...document.querySelectorAll('.package-row')].find(
       (r) => r.dataset.key === focus.key
     );
-    const noteControl = focus.noteAction && row?.nextElementSibling?.querySelector(
+    const detail = row?.nextElementSibling;
+    const noteControl = focus.noteAction && detail?.querySelector(
       '[data-note-action="' + CSS.escape(focus.noteAction) + '"]'
     );
-    element = noteControl || (focus.versions
-      ? row?.nextElementSibling?.querySelector('[data-version-cleanup]:not(:disabled)')
-      : focus.uninstall
-      ? row?.nextElementSibling?.querySelector('[data-uninstall]:not(:disabled)')
-      : row?.querySelector(focus.update ? '[data-update]:not(:disabled)' : '.package-button'));
+    if (focus.reveal) {
+      element = detail && [...detail.querySelectorAll('[data-reveal]')].find(
+        button => button.dataset.reveal === focus.reveal && button.textContent === focus.path
+      );
+    } else if (focus.versions) {
+      element = detail?.querySelector('[data-version-cleanup]:not(:disabled)');
+    } else if (focus.uninstall) {
+      element = detail?.querySelector('[data-uninstall]:not(:disabled)');
+    } else {
+      element = noteControl || row?.querySelector(focus.update ? '[data-update]:not(:disabled)' : '.package-button');
+    }
   }
   if (!element && focus.sort) {
     const section = focus.section ? $(focus.section) : document;
