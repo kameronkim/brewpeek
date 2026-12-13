@@ -34,3 +34,7 @@ jobs:
           swift test -c release --force-resolved-versions -Xswiftc -DHOMEBREW_COMPATIBILITY \
             --filter HomebrewCompatibilityTests 2>&1 | tee "$RUNNER_TEMP/compatibility.log"
           grep -q "^Test Case .*HomebrewCompatibilityTests.*' passed" "$RUNNER_TEMP/compatibility.log"
+          if grep -q "^Test Case .*HomebrewCompatibilityTests.*' skipped" "$RUNNER_TEMP/compatibility.log"; then
+            echo "Unexpected skipped compatibility test" >&2
+            exit 1
+          fi
