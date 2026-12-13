@@ -150,7 +150,7 @@ struct CleanupPlan {
   }
   var record: Record {
     [
-      "operation": "cleanup", "token": token, "selectedCount": packages.count,
+      "operation": "cleanup", "token": token, "recoveryID": task.id,
       "packages": packages.map { p -> Record in
         var row = p.record
         row["action"] = "uninstall"
@@ -201,7 +201,7 @@ extension PackageRemoval {
       let actual = installed.first { $0.id == saved.package.id }
       row["actualVersion"] = actual?.current.joined(separator: ", ") ?? "Not installed"
       row["outcome"] = actual == nil ? "uninstalled" : "attention"
-      row["message"] = actual == nil ? "Uninstalled" : "Still installed. Review before retrying."
+      row["message"] = actual == nil ? "Uninstalled" : "Still installed."
       return row
     }
     return [
@@ -220,7 +220,7 @@ extension PackageRemoval {
     guard !installed.contains(where: { $0.id == task.root.package.id }) else {
       throw InventoryError(
         message:
-          "The selected package is still installed. Retry its uninstall before dependency cleanup.")
+          "The selected package is still installed. Choose Uninstall in the package details before reviewing dependencies.")
     }
     let review = try reviewDependencies(
       of: task.root.package, confirmed: task.dependencies.map(\.package), installed: installed,

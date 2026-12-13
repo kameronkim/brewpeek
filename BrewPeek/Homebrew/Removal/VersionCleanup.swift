@@ -21,13 +21,12 @@ struct VersionCleanupPlan {
   }
   var record: Record {
     [
-      "operation": "version-cleanup", "token": token, "selectedCount": 1, "key": key,
+      "operation": "version-cleanup", "token": token,
       "packages": versions.map { v -> Record in
         [
           "id": key + "@" + v.version, "name": name, "version": v.version,
           "removable": v.removable,
           "reason": v.removable ? "Old installed version" : "Kept by Homebrew",
-          "availableVersion": v.removable ? "Remove" : "Keep",
         ]
       },
     ]
@@ -165,7 +164,7 @@ struct VersionCleanup {
           "message": removed
             ? (result.0 == 0
               ? "Version removed" : "Removed, but Homebrew reported an error. Review activity.")
-            : "Version remains installed. Review activity and retry.",
+            : "Version remains installed. Review activity.",
         ]
       }
     } catch {
@@ -174,13 +173,13 @@ struct VersionCleanup {
         [
           "id": plan.key + "@" + version, "name": plan.name + " " + version,
           "outcome": "attention", "actualVersion": "Unknown",
-          "message": "Could not verify version removal. Refresh before retrying.",
+          "message": "Could not verify version removal. Refresh to check the inventory.",
         ]
       }
     }
     return [
       "kind": "result", "operation": "version-cleanup", "packages": records,
-      "details": details, "verified": verified, "exitCode": result.0, "retryKeys": [plan.key],
+      "details": details, "verified": verified, "exitCode": result.0,
     ]
   }
 }

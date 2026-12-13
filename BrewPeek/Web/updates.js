@@ -42,14 +42,10 @@ const operationConfig = {
   }
 };
 
-let updateMode = 'ready',
-  updatePlan = null,
-  requestedKeys = [],
-  previousResult = null;
-let activeRequest = null;
-let retryUpdateToken = null;
-let operationKind = 'update';
-let cleanupTaskID = null;
+let updateMode = 'ready';
+let currentRequest = { kind: 'update', keys: [] };
+let previousResult = null;
+let recoveringCleanup = false;
 let processedPackages = 0;
 let popupScroll = null,
   activity = [],
@@ -60,8 +56,8 @@ let popupScroll = null,
   progressStates = {};
 let popupReturnFocus = null;
 let operationScrollPending = false;
-const updateBusy = () =>
-  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming', 'recovering'].includes(updateMode);
+const updateBusy = () => recoveringCleanup ||
+  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
 const bulk = document.createElement('button');
 bulk.className = 'update-btn bulk';
@@ -80,10 +76,13 @@ function syncActionAvailability() {
   bulk.disabled = unavailable;
   $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
   document
-    .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-retry], [data-reopen], #retry-check, #retry-plan, #retry-cleanup, #discard-cleanup')
+    .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-reopen], #retry-plan, #retry-cleanup, #discard-cleanup')
     .forEach((b) => (b.disabled = unavailable));
 }
 function setUpdateMode(mode) {
+  if (updateMode === 'discarding' && mode !== 'discarding' && $('notice').dataset.kind === 'exit') {
+    $('notice').close();
+  }
   updateMode = mode;
   syncActionAvailability();
 }
@@ -149,9 +148,8 @@ function scrollOperationIntoView() {
   const top = scrollY + anchor.getBoundingClientRect().top - toolbarHeight - spacing;
   scrollTo(scrollX, Math.max(0, top));
 }
-function submitOperation(request, message) {
-  retryUpdateToken = null;
-  activeRequest = crypto.randomUUID();
+function submitOperation(request, message, { kind, keys, recoveryID } = currentRequest) {
+  currentRequest = { id: crypto.randomUUID(), kind, keys, recoveryID };
   const discard = operationConfig['cleanup-discard'];
   if (request.action === discard.prepare) setUpdateMode('checking');
   else showChecking(message);
@@ -160,37 +158,50 @@ function submitOperation(request, message) {
     $('confirm-copy').textContent = 'Removing the saved cleanup task. Installed packages stay on this Mac.';
     $('cancel').disabled = true;
   }
-  postUpdate({ ...request, requestID: activeRequest });
+  postUpdate({ ...request, requestID: currentRequest.id });
 }
 function finishRequest() {
-  updatePlan = null;
-  activeRequest = null;
-  retryUpdateToken = null;
+  currentRequest = { kind: 'update', keys: [] };
   setUpdateMode(previousResult ? 'result' : 'ready');
 }
 function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
   if (packageActionsUnavailable() || !keys.length) return;
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
-  operationKind = operation;
-  requestedKeys = keys;
-  submitOperation({ action: operationConfig[operationKind].prepare, keys });
+  submitOperation({ action: operationConfig[operation].prepare, keys }, undefined, { kind: operation, keys: [...keys] });
 }
-function retryOperation(trigger) {
-  if (operationKind === 'update' && retryUpdateToken) {
-    if (packageActionsUnavailable()) return;
-    submitOperation({ action: operationConfig.update.start, token: retryUpdateToken }, 'Rechecking the confirmed plan…');
-  } else if (operationKind === 'cleanup-discard' || operationKind === 'cleanup') reviewCleanup(operationKind, trigger);
-  else checkChanges(requestedKeys, trigger, operationKind === 'trust' ? 'update' : operationKind);
+function usesSavedCleanup(kind) {
+  return kind === 'cleanup' || kind === 'cleanup-discard';
 }
+function canRetryPlan() {
+  const { kind, keys, recoveryID, retryToken } = currentRequest;
+  if (usesSavedCleanup(kind)) return Boolean(recoveryID);
+  if (kind === 'update' && retryToken) return true;
+  return (kind === 'update' || kind === 'trust') && keys?.length > 0 &&
+    keys.every(id => packagesByID.get(id)?.availableVersion);
+}
+function syncPlanRetry() {
+  if (updateMode !== 'check-failed') return;
+  const retry = $('retry-plan');
+  const focused = document.activeElement === retry;
+  retry.hidden = !canRetryPlan();
+  if (retry.hidden && focused) $('cancel').focus({ preventScroll: true });
+}
+$('retry-plan').onclick = ({ currentTarget }) => {
+  if (updateMode !== 'check-failed' || packageActionsUnavailable() || !canRetryPlan()) return;
+  const { kind, keys, recoveryID, retryToken } = currentRequest;
+  if (retryToken) {
+    submitOperation({ action: operationConfig.update.start, token: retryToken }, 'Rechecking the confirmed plan…');
+  } else if (usesSavedCleanup(kind)) reviewCleanup(kind, currentTarget, recoveryID);
+  else checkChanges(keys, currentTarget);
+};
 $('quit-update-apps').onclick = (event) => {
   // A new confirmation can arrive between the two clicks of a double-click.
   if (event.detail > 1 || event.currentTarget.disabled) return;
   const { quitToken } = event.currentTarget.dataset;
-  if (updateMode !== 'check-failed' || !retryUpdateToken || !quitToken) return;
+  if (updateMode !== 'check-failed' || !currentRequest.retryToken || !quitToken) return;
   event.currentTarget.disabled = true;
-  postUpdate({ action: 'quitUpdateApps', token: retryUpdateToken, quitToken, requestID: activeRequest });
+  postUpdate({ action: 'quitUpdateApps', token: currentRequest.retryToken, quitToken, requestID: currentRequest.id });
 };
-$('retry-plan').onclick = () => retryOperation($('retry-plan'));
 // IDs remain the execution/state keys; qualify only names shared by distinct targets.
 function operationPackageNotes(packages, { includeReason = true } = {}) {
   const identities = new Map();
@@ -211,11 +222,11 @@ function operationPackageNotes(packages, { includeReason = true } = {}) {
 }
 
 function cancelUpdate() {
-  retryUpdateToken = null;
+  currentRequest.retryToken = null;
   if (['discarding', 'trusting'].includes(updateMode)) return false;
-  if (activeRequest) postUpdate({ action: 'cancel', requestID: activeRequest });
+  if (currentRequest.id) postUpdate({ action: 'cancel', requestID: currentRequest.id });
   if (updateMode === 'checking') {
-    updatePlan = null;
+    currentRequest.plan = null;
     setUpdateMode('cancelling');
   } else finishRequest();
   return true;
@@ -227,11 +238,11 @@ $('confirm').addEventListener('cancel', (event) => {
   if (!cancelUpdate()) event.preventDefault();
 });
 $('start').onclick = () => {
-  const token = updatePlan?.token;
+  const token = currentRequest.plan?.token;
   if (!token) return;
   const versions = [...$('confirm-list').querySelectorAll('[data-remove-version]:checked')].map(input => input.dataset.removeVersion);
-  submitOperation({ action: operationConfig[operationKind].start, token, versions },
-    operationKind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
+  submitOperation({ action: operationConfig[currentRequest.kind].start, token, versions },
+    currentRequest.kind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
 };
 $('packages').addEventListener(
   'click',
@@ -244,46 +255,39 @@ $('packages').addEventListener(
   true
 );
 bulk.onclick = () => checkChanges(allPackages.filter((p) => p.availableVersion).map(key), bulk);
-function showOperationError(event) {
-  clearProgressData();
-  if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
-    showCheckError(event);
-    return;
+function clearSavedCleanup() {
+  if (!previousResult?.recoveryID) return;
+  delete previousResult.recoveryID;
+  delete previousResult.pendingCleanup;
+  delete previousResult.recovered;
+  paintResult(previousResult);
+}
+function receiveCleanupRecovery(event) {
+  recoveringCleanup = event.kind === 'recoveryChecking';
+  if (event.kind === 'recoveryError') showNotice('Could not restore cleanup', event.message);
+  if (event.kind === 'recoveryEmpty') clearSavedCleanup();
+  // An inspection failure says nothing about whether the saved task still exists.
+  if (event.kind !== 'recoveryEmpty' && !event.recovered) return;
+  if (currentRequest.recoveryID &&
+      (currentRequest.recoveryID !== event.recoveryID || (currentRequest.kind === 'cleanup' && !event.pendingCleanup))) {
+    currentRequest.recoveryID = null;
+    syncPlanRetry();
   }
-  finishRequest();
-  if (previousResult) paintResult(previousResult);
-  else {
-    clearOperationSummary();
-    $('operation').innerHTML =
-      `<section class="operation"><div class="eyebrow">OPERATION FAILED</div><h3>Could not complete the operation</h3><p>Review the details and try again.</p><details open><summary>Details</summary><pre>${esc(event.message)}</pre></details><div class="dialog-actions"><button class="subtle-btn" id="retry-check">Retry check</button></div></section>`;
-  }
-  if ($('retry-check'))
-    $('retry-check').onclick = () => retryOperation($('retry-check'));
-  if (previousResult) showNotice('Could not complete the operation', event.message);
-  finishNotice();
 }
 window.receiveUpdate = function (event) {
   if (['cancelled', 'rejected'].includes(event.kind) && !event.requestID) return;
-  if (event.requestID && event.requestID !== activeRequest) return;
+  if (event.requestID && event.requestID !== currentRequest.id) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
   switch (event.kind) {
     case 'recoveryChecking':
-      setUpdateMode('recovering');
-      break;
     case 'recoveryEmpty':
-      setUpdateMode(previousResult ? 'result' : 'ready');
-      break;
     case 'recoveryError':
-      setUpdateMode(previousResult ? 'result' : 'ready');
-      showNotice('Could not restore cleanup', event.message);
+      receiveCleanupRecovery(event);
+      syncActionAvailability();
       break;
     case 'cleanupDiscarded':
       $('confirm').close();
-      cleanupTaskID = null;
-      if (previousResult) {
-        delete previousResult.recoveryID; delete previousResult.pendingCleanup; delete previousResult.recovered;
-        paintResult(previousResult);
-      }
+      clearSavedCleanup();
       finishRequest();
       break;
     case 'trusting':
@@ -294,7 +298,7 @@ window.receiveUpdate = function (event) {
       $('cancel').disabled = true;
       break;
     case 'checking':
-      if (event.operation) operationKind = event.operation;
+      if (event.operation) currentRequest.kind = event.operation;
       showChecking(event.message);
       break;
     case 'plan':
@@ -303,7 +307,7 @@ window.receiveUpdate = function (event) {
     case 'rejected':
     case 'cancelled':
       if (event.plan && event.ownerID) {
-        activeRequest = event.ownerID;
+        currentRequest.id = event.ownerID;
         showPlan(event.plan, true);
         break;
       }
@@ -312,9 +316,9 @@ window.receiveUpdate = function (event) {
       restoreCancelledFocus();
       break;
     case 'started':
-      retryUpdateToken = null;
+      currentRequest.retryToken = null;
       $('confirm').close();
-      updatePlan = null;
+      currentRequest.plan = null;
       beginProgress(event.plan);
       break;
     case 'progress':
@@ -334,9 +338,9 @@ window.receiveUpdate = function (event) {
     case 'verifying':
       setUpdateMode('verifying');
       $('operation-phase').textContent = 'VERIFYING RESULTS';
-      $('operation-title').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Checking package registrations' : 'Checking installed versions';
+      $('operation-title').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Checking package registrations' : 'Checking installed versions';
       $('operation-copy').hidden = false;
-      $('operation-copy').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(operationKind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
+      $('operation-copy').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
       paintProgress();
       break;
     case 'refreshingInventory':
@@ -352,11 +356,12 @@ window.receiveUpdate = function (event) {
       break;
     case 'result': {
       const view = captureInventoryView();
-      // The inventory owns the snapshot; retained results only need display and retry data.
+      // The inventory owns the snapshot. Do not retain a second copy in the results.
       const { snapshot, ...result } = event;
       clearProgressData();
       previousResult = result;
-      finishRequest();
+      if (event.recovered) receiveCleanupRecovery(result);
+      if (!event.recovered || !currentRequest.id) finishRequest();
       if (snapshot) window.setInventory(snapshot, { preserveView: false });
       paintResult(result);
       restoreInventoryView(view);
@@ -378,7 +383,7 @@ window.receiveUpdate = function (event) {
       if (updateMode === 'check-failed' || updateMode === 'checking') showCheckError(event);
       break;
     case 'error':
-      showOperationError(event);
+      showCheckError(event);
       break;
     case 'closeBlocked':
       showNotice('Operation in progress', event.message, '', 'exit');
@@ -406,28 +411,21 @@ window.receiveUpdate = function (event) {
       break;
   }
 };
-function reviewCleanup(kind, trigger) {
-  if (!cleanupTaskID || packageActionsUnavailable()) return;
+function reviewCleanup(kind, trigger, recoveryID) {
+  if (!recoveryID || packageActionsUnavailable()) return;
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
-  operationKind = kind;
-  requestedKeys = [];
-  submitOperation({ action: operationConfig[kind].prepare, recoveryID: cleanupTaskID }, operationConfig[kind].checking);
+  submitOperation({ action: operationConfig[kind].prepare, recoveryID },
+    operationConfig[kind].checking, { kind, keys: [], recoveryID });
 }
 // A terminated web process is restored only after the native worker finishes.
 // Replaying display events never posts a package command back to Swift.
 window.restoreUpdateState = function (events) {
   for (const event of events) {
-    activeRequest = event.requestID || null;
-    if (event.retryKeys) requestedKeys = event.retryKeys;
-    if (event.plan) {
-      operationKind = event.plan.operation || 'update';
-      requestedKeys = event.plan.operation === 'trust' ? event.plan.keys : event.plan.operation === 'version-cleanup'
-        ? [event.plan.key]
-        : operationKind === 'cleanup-discard' ? [] : event.plan.packages.filter((p) => p.reason === 'Selected').map((p) => p.id);
-    } else if (event.kind === 'result') {
-      operationKind = event.operation || 'update';
-      requestedKeys = event.retryKeys || [];
-    }
+    const { plan } = event;
+    const kind = plan?.operation || event.operation || currentRequest.kind;
+    const keys = plan?.keys || event.retryKeys ||
+      plan?.packages?.filter(p => p.reason === 'Selected').map(p => p.id) || [];
+    currentRequest = { id: event.requestID, kind, keys, recoveryID: plan?.recoveryID || event.recoveryID };
     window.receiveUpdate(event);
   }
 };

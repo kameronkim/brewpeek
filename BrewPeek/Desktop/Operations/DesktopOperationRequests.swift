@@ -64,8 +64,8 @@ extension DesktopApp {
     case "prepare", "prepareUninstall", "prepareVersions":
       guard let keys = request["keys"] as? [String], !keys.isEmpty,
         !keys.contains(""), action == "prepare" || keys.count == 1 else { return false }
-      webRecovery.keys = keys
       if action == "prepare" {
+        webRecovery.updateKeys = keys
         operation.clearQuitRequests()
         prepareUpdate(keys: keys, requestID: id)
       } else if action == "prepareVersions" {
@@ -74,13 +74,11 @@ extension DesktopApp {
         preparePackageRemoval(key: keys[0], requestID: id)
       }
     case "prepareCleanup", "prepareDiscardCleanup":
-      guard let task = request["recoveryID"] as? String, !task.isEmpty else { return false }
+      guard let task = request["recoveryID"] as? String, !task.isEmpty, webRecovery.cleanupID == task else { return false }
       if action == "prepareCleanup" {
         prepareSavedCleanup(id: task, requestID: id)
       } else {
-        guard webRecovery.lastResult?["recoveryID"] as? String == task,
-          operation.beginPreparation(requestID: id, operation: "cleanup-discard") != nil
-        else { return false }
+        guard operation.beginPreparation(requestID: id, operation: "cleanup-discard") != nil else { return false }
         operation.publishPlan(.discard(id: task, token: UUID().uuidString), requestID: id)
       }
     default:

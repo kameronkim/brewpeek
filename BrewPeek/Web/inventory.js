@@ -18,6 +18,7 @@ const state = {
 let lastBrowseTab = 'all';
 let securityReturnTab = 'all';
 let allPackages = [];
+let packagesByID = new Map();
 let usedByFormulaIDs = new Map();
 let securityFindings = new Map();
 let securityReviewCount = 0;
@@ -204,7 +205,7 @@ function detail(p) {
   const actions = p.type === 'cask' || p.direct === true
     ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}"${disabled}>Uninstall</button>`
     : '';
-  const versions = p.type === 'formula' && p.installedVersions?.length > 1
+  const versions = hasMultipleInstalledVersions(p)
     ? `<button class="subtle-btn" data-version-cleanup="${esc(key(p))}"${disabled}>Manage versions</button>` : '';
   return `<div class="details-grid"><dl style="display:contents">${fields}</dl>${versions || actions ? `<div class="detail-actions">${versions}${actions}</div>` : ''}</div>`;
 }
@@ -390,7 +391,7 @@ $('packages').addEventListener('click', (event) => {
   const tr = event.target.closest('.package-row');
   if (!tr) return;
   const k = tr.dataset.key,
-    p = allPackages.find((p) => key(p) === k);
+    p = packagesByID.get(k);
   if (!p) return;
   const open = !state.expanded.has(k);
   if (open) state.expanded.add(k);
@@ -410,7 +411,8 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
     preserveView ? captureInventoryView() : null;
   restoreNoteDrafts(restoring ? relaunchView.drafts : undefined, cached);
   brewData = data;
-  syncUpdateRetryButtons();
+  packagesByID = new Map(allPackages.map(p => [key(p), p]));
+  syncPlanRetry();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);
   updateSecurityFindings(data.securityCheck);
   // Snapshot replacement also invalidates cached metadata and package order.
@@ -445,9 +447,8 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
 
 // Patch security content in place unless the selected filter's membership changes.
 function patchSecurityRows() {
-  const packages = new Map(allPackages.map(p => [key(p), p]));
   for (const row of document.querySelectorAll('.package-row')) {
-    const p = packages.get(row.dataset.key);
+    const p = packagesByID.get(row.dataset.key);
     if (!p || p.type !== 'formula') continue;
     const button = row.querySelector('.package-button');
     const label = button.querySelector('.security-label');

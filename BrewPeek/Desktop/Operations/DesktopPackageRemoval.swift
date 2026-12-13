@@ -46,7 +46,6 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
-          result["retryKeys"] = [fresh.package.id]
           let command = [removal.engine.inventory.brew] + fresh.uninstallArguments
           result["command"] =
             "HOMEBREW_NO_AUTOREMOVE=1 "

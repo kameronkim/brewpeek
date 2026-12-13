@@ -16,7 +16,7 @@ struct PackageRemovalPlan {
   }
   var record: Record {
     [
-      "operation": "uninstall", "token": token, "selectedCount": 1,
+      "operation": "uninstall", "token": token,
       "packages": packages.map { p -> Record in
         var item = p.record
         item["action"] = "uninstall"
@@ -244,7 +244,7 @@ struct PackageRemoval {
           item["message"] =
             p.id != package.id && !attempted.contains(p.id)
             ? "Dependency removal did not start. Review activity."
-            : "Still registered as installed. Review activity and retry."
+            : "Still registered as installed. Review activity."
           if exit != 0 { item["outcome"] = "failed" }
         }
         return item
@@ -255,7 +255,7 @@ struct PackageRemoval {
         var item = p.record
         item["action"] = "uninstall"
         item["outcome"] = "attention"
-        item["message"] = "Could not verify removal. Refresh before retrying."
+        item["message"] = "Could not verify removal. Refresh to check the inventory."
         item["actualVersion"] = "Unknown"
         return item
       }

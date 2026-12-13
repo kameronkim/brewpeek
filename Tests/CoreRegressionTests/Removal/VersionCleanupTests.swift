@@ -72,7 +72,7 @@ final class VersionCleanupTests: XCTestCase {
     XCTAssertEqual(after.versions.filter(\.removable).map(\.version), ["0.1"])
     XCTAssertNotEqual(before.fingerprint, after.fingerprint)
     let rows = try XCTUnwrap(after.record["packages"] as? [Record])
-    XCTAssertEqual(rows.map { $0["availableVersion"] as? String }, ["Remove", "Keep"])
+    XCTAssertEqual(rows.map { $0["removable"] as? Bool }, [true, false])
     XCTAssertTrue(f.calls.isEmpty)
   }
 

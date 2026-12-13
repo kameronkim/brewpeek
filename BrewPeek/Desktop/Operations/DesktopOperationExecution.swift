@@ -54,8 +54,19 @@ extension DesktopApp {
   /// Complete only the operation that still owns the native state, on the main queue.
   @discardableResult
   func finishPackageOperation(_ event: Record, requestID: String) -> Bool {
+    let wasRunning = operation.phase == .running
     guard operation.complete(requestID) else { return false }
     var completed = event
+    // After execution starts, even a thrown error belongs to results on screen and on replay.
+    if wasRunning, event["kind"] as? String == "error" {
+      completed["kind"] = "result"
+      completed["executionError"] = completed.removeValue(forKey: "message") ?? "Homebrew could not complete the operation."
+      completed["packages"] = [Record]()
+      if webRecovery.operationKind == "cleanup", let id = webRecovery.cleanupID {
+        completed["recoveryID"] = id
+        completed["pendingCleanup"] = true
+      }
+    }
     completed["requestID"] = requestID
     sendUpdate(completed)
     finishInterruptedSecurity(hasFreshSnapshot: completed["snapshot"] is Record)

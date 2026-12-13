@@ -239,8 +239,8 @@ final class UpgradeExecutionTests: XCTestCase {
     let node = try XCTUnwrap(plan.packages.first { $0.name == "node" })
     for (log, outcome, message) in [
       ("Downloading 1password-cli: connection timed out", "failed", "Update failed. Review activity."),
-      ("sudo: a password is required", "attention", "Administrator authentication did not complete. Review activity and retry."),
-      (BrewProcess.authenticationCancelledLine, "attention", "Authentication cancelled. Retry when ready."),
+      ("sudo: a password is required", "attention", "Administrator authentication did not complete. Review activity."),
+      (BrewProcess.authenticationCancelledLine, "attention", "Authentication cancelled."),
     ] {
       var command = UpgradeCommandResult()
       command.record(status: 1, output: log, targets: [node], activity: [node.id])
@@ -289,7 +289,7 @@ final class UpgradeExecutionTests: XCTestCase {
     let rows = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
     XCTAssertEqual(rows.first { $0["type"] as? String == "formula" }?["outcome"] as? String, "failed")
     XCTAssertEqual(rows.first { $0["type"] as? String == "cask" }?["message"] as? String,
-      "Administrator authentication did not complete. Review activity and retry.")
+      "Administrator authentication did not complete. Review activity.")
     XCTAssertEqual(rows.first { $0["id"] as? String == "formula:helper" }?["outcome"] as? String, "failed")
     try w.write("formula-ok", "")
     let retried = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
