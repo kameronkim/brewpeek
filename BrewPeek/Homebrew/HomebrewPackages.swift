@@ -69,8 +69,11 @@ final class HomebrewPackages {
           apps: [], reason: "Dependency",
           dependencies: dependencies.map { relationshipID($0, type: "formula") },
           installationReceipts: zip(item.versions, installed).map { version, receipt in
-            InstallationReceipt(version: version,
-              installedAt: String(describing: receipt["time"] ?? ""))
+            // JSON booleans also bridge to NSNumber, but true is not a timestamp.
+            let time = (receipt["time"] as? NSNumber).flatMap {
+              CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.stringValue
+            }
+            return InstallationReceipt(version: version, installedAt: time ?? "")
           }))
     }
     for item in info.casks {

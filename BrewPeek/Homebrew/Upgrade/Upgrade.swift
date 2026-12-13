@@ -10,7 +10,9 @@ struct UpgradePackage {
   let fullName: String
   let type: String
   let current: [String]
-  let next: String
+  var next: String
+  // Keep the preview separate from versions inferred after the command.
+  var headPreview: Upgrade.Preview.HeadTarget? = nil
   let receipt: String
   let apps: [String]
   var reason: String
@@ -45,7 +47,9 @@ struct UpgradePlan {
   let packages: [UpgradePackage]
   let excluded: [String]
   var fingerprint: [String] {
-    packages.map { $0.id + "|" + $0.current.joined(separator: ",") + "|" + $0.next }.sorted()
+    packages.map {
+      [$0.id, $0.current.joined(separator: ","), $0.next, $0.headPreview?.from ?? ""].joined(separator: "|")
+    }.sorted()
       + selected.map { $0.id + "|" + $0.upgradeArgument }.sorted()
   }
   var record: Record {
@@ -95,9 +99,22 @@ final class Upgrade {
       return package
     }
   }
+
+  struct Preview {
+    typealias HeadTarget = (from: String?, to: String)
+    let names: [String]
+    let headTargets: [String: HeadTarget]
+  }
+
+  static func isHeadVersion(_ version: String) -> Bool {
+    version.hasPrefix("HEAD") &&
+      version.range(of: #"^HEAD(?:-[a-zA-Z0-9]+)?(?:_[0-9]+)?$"#, options: .regularExpression) != nil
+  }
+
   /// Read only recognized plan blocks, then resolve every name through Homebrew JSON.
-  static func plannedNames(_ text: String) throws -> [String] {
+  static func parsePreview(_ text: String) throws -> Preview {
     var names = Set<String>()
+    var headTargets: [String: Preview.HeadTarget] = [:]
     var block = false
     var expected = 0
     var allowsNameList = false
@@ -117,8 +134,19 @@ final class Upgrade {
         candidates = try rows.map { row in
           let hasSize = row.last?.hasPrefix("(") == true && row.last?.hasSuffix(")") == true
           let fields = row.count - (hasSize ? 1 : 0)
-          guard let name = row.first, fields == 1 || fields == 2 || (fields == 4 && row[2] == "->") else {
+          // Homebrew prints "latest HEAD" when it hasn't resolved the new commit.
+          let latestHead = fields == 5 && row[2...4] == ["->", "latest", "HEAD"]
+          guard let name = row.first, fields == 1 || fields == 2 || (fields == 4 && row[2] == "->") || latestHead else {
             throw InventoryError(message: "Could not read Homebrew's update plan.\n" + text)
+          }
+          // Unlike stable releases, a HEAD target may only be known to the dry run.
+          if latestHead || (fields > 1 && isHeadVersion(row[fields - 1])) {
+            let from = fields >= 4 ? row[1] : nil
+            let to = latestHead ? "latest HEAD" : row[fields - 1]
+            if let previous = headTargets[name], previous != (from, to) {
+              throw InventoryError(message: "Conflicting HEAD targets in Homebrew's update plan.")
+            }
+            headTargets[name] = (from, to)
           }
           return name
         }
@@ -164,8 +192,9 @@ final class Upgrade {
       rows.append(line.split(whereSeparator: \.isWhitespace).map(String.init))
     }
     try finishBlock()
-    return names.sorted()
+    return Preview(names: names.sorted(), headTargets: headTargets)
   }
+
   /// Bare names are usable only when they identify one package within this preview.
   static func previewMatch(
     _ name: String, in packages: [UpgradePackage], installed: [UpgradePackage] = []
@@ -181,8 +210,9 @@ final class Upgrade {
   }
 
   private func resolvePreview(
-    _ names: [String], batch: [UpgradePackage], installed: [UpgradePackage], control: UpgradePreparation
+    _ preview: Preview, batch: [UpgradePackage], installed: [UpgradePackage], control: UpgradePreparation
   ) throws -> [UpgradePackage] {
+    let names = preview.names
     let targets = try names.map { try Self.previewMatch($0, in: batch, installed: installed) }
     // External taps can publish a Formula and a Cask at the same qualified name.
     var queries: [String: Set<String>] = [:]
@@ -209,7 +239,17 @@ final class Upgrade {
       } else {
         package = try Self.previewMatch(name, in: candidates)
       }
-      guard let package, HomebrewPackageName.isValid(package.fullName), !package.next.isEmpty else {
+      guard var package, HomebrewPackageName.isValid(package.fullName) else {
+        throw InventoryError(message: "Could not identify a package in Homebrew's update plan.")
+      }
+      if package.type == "formula", let head = preview.headTargets[name] {
+        if let from = head.from, !package.current.contains(from) || !Self.isHeadVersion(from) {
+          throw InventoryError(message: "Homebrew's HEAD upgrade no longer matches the installed version.")
+        }
+        package.headPreview = head
+        package.next = head.to
+      }
+      guard !package.next.isEmpty else {
         throw InventoryError(message: "Could not resolve the versions in Homebrew's update plan.")
       }
       if resolved.insert(package.id).inserted { packages.append(package) }
@@ -246,9 +286,9 @@ final class Upgrade {
     for (args, batch) in try UpgradeTrust.commands(selected, preview: true) {
       let output = try homebrew.readOnly(args, control: control, combinedOutput: true)
       previews.append(output)
-      let names = try Self.plannedNames(output)
-      guard !names.isEmpty else { continue }
-      let batchPackages = try resolvePreview(names, batch: batch, installed: installed, control: control)
+      let preview = try Self.parsePreview(output)
+      guard !preview.names.isEmpty else { continue }
+      let batchPackages = try resolvePreview(preview, batch: batch, installed: installed, control: control)
       let batchIDs = Set(batch.map(\.id))
       for package in batchPackages {
         if batchIDs.contains(package.id) { actionableIDs.insert(package.id) }

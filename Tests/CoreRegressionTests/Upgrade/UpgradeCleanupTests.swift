@@ -38,6 +38,38 @@ final class UpgradeCleanupTests: XCTestCase {
     }
   }
 
+  func testUnplannedStableChangeBesideUntouchedHeadUsesTheChangedReceipt() throws {
+    let head = ("HEAD-1234567", 2)
+    for heading in [true, false] {
+      let w = try CoreWorkspace(), engine = try setup(w, heading: heading)
+      try w.json("before.json", ["formulae": [
+        formula("target", [("1", 1)]), formula("related", [("1", 1), head]),
+      ], "casks": []])
+      let target = try XCTUnwrap(engine.homebrew.installed().first { $0.name == "target" })
+      let plan = UpgradePlan(selected: [target], packages: [target], excluded: [])
+      for (stable, other) in [("2", head), ("1", head), ("2", ("HEAD-7654321", 0))] {
+        try w.json("after.json", ["formulae": [
+          formula("target", [("3", 3)]), formula("related", [(stable, 3), other]),
+        ], "casks": []])
+        let rows = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
+        let result = try XCTUnwrap(rows.first { $0["id"] as? String == "formula:related" })
+        XCTAssertEqual(result["availableVersion"] as? String, stable)
+        XCTAssertEqual(result["outcome"] as? String, "updated")
+        try w.remove("done")
+      }
+    }
+  }
+
+  func testOnlyThePlannedStableVersionCanProveAnUpdate() throws {
+    let w = try CoreWorkspace(), engine = try setup(w, heading: false)
+    try w.json("before.json", ["formulae": [formula("target", [("3", 1), ("HEAD-1234567", 2)])], "casks": []])
+    try w.json("after.json", ["formulae": [formula("target", [("3", 1), ("HEAD-7654321", 3)])], "casks": []])
+    let target = try XCTUnwrap(engine.homebrew.installed().first)
+    let plan = UpgradePlan(selected: [target], packages: [target], excluded: [])
+    let rows = try XCTUnwrap(engine.execute(plan) { _ in }["packages"] as? [Record])
+    XCTAssertEqual(rows.first?["outcome"] as? String, "attention")
+  }
+
   func testPlannedCleanupOnlyPackageNeedsAttentionInsteadOfUpdated() throws {
     let w = try CoreWorkspace(), engine = try setup(w,heading:true)
     try w.json("after.json",["formulae":[formula("target",[("3",3)]),formula("related",[("2",2)])],"casks":[]])

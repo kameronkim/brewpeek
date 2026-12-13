@@ -48,24 +48,38 @@ final class UpgradePreparationTests: XCTestCase {
       ==> Would install 2 casks:
       alpha vendor/tap/beta
       """
-    XCTAssertEqual(try Upgrade.plannedNames(text),
+    XCTAssertEqual(try Upgrade.parsePreview(text).names,
       ["7zip", "alpha", "foo", "owner/tap/other", "sample", "vendor/tap/beta"])
-    XCTAssertEqual(try Upgrade.plannedNames("==> Would install 1 dependency:\nsample v2.0"), ["sample"])
-    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 2 dependencies for demo:\nsample  v2.0"))
-    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 2 dependencies:\nsample 1.0"))
-    XCTAssertThrowsError(try Upgrade.plannedNames("==> Would install 1 dependency:\nsample 1.0\nextra 2.0"))
+    XCTAssertEqual(try Upgrade.parsePreview("==> Would install 1 dependency:\nsample v2.0").names, ["sample"])
+    XCTAssertThrowsError(try Upgrade.parsePreview("==> Would install 2 dependencies for demo:\nsample  v2.0"))
+    XCTAssertThrowsError(try Upgrade.parsePreview("==> Would install 2 dependencies:\nsample 1.0"))
+    XCTAssertThrowsError(try Upgrade.parsePreview("==> Would install 1 dependency:\nsample 1.0\nextra 2.0"))
+  }
+
+  func testPreviewAcceptsLatestHeadAlongsideStableUpgrades() throws {
+    let header = "==> Would upgrade 1 outdated package\n"
+    let head = "head-formula HEAD-1234567 -> latest HEAD"
+    let preview = try Upgrade.parsePreview(header + head)
+    XCTAssertEqual(preview.headTargets["head-formula"]?.from, "HEAD-1234567")
+    XCTAssertEqual(preview.headTargets["head-formula"]?.to, "latest HEAD")
+    XCTAssertThrowsError(try Upgrade.parsePreview(header + head + "\n" + header + "head-formula HEAD-1234567 -> HEAD-1234568"))
+    let mixed = "==> Would upgrade 2 outdated packages\n\(head) (1MB)\ntool 3.0 -> 4.0"
+    XCTAssertEqual(try Upgrade.parsePreview(mixed).names, ["head-formula", "tool"])
+    for row in ["tool 3.0 -> latest stable", "tool HEAD-123 latest HEAD", head + " extra"] {
+      XCTAssertThrowsError(try Upgrade.parsePreview(header + row), row)
+    }
   }
 
   func testHomebrewPlanParsingKeepsWarningsAndRejectsTruncationOrErrors() throws {
-    XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 1 dependent\nssl 2.0 -> 3.0\n"),["ssl"])
-    XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 2 outdated packages:\na 1 -> 2\nvendor/tap/b 1 -> 2\n"),["a","vendor/tap/b"])
-    XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 2 outdated packages\nnode 1 -> 2\nWarning: a diagnostic\nssl 2 -> 3\n"),["node","ssl"])
-    XCTAssertEqual(try Upgrade.plannedNames("==> Would upgrade 1 requested outdated package\ntarget 1 -> 3\n==> Would `brew cleanup`\nWould remove: /fixture/target/1\n"),["target"])
+    XCTAssertEqual(try Upgrade.parsePreview("==> Would upgrade 1 dependent\nssl 2.0 -> 3.0\n").names,["ssl"])
+    XCTAssertEqual(try Upgrade.parsePreview("==> Would upgrade 2 outdated packages:\na 1 -> 2\nvendor/tap/b 1 -> 2\n").names,["a","vendor/tap/b"])
+    XCTAssertEqual(try Upgrade.parsePreview("==> Would upgrade 2 outdated packages\nnode 1 -> 2\nWarning: a diagnostic\nssl 2 -> 3\n").names,["node","ssl"])
+    XCTAssertEqual(try Upgrade.parsePreview("==> Would upgrade 1 requested outdated package\ntarget 1 -> 3\n==> Would `brew cleanup`\nWould remove: /fixture/target/1\n").names,["target"])
     for text in [
       "==> Would upgrade 2 outdated packages\nnode 1 -> 2\nWarning: truncated\n",
       "==> Would upgrade 2 outdated packages\nnode 1 -> 2\nWarning: truncated\n==> Done\n",
       "==> Would upgrade 1 outdated package\nError: failed\nnode 1 -> 2\n",
-    ] { XCTAssertThrowsError(try Upgrade.plannedNames(text),text) }
+    ] { XCTAssertThrowsError(try Upgrade.parsePreview(text),text) }
   }
 
   func testOperationLockRejectsConcurrentOwner() throws {
