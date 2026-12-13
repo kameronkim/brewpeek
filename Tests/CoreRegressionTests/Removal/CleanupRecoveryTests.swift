@@ -31,7 +31,7 @@ private final class RecoveryFixture {
   }
 }
 
-/// Migrated from CleanupRecoveryChecks, keeping retry/reopen and explicit discard independent.
+/// Retry, reopen and explicit discard have independent coverage.
 final class CleanupRecoveryTests: XCTestCase {
   func testPersistenceAndRecoveryDoNotResumeCommandsAutomatically() throws {
     let f = try RecoveryFixture(), loaded = try XCTUnwrap(RemovalTaskStore.load(at:f.destination))
@@ -71,6 +71,39 @@ final class CleanupRecoveryTests: XCTestCase {
     try f.workspace.json("info.json",["formulae":[RecoveryFixture.formula("parent"),RecoveryFixture.formula("child")],"casks":[]])
     try f.workspace.json("busy.json",["busy":["child.formula.lock"]])
     XCTAssertThrowsError(try f.removal.prepareCleanup(f.task))
+  }
+
+  func testCorruptTasksArePreservedWithoutBlockingTheNextRemoval() throws {
+    let f = try RecoveryFixture()
+    let file = RemovalTaskStore.url(for: f.destination)
+    var invalid = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Record)
+    invalid["id"] = "not-a-uuid"
+    let inputs = [Data("{".utf8), try JSONSerialization.data(withJSONObject: invalid)]
+    for input in inputs {
+      try input.write(to: file)
+      XCTAssertNil(try RemovalTaskStore.load(at: f.destination))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+      try RemovalTaskStore.save(f.task, at: f.destination)
+      XCTAssertEqual(try RemovalTaskStore.load(at: f.destination)?.id, f.task.id)
+    }
+    let backups = try FileManager.default.contentsOfDirectory(at: f.workspace.root, includingPropertiesForKeys: nil)
+      .filter { $0.lastPathComponent.hasPrefix("pending-removal.invalid-") }
+    XCTAssertEqual(backups.count, inputs.count)
+    XCTAssertEqual(Set(try backups.map { try Data(contentsOf: $0) }), Set(inputs))
+    XCTAssertTrue(f.workspace.commands.isEmpty)
+  }
+
+  func testNewerSchemaAndReadErrorsAreNotTreatedAsCorruption() throws {
+    let f = try RecoveryFixture()
+    let file = RemovalTaskStore.url(for: f.destination)
+    let future = Data(#"{"schemaVersion":2,"newFormat":[]}"#.utf8)
+    try future.write(to: file)
+    XCTAssertThrowsError(try RemovalTaskStore.load(at: f.destination))
+    XCTAssertEqual(try Data(contentsOf: file), future)
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+    XCTAssertThrowsError(try RemovalTaskStore.load(at: f.destination))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
   }
 
   func testOnlyMatchingTaskCanBeExplicitlyDiscarded() throws {

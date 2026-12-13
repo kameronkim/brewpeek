@@ -5,6 +5,11 @@ struct PackageRemovalPlan {
   let package: UpgradePackage
   var dependencies: [UpgradePackage] = []
   var packages: [UpgradePackage] { [package] + dependencies }
+  var uninstallArguments: [String] {
+    package.type == "cask"
+      ? ["uninstall", "--cask", package.argument]
+      : PackageRemoval.formulaUninstallArguments([package])
+  }
   var fingerprint: [String] {
     packages.map { [$0.id, $0.current.joined(separator: ","), $0.receipt] + $0.apps.sorted() }
       .map { $0.joined(separator: "|") }.sorted()
@@ -176,37 +181,76 @@ struct PackageRemoval {
     return PackageRemovalPlan(package: package, dependencies: dependencies)
   }
 
+  /// Use the same receipt-matched scope after uninstall and when resuming a saved cleanup.
+  func reviewDependencies(
+    of root: UpgradePackage, confirmed: [UpgradePackage], installed: [UpgradePackage],
+    control: UpgradePreparation? = nil
+  ) throws -> (targets: [UpgradePackage], kept: [Record]) {
+    let byID = Dictionary(uniqueKeysWithValues: installed.map { ($0.id, $0) })
+    let present = confirmed.compactMap { saved -> (package: UpgradePackage, unchanged: Bool)? in
+      guard let actual = byID[saved.id] else { return nil }
+      return (actual, actual.current == saved.current && actual.receipt == saved.receipt)
+    }
+    // Changed packages stay installed and may still need other candidates.
+    let scope = present.filter { $0.unchanged }.map { $0.package.fullName }
+    let eligible: Set<String> = scope.isEmpty ? [] : Set(
+      try eligibleDependencies(package: root, scope: scope, control: control))
+    var targets: [UpgradePackage] = []
+    var kept: [Record] = []
+    for (actual, unchanged) in present {
+      if unchanged && eligible.contains(actual.fullName) {
+        var package = actual
+        package.reason = "Unused dependency"
+        package.relationship = "No longer needed after removing " + root.name
+        targets.append(package)
+      } else {
+        var row = actual.record
+        row["status"] = "Kept"
+        row["outcome"] = "kept"
+        row["message"] = unchanged
+          ? "Still required, directly installed, pinned, or excluded by Homebrew."
+          : "Installation changed since the original confirmation."
+        row["actualVersion"] = actual.current.joined(separator: ", ")
+        kept.append(row)
+      }
+    }
+    return (targets, kept)
+  }
+
+  static func formulaUninstallArguments(_ packages: [UpgradePackage]) -> [String] {
+    ["uninstall", "--formula"]
+      + (packages.contains { $0.current.count > 1 } ? ["--force"] : [])
+      + packages.map(\.argument)
+  }
+
+  func runUninstall(
+    _ arguments: [String], log: inout UpdateLogBuffer, event: @escaping (Record) -> Void
+  ) throws -> Int32 {
+    var activity = PackageActivityBuffer()
+    let result = try engine.command(arguments, environmentOverrides: ["HOMEBREW_NO_AUTOREMOVE": "1"]) { line in
+      if let batch = activity.append(line + "\n") {
+        event(["kind": "activity", "line": batch])
+      }
+    }
+    if let batch = activity.flush() { event(["kind": "activity", "line": batch]) }
+    log.append(result.1)
+    return result.0
+  }
+
   func execute(_ plan: PackageRemovalPlan, event: @escaping (Record) -> Void) throws -> Record {
     var details = UpdateLogBuffer()
     var states = Dictionary(
       uniqueKeysWithValues: plan.packages.map { ($0.id, "Waiting for Homebrew") })
-    var activity = PackageActivityBuffer()
     func progress(_ processed: Int) {
       event([
         "kind": "progress", "packages": plan.record["packages"]!, "states": states,
         "processed": processed,
       ])
     }
-    func command(_ args: [String]) throws -> Int32 {
-      let result = try engine.command(args, environmentOverrides: ["HOMEBREW_NO_AUTOREMOVE": "1"]) {
-        line in
-        if let batch = activity.append(line + "\n") {
-          event(["kind": "activity", "line": batch])
-        }
-      }
-      if let batch = activity.flush() { event(["kind": "activity", "line": batch]) }
-      details.append(result.1)
-      return result.0
-    }
     let package = plan.package
     states[package.id] = "Uninstalling…"
     progress(0)
-    let packageExit = try command(
-      [
-        "uninstall", package.type == "cask" ? "--cask" : "--formula",
-      ] + (package.type == "formula" && package.current.count > 1 ? ["--force"] : []) + [
-        package.argument
-      ])
+    let packageExit = try runUninstall(plan.uninstallArguments, log: &details, event: event)
     var dependencyExit: Int32 = 0
     var kept = Set<String>()
     var attempted = Set<String>()
@@ -217,29 +261,20 @@ struct PackageRemoval {
         && !plan.dependencies.isEmpty
       {
         states[package.id] = "Uninstalled"
-        let unchanged = plan.dependencies.filter { p in
-          guard let actual = remaining.first(where: { $0.id == p.id }) else { return false }
-          return actual.current == p.current && actual.receipt == p.receipt
+        let review = try reviewDependencies(
+          of: package, confirmed: plan.dependencies, installed: remaining)
+        let targets = review.targets
+        attempted = Set(targets.map(\.id))
+        kept = Set(review.kept.compactMap { $0["id"] as? String })
+        for p in plan.dependencies {
+          if attempted.contains(p.id) { states[p.id] = "Removing unused dependency…" }
+          else if kept.contains(p.id) { states[p.id] = "Kept — no longer eligible for removal" }
+          else { states[p.id] = "Uninstalled" }
         }
-        // A changed dependency stays installed and can still need another candidate.
-        // Project against the final receipt-matched scope, not the original plan.
-        let eligible = Set(
-          try eligibleDependencies(package: package, scope: unchanged.map(\.fullName))
-        )
-        let targets = unchanged.filter { eligible.contains($0.fullName) }
-        kept = Set(
-          plan.dependencies.filter { p in !targets.contains(where: { $0.id == p.id }) }.map(\.id))
-        for p in targets {
-          states[p.id] = "Removing unused dependency…"
-          attempted.insert(p.id)
-        }
-        for id in kept { states[id] = "Kept — no longer eligible for removal" }
         progress(1)
         if !targets.isEmpty {
-          dependencyExit = try command(
-            ["uninstall", "--formula"]
-              + (targets.contains { $0.current.count > 1 } ? ["--force"] : [])
-              + targets.map(\.argument))
+          dependencyExit = try runUninstall(
+            Self.formulaUninstallArguments(targets), log: &details, event: event)
         }
       }
     } catch {

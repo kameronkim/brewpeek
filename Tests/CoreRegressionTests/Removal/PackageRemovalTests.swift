@@ -59,6 +59,28 @@ final class PackageRemovalTests: XCTestCase {
     XCTAssertFalse(f.workspace.commands.contains { $0.contains("--formula homebrew/core/unrelated") })
   }
 
+  func testImmediateAndRetriedCleanupUseTheSameConfirmedVersions() throws {
+    let f = try RemovalFixture(dependencies: true)
+    var dependency = RemovalFixture.dependency()
+    dependency["installed"] = [
+      ["version": "1", "time": 1, "installed_on_request": false],
+      ["version": "2", "time": 2, "installed_on_request": false],
+    ]
+    try f.workspace.json("before.json", [
+      "formulae": [dependency], "casks": [RemovalFixture.cask(dependencies: true)]])
+    try f.workspace.json("middle.json", ["formulae": [dependency], "casks": []])
+    let plan = try f.removal.prepare(key: f.key)
+    _ = try f.removal.execute(plan) { _ in }
+    let expected = "uninstall --formula --force homebrew/core/unused"
+    XCTAssertEqual(f.workspace.commands.last { $0.hasPrefix("uninstall") }, expected)
+
+    // Recreate an interrupted run with only the selected Cask gone.
+    try f.workspace.remove("formula-done")
+    let retry = try f.removal.prepareCleanup(RemovalTask(plan))
+    _ = try f.removal.executeCleanup(retry) { _ in }
+    XCTAssertEqual(f.workspace.commands.filter { $0.hasPrefix("uninstall --formula") }, [expected, expected])
+  }
+
   func testDependenciesNoLongerEligibleOrChangedAreKept() throws {
     for changed in [false,true] {
       let f = try RemovalFixture(dependencies:true), plan = try f.removal.prepare(key:f.key)

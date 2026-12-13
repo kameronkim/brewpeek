@@ -23,6 +23,7 @@ final class RemovalFixture {
         --caskroom) pwd ;;
         info) if test -f formula-done; then cat after.json; elif test -f done; then cat middle.json; else cat before.json; fi ;;
         ruby) test "$HOMEBREW_DEV_CMD_RUN" = 1 || exit 98
+          case "$3" in *'"busy"'*) echo '{"busy":[]}'; exit 0 ;; esac
           if test -f done; then cat after-plan.json; else cat before-plan.json; fi ;;
         uninstall) test "$HOMEBREW_NO_AUTOREMOVE" = 1 || exit 98
           if ROOT_CHECK; then touch done; else touch formula-done; fi
