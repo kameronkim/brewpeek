@@ -3,9 +3,7 @@ import XCTest
 
 final class PackageNoteTests: XCTestCase {
   func testUsedByShowsNotesForInstalledFormulaIdentitiesAndRefreshesAfterEdits() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     for (id, text) in [
       ("formula:vendor/tools/jq", "배포 <script>"), ("formula:jq", "Old core note"),
@@ -22,13 +20,6 @@ final class PackageNoteTests: XCTestCase {
       const row = id => document.querySelector('.package-row[data-key="' + id + '"]');
       const detail = id => row(id).nextElementSibling;
       const entries = () => [...detail(library.id).querySelectorAll('.used-by-list li')];
-      const waitFor = async predicate => {
-        for (let i=0; i<150; i++) {
-          if (predicate()) return;
-          await new Promise(resolve => setTimeout(resolve, 15));
-        }
-        throw Error('Used by notes did not update');
-      };
       setInventory(data);
       $('scope-toggle').click();
       document.querySelector('[data-scope="all"]').click();
@@ -66,8 +57,7 @@ final class PackageNoteTests: XCTestCase {
   }
 
   func testUpdatePlanShowsSavedNotesForSelectedAndRelatedIdentities() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     _ = try store.save(id: "formula:demo", text: "After delivery")
     _ = try store.save(id: "formula:vendor/tools/demo", text: "영상 <clip>")
@@ -98,8 +88,7 @@ final class PackageNoteTests: XCTestCase {
   }
 
   func testSingleLineNoteEditingAndKeyboardActions() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     _ = try store.save(id: "formula:demo", text: "one\ntwo")
     let page = try WebTestPage(notesDirectory: directory)
@@ -162,8 +151,7 @@ final class PackageNoteTests: XCTestCase {
 
   @MainActor func testUpdateRestoresOnlyUnsavedNoteEdits() throws {
     let id = UUID().uuidString
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let preferences = try XCTUnwrap(UserDefaults(suiteName: id))
     defer { preferences.removePersistentDomain(forName: id) }
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
@@ -217,8 +205,7 @@ final class PackageNoteTests: XCTestCase {
 
   @MainActor func testRelaunchTimeoutUsesInMemoryDraftsAndCancellationClearsThem() throws {
     let suite = UUID().uuidString
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { prefs.removePersistentDomain(forName: suite) }
     let page = try WebTestPage(notesDirectory: directory)
@@ -323,21 +310,13 @@ final class PackageNoteTests: XCTestCase {
   }
 
   func testNotesSurviveRefreshAndRelaunchAndFollowRemovalIdentities() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = try makeWebTestDirectory()
     let inventory = """
       const pkg = (id) => ({id, name:'demo', type:id.split(':')[0], direct:true, apps:[], description:'Original description', version:'1'});
       const formula = pkg('formula:vendor/tools/demo'), cask = pkg('cask:demo');
       const data = {formulae:[formula], casks:[cask], environment:{}, taps:[]};
       setInventory(data);
-      const ready = async predicate => {
-        for (let i=0; i<150; i++) {
-          if (predicate()) return;
-          await new Promise(resolve => setTimeout(resolve, 15));
-        }
-        throw Error('Timed out waiting for note');
-      };
-      await ready(() => notesReady);
+      await waitFor(() => notesReady);
       const row = () => document.querySelector('#formula .package-row');
       """
     do {
@@ -351,14 +330,14 @@ final class PackageNoteTests: XCTestCase {
         setInventory(data);
         assert(document.activeElement.value === '영상 <clip>', 'Refresh keeps draft and focus');
         document.querySelector('[data-note-action="save"]').click();
-        await ready(() => row().querySelector('.personal-note')?.textContent === '영상 <clip>');
+        await waitFor(() => row().querySelector('.personal-note')?.textContent === '영상 <clip>');
         assert(!document.querySelector('clip'), 'Note is plain text');
         const search = document.getElementById('search');
         search.value = '영상'; search.dispatchEvent(new Event('input'));
         assert(document.querySelectorAll('.package-row').length === 1, 'Note search uses the full package identity');
         setInventory({...data, formulae:[]}); setInventory(data);
         assert(row().querySelector('.personal-note'), 'Removing and reinstalling a package retains its note');
-        const plan = {operation:'uninstall', token:'fixture', packages:[cask, formula], selectedCount:1};
+        const plan = {operation:'uninstall', token:'fixture', packages:[cask, formula]};
         showPlan(plan, false);
         assert([...document.querySelectorAll('#confirm-list .confirmation-note:not([hidden])')].length === 1 &&
           document.querySelector('#confirm-list tr:nth-child(2) .confirmation-note').textContent === '영상 <clip>',
@@ -377,7 +356,7 @@ final class PackageNoteTests: XCTestCase {
       document.querySelector('[data-note-action="edit"]').click();
       const input = document.querySelector('.note-editor'); input.value='';
       input.dispatchEvent(new Event('input', {bubbles:true})); document.querySelector('[data-note-action="save"]').click();
-      await ready(() => !row().querySelector('.personal-note'));
+      await waitFor(() => !row().querySelector('.personal-note'));
       assert(row().querySelector('.description').textContent === 'Original description', 'Clearing restores fallback');
       return true;
       """)

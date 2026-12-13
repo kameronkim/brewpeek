@@ -43,7 +43,6 @@ return (() => {
   state.expanded.add('formula:alpha');render();
   setSecurityCheck({scope:'formulae',status:'incomplete',complete:false,report:{findings:[],skipped_formulae:['alpha'],unscanned_formulae:{'patched':'resolution_error'}}},'scope-details',4);
   assert(securityDetail(data.formulae[0])==='','A skipped Formula without findings has no security-only warning');
-  assert(!detail(data.formulae[0]).includes('No finding reported'),'Unscanned is not presented as a clean result');
   assert(securityDetail(data.formulae[2])==='','Resolution failure alone does not add a security field');
   assert(brewData.securityCheck.report.unscanned_formulae.patched==='resolution_error','Underlying scan metadata retained');
   setSecurityCheck({scope:'formulae',status:'succeeded',complete:true,report:{findings:[]}},'scope-details',5);

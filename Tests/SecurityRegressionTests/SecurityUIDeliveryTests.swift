@@ -147,8 +147,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
     try SecurityFixture.saveSnapshot(snapshot, to: f.workspace.inventory)
     f.app.observeSecuritySnapshot(snapshot)
     f.app.web = p.web; f.app.pageReady = true; f.app.security.latest = (id, old)
-    let oldOwner = UUID()
-    f.app.security.generation = oldOwner
+    f.app.security.generation = UUID()
     defer { f.app.pageReady = false; f.app.cancelSecurityRefresh() }
     try p.run(#"""
       setInventory(snapshot);
@@ -173,10 +172,8 @@ final class SecurityUIDeliveryTests: XCTestCase {
     try f.wait { f.app.security.generation == nil && f.app.security.latest?.report["status"] as? String == "succeeded" }
     let saved = try Data(contentsOf: f.workspace.inventory)
     XCTAssertEqual((try InventoryStore.load(f.workspace.inventory)["securityCheck"] as? Record)?["status"] as? String, "succeeded")
-    XCTAssertNotEqual(f.app.security.generation,oldOwner)
     XCTAssertEqual(try p.run("releaseOld(); return brewData.securityCheck.status;") as? String, "succeeded")
     XCTAssertEqual(try Data(contentsOf: f.workspace.inventory), saved)
     XCTAssertEqual(try p.run("return deliveryTrace.length >= 3 && deliveryTrace.every(d=>Number.isSafeInteger(d.sequence)&&d.sequence>0) && new Set(deliveryTrace.map(d=>d.sequence)).size===deliveryTrace.length;") as? Bool, true)
-    print("Native WebKit delivery trace:", try p.run("return JSON.stringify(deliveryTrace);"))
   }
 }
