@@ -2,7 +2,7 @@ import Cocoa
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from DesktopStateChecks; no package commands are started by these state transitions.
+/// No package commands are started by these state transitions.
 final class DesktopStateTests: XCTestCase {
   private var plan: PackageOperationPlan { .update(UpgradePlan(selected: [], packages: [], excluded: [])) }
 
@@ -46,10 +46,10 @@ final class DesktopStateTests: XCTestCase {
     var state = PackageOperationState()
     let first = state.beginPreparation(requestID: "first", rechecking: false)
     XCTAssertEqual(state.phase,.preparing); XCTAssertTrue(state.isPreparing); XCTAssertFalse(state.isExecuting)
-    state.plan = plan; state.blockedUpdateToken = "approved"
+    state.plan = plan; state.quitPrompt = .init(apps: [.current])
     let second = state.beginPreparation(requestID: "second", rechecking: true)
     XCTAssertFalse(first === second); XCTAssertEqual(state.phase,.rechecking); XCTAssertTrue(state.isExecuting)
-    XCTAssertNil(state.plan); XCTAssertNil(state.blockedUpdateToken); XCTAssertNil(state.cancelledRequestID)
+    XCTAssertNil(state.plan); XCTAssertNil(state.quitPrompt); XCTAssertNil(state.cancelledRequestID)
     XCTAssertEqual(state.finishPreparation("first"),.obsolete)
     XCTAssertFalse(state.complete("first")); XCTAssertTrue(state.control === second); XCTAssertEqual(state.requestID,"second")
     state.cancelledRequestID = "second"
@@ -57,10 +57,10 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertNil(state.requestID); XCTAssertNil(state.control); XCTAssertFalse(state.hasPlan); XCTAssertEqual(state.phase,.idle)
     _ = state.beginPreparation(requestID:"third",rechecking:false)
     XCTAssertEqual(state.finishPreparation("third"),.ready); XCTAssertEqual(state.requestID,"third")
-    state.phase = .running; state.blockedUpdateToken = "blocked"; state.plan = plan
+    state.phase = .running; state.quitPrompt = .init(apps: [.current]); state.plan = plan
     XCTAssertTrue(state.complete("third"))
     XCTAssertEqual(state.phase,.idle); XCTAssertNil(state.requestID); XCTAssertNil(state.cancelledRequestID)
-    XCTAssertNil(state.control); XCTAssertNil(state.blockedUpdateToken); XCTAssertFalse(state.hasPlan)
+    XCTAssertNil(state.control); XCTAssertNil(state.quitPrompt); XCTAssertFalse(state.hasPlan)
   }
 
   func testRecoveryRetainsOnlyDisplayResultsAndReplaysErrorBeforePlan() {
@@ -137,6 +137,85 @@ final class DesktopStateTests: XCTestCase {
     let expected = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
       .appendingPathComponent("BrewPeek").appendingPathComponent("inventory.json")
     XCTAssertEqual(DesktopApp().output,expected)
+  }
+
+  @MainActor func testQuitApprovalTracksInstancesAndRejectsReplayedRequests() throws {
+    final class MockApp: NSRunningApplication, @unchecked Sendable {
+      let name = "Example"
+      var requests = 0
+      var acceptsQuit = true
+      override var localizedName: String? { name }
+      override var bundleIdentifier: String? { "test." + name }
+      override var processIdentifier: pid_t { 1 }
+      override var hash: Int { ObjectIdentifier(self).hashValue }
+      override func isEqual(_ object: Any?) -> Bool { self === (object as? MockApp) }
+      override func terminate() -> Bool { requests += 1; return acceptsQuit }
+    }
+    _ = NSApplication.shared
+    let desktop = DesktopApp()
+    let plan = UpgradePlan(selected: [], packages: [], excluded: [])
+    let a = MockApp(), b = MockApp(), relaunched = MockApp()
+    desktop.operation.requestID = "check"
+    desktop.operation.plan = .update(plan)
+    desktop.operation.quitPrompt = .init(apps: [a])
+    func request(_ token: String, _ apps: [MockApp]) {
+      desktop.requestAppQuit(["requestID":"check", "token":plan.token, "quitToken":token]) { _ in
+        apps.map { ($0, "cask:" + $0.name, "/" + $0.name + ".app") }
+      }
+    }
+    let first = try XCTUnwrap(desktop.operation.quitPrompt?.token)
+    request(first, [a, b])
+    let changed = try XCTUnwrap(desktop.webRecovery.pendingEvent?["quitToken"] as? String)
+    XCTAssertNotEqual(first, changed)
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example (2)"])
+    request(first, [a, b])
+    request(changed, [relaunched, b])
+    let replay = desktop.webRecovery.replayEvents(plan: desktop.operation.plan, requestID: "check")
+    XCTAssertEqual(replay.last?["runningAppsChanged"] as? Bool, true)
+    XCTAssertEqual(replay.last?["runningAppCount"] as? Int, 2)
+    let latest = try XCTUnwrap(replay.last?["quitToken"] as? String)
+    XCTAssertNotEqual(changed, latest)
+    XCTAssertEqual([a.requests,b.requests,relaunched.requests], [0,0,0])
+    request(latest, [b, relaunched])
+    request(latest, [b, relaunched])
+    XCTAssertEqual([a.requests,b.requests,relaunched.requests], [0,1,1])
+    XCTAssertEqual(Set(desktop.operation.quitRequests.keys), [b,relaunched])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "requested")
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], [])
+    XCTAssertNil(desktop.webRecovery.pendingEvent?["quitToken"])
+    XCTAssertNil(desktop.webRecovery.pendingEvent?["runningAppsChanged"])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["retryUpdateToken"] as? String, plan.token)
+
+    a.acceptsQuit = false
+    desktop.operation.quitPrompt = .init(apps: [a, b])
+    request(try XCTUnwrap(desktop.operation.quitPrompt?.token), [a, b])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "manual")
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example"])
+  }
+
+  @MainActor func testAlreadyClosedAppsReplaceRunningListAcrossRecovery() throws {
+    _ = NSApplication.shared
+    let desktop = DesktopApp()
+    let plan = UpgradePlan(selected: [], packages: [], excluded: [])
+    desktop.operation.plan = .update(plan)
+    desktop.operation.requestID = "check"
+    let prompt = PackageOperationState.QuitPrompt(apps: [.current])
+    desktop.operation.quitPrompt = prompt
+    desktop.webRecovery.remember(["kind": "error", "requestID": "check", "runningApps": ["Example"],
+      "quitToken": prompt.token, "retryUpdateToken": plan.token])
+    desktop.requestAppQuit(["requestID": "check", "token": plan.token, "quitToken": prompt.token]) { _ in [] }
+    XCTAssertNil(desktop.operation.quitPrompt)
+    XCTAssertTrue(desktop.operation.quitRequests.isEmpty)
+    for _ in 0..<2 {
+      desktop.webRecovery.beginRecovery()
+      let events = desktop.webRecovery.replayEvents(plan: desktop.operation.plan, requestID: "check")
+      XCTAssertEqual(events.compactMap { $0["kind"] as? String }, ["checking", "appQuitRequested"])
+      XCTAssertEqual(events.last?["quitStatus"] as? String, "closed")
+      XCTAssertEqual(events.last?["runningApps"] as? [String], [])
+      XCTAssertNil(events.last?["quitToken"])
+      XCTAssertEqual(events.last?["retryUpdateToken"] as? String, plan.token)
+      desktop.webRecovery.finishRecovery(retainingErrorFor: "check")
+    }
   }
 
   func testReopenTargetsExpireOnCancelAndOnlySuccessfulLaunchConsumesResultAction() throws {

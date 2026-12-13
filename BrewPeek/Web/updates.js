@@ -128,10 +128,13 @@ function retryOperation(trigger) {
   else if (operationKind === 'cleanup') checkCleanup(trigger);
   else checkChanges(requestedKeys, trigger, operationKind === 'trust' ? 'update' : operationKind);
 }
-$('quit-update-apps').onclick = () => {
-  if (updateMode !== 'check-failed' || !retryUpdateToken) return;
-  $('quit-update-apps').disabled = true;
-  postUpdate({ action: 'quitUpdateApps', token: retryUpdateToken, requestID: activeRequest });
+$('quit-update-apps').onclick = (event) => {
+  // A new confirmation can arrive between the two clicks of a double-click.
+  if (event.detail > 1 || event.currentTarget.disabled) return;
+  const { quitToken } = event.currentTarget.dataset;
+  if (updateMode !== 'check-failed' || !retryUpdateToken || !quitToken) return;
+  event.currentTarget.disabled = true;
+  postUpdate({ action: 'quitUpdateApps', token: retryUpdateToken, quitToken, requestID: activeRequest });
 };
 $('retry-plan').onclick = () => retryOperation($('retry-plan'));
 // IDs remain the execution/state keys; qualify only names shared by distinct targets.
@@ -196,7 +199,7 @@ bulk.onclick = () => checkChanges(allPackages.filter((p) => p.availableVersion).
 function showOperationError(event) {
   clearProgressData();
   if (['checking', 'trusting', 'discarding', 'confirming', 'check-failed'].includes(updateMode)) {
-    showCheckError(event.message, event.runningApps, event.retryUpdateToken);
+    showCheckError(event);
     return;
   }
   updatePlan = null;
@@ -322,10 +325,7 @@ window.receiveUpdate = function (event) {
       break;
     }
     case 'appQuitRequested':
-      if (updateMode === 'check-failed' && retryUpdateToken) {
-        $('confirm-copy').textContent = event.message;
-        $('quit-update-apps').disabled = true;
-      }
+      if (updateMode === 'check-failed' || updateMode === 'checking') showCheckError(event);
       break;
     case 'error':
       showOperationError(event);

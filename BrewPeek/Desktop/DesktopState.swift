@@ -37,7 +37,12 @@ struct PackageOperationState {
   var cancelledRequestID: String?
   // Read-only recovery inspection also uses the native preparation control.
   var control: UpgradePreparation?
-  var blockedUpdateToken: String?
+  // Each displayed list authorizes one quit request, independently of the approved update.
+  struct QuitPrompt {
+    let token = UUID().uuidString
+    let apps: Set<NSRunningApplication>
+  }
+  var quitPrompt: QuitPrompt?
   var quitRequests: [NSRunningApplication: QuitCaskApp] = [:]
   var updateQuit: UpdateQuit?
   var plan: PackageOperationPlan?
@@ -49,7 +54,7 @@ struct PackageOperationState {
     phase = rechecking ? .rechecking : .preparing
     self.requestID = requestID
     cancelledRequestID = nil
-    blockedUpdateToken = nil
+    quitPrompt = nil
     plan = nil
     let control = UpgradePreparation()
     self.control = control
@@ -115,7 +120,7 @@ struct WebRecoveryState {
     if kind == "checking" || kind == "cancelled" || kind == "cleanupDiscarded" {
       pendingEvent = nil
     }
-    if kind == "error" || (isRecovering && kind == "plan") {
+    if kind == "error" || kind == "appQuitRequested" || (isRecovering && kind == "plan") {
       var pending = event
       pending["operation"] = operationKind
       pending["retryKeys"] = keys
@@ -128,7 +133,7 @@ struct WebRecoveryState {
     var events: [Record] = []
     if let result = lastResult { events.append(result) }
     if let pending = pendingEvent {
-      if pending["kind"] as? String == "error" {
+      if pending["kind"] as? String != "plan" {
         events.append(["kind": "checking", "operation": operationKind])
       }
       events.append(pending)
@@ -144,12 +149,12 @@ struct WebRecoveryState {
     isLoading = false
   }
 
-  /// Keep a displayed preparation error while its request still awaits Retry or Cancel.
+  /// Keep the displayed prompt while its request still awaits Retry or Cancel.
   mutating func finishRecovery(retainingErrorFor requestID: String? = nil) {
     isRestoring = false
     isRecovering = false
     isLoading = false
-    if requestID == nil || pendingEvent?["kind"] as? String != "error"
+    if requestID == nil || pendingEvent?["kind"] as? String == "plan"
       || pendingEvent?["requestID"] as? String != requestID {
       pendingEvent = nil
     }

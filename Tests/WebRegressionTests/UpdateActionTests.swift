@@ -126,27 +126,67 @@ final class UpdateActionTests: XCTestCase {
     let page = try WebTestPage(width: 900, height: 760)
     try page.run("""
       inventoryRefreshState='idle'; operationKind='update'; activeRequest='blocked'; requestedKeys=['cask:example'];
-      showCheckError('Close app',['Example'],'approved');
+      receiveUpdate({kind:'checking'});
+      receiveUpdate({kind:'error',requestID:activeRequest,runningApps:['Example'],retryUpdateToken:'approved',quitToken:'first'});
       assert(!$('quit-update-apps').hidden && $('quit-update-apps').textContent==='Quit app','Single app quit request visible');
-      $('quit-update-apps').click(); return true;
+      $('quit-update-apps').dispatchEvent(new MouseEvent('click',{detail:1})); return true;
       """)
     try page.wait { page.messages.values.count == 1 }
     XCTAssertEqual(page.messages.values[0]["action"] as? String, "quitUpdateApps")
     XCTAssertEqual(page.messages.values[0]["token"] as? String, "approved")
+    XCTAssertEqual(page.messages.values[0]["quitToken"] as? String, "first")
     try page.run("""
-      receiveUpdate({kind:'appQuitRequested',requestID:activeRequest,message:'Quit requested'});
-      assert($('quit-update-apps').disabled,'No duplicate quit request');
+      const changed={kind:'error',requestID:activeRequest,runningApps:['Example (2)'],runningAppCount:2,
+        runningAppsChanged:true,retryUpdateToken:'approved',quitToken:'second'};
+      receiveUpdate(changed);
+      const quit=$('quit-update-apps');
+      quit.dispatchEvent(new MouseEvent('click',{detail:2}));
+      assert(!quit.disabled && quit.textContent==='Quit apps','Second click cannot approve the two new targets');
+      restoreUpdateState([{kind:'checking',operation:'update'},changed]);
+      assert($('confirm-title').textContent==='Running apps changed' && $('confirm-error').textContent.includes('Example (2)'),
+        'Recovery keeps the changed-app notice and instance count');
+      quit.click(); return true;
+      """)
+    try page.wait { page.messages.values.count == 2 }
+    XCTAssertEqual(page.messages.values[1]["quitToken"] as? String, "second")
+    try page.run("""
+      const response={kind:'appQuitRequested',requestID:activeRequest,retryUpdateToken:'approved',quitStatus:'requested'};
+      receiveUpdate(response);
+      assert($('confirm-title').textContent==='Quit requested' && !$('confirm-error').textContent,'Request is not a confirmed exit');
+      restoreUpdateState([{kind:'checking',operation:'update'},response]);
+      assert($('quit-update-apps').disabled && $('quit-update-apps').hidden,'No duplicate quit request');
       assert(updateMode==='check-failed','Quit request does not start update');
       $('retry-plan').click(); return true;
       """)
-    try page.wait { page.messages.values.count == 2 }
-    XCTAssertEqual(page.messages.values[1]["action"] as? String, "start")
-    XCTAssertEqual(page.messages.values[1]["token"] as? String, "approved")
-    try page.run("showCheckError('Cannot check',[],null); $('retry-plan').click(); return true;")
     try page.wait { page.messages.values.count == 3 }
-    XCTAssertEqual(page.messages.values[2]["action"] as? String, "prepare")
-    XCTAssertEqual(page.messages.values[2]["keys"] as? [String], ["cask:example"])
+    XCTAssertEqual(page.messages.values[2]["action"] as? String, "start")
+    XCTAssertEqual(page.messages.values[2]["token"] as? String, "approved")
+    try page.run("receiveUpdate({kind:'error',message:'Cannot check'}); $('retry-plan').click(); return true;")
+    try page.wait { page.messages.values.count == 4 }
+    XCTAssertEqual(page.messages.values[3]["action"] as? String, "prepare")
+    XCTAssertEqual(page.messages.values[3]["keys"] as? [String], ["cask:example"])
   }
+  func testAlreadyClosedAppsClearRunningRowsAndRestoreApprovedRetry() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      inventoryRefreshState='idle'; activeRequest='blocked';
+      receiveUpdate({kind:'checking',operation:'update'});
+      receiveUpdate({kind:'error',requestID:activeRequest,runningApps:['Example'],retryUpdateToken:'approved',quitToken:'quit'});
+      const response={kind:'appQuitRequested',requestID:activeRequest,retryUpdateToken:'approved',quitStatus:'closed'};
+      receiveUpdate({...response,quitStatus:'manual',runningApps:['Example']});
+      assert($('confirm-copy').textContent.includes('manually') && $('confirm-error').textContent.includes('Example'),'Manual close');
+      receiveUpdate(response);
+      assert($('confirm-title').textContent==='Apps closed' && !$('confirm-error').textContent,'Clear stale Running rows');
+      restoreUpdateState([{kind:'checking',operation:'update'},response]);
+      assert($('confirm-title').textContent==='Apps closed' && $('confirm-error').hidden,'Restore closed status');
+      assert($('quit-update-apps').hidden && !$('quit-update-apps').dataset.quitToken,'Retire quit permission');
+      $('retry-plan').click(); return true;
+      """)
+    try page.wait { page.messages.values.count == 1 }
+    XCTAssertEqual(page.messages.values[0]["action"] as? String, "start")
+    XCTAssertEqual(page.messages.values[0]["token"] as? String, "approved")
+  }
+
   func testVersionSelectionColumnsAndProgressCopyAcrossOperations() throws {
     let page = try WebTestPage()
     try page.run("""

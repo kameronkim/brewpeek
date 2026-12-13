@@ -115,20 +115,34 @@ function showChecking(message) {
   setConfirmState('checking');
   $('confirm-title').focus({ preventScroll: true });
 }
-function showCheckError(message, runningApps = [], token = null) {
+function showCheckError({
+  message, runningApps = [], runningAppCount = runningApps.length, runningAppsChanged = false,
+  retryUpdateToken: token = null, quitToken = null, quitStatus = null
+}) {
   retryUpdateToken = operationKind === 'update' ? token : null;
   updatePlan = null;
   setUpdateMode('check-failed');
   setConfirmState('check-failed');
-  if (runningApps.length) {
+  if (quitStatus || runningApps.length) {
     $('confirm').dataset.issue = 'running-apps';
-    $('quit-update-apps').hidden = !retryUpdateToken;
-    $('quit-update-apps').disabled = false;
-    $('quit-update-apps').textContent = runningApps.length === 1 ? 'Quit app' : 'Quit apps';
-    $('confirm-title').textContent = 'Close apps to continue';
-    $('confirm-copy').textContent = `Quit the apps below, then retry the ${operationKind === 'uninstall' ? 'uninstall' : 'update'}.`;
-    $('confirm-error').innerHTML =
-      `<ul class="running-apps" aria-label="Apps to close">${runningApps.map((name) => `<li><strong>${esc(name)}</strong><span>Running</span></li>`).join('')}</ul>`;
+    $('quit-update-apps').dataset.quitToken = quitToken || '';
+    $('quit-update-apps').hidden = !retryUpdateToken || !quitToken;
+    $('quit-update-apps').disabled = !quitToken;
+    $('quit-update-apps').textContent = runningAppCount === 1 ? 'Quit app' : 'Quit apps';
+    if (quitStatus === 'closed') {
+      $('confirm-title').textContent = 'Apps closed';
+      $('confirm-copy').textContent = 'Retry to continue the update.';
+    } else if (quitStatus === 'requested') {
+      $('confirm-title').textContent = 'Quit requested';
+      $('confirm-copy').textContent = 'Save any open work and wait for the apps to close, then retry.';
+    } else {
+      $('confirm-title').textContent = runningAppsChanged ? 'Running apps changed' : 'Close apps to continue';
+      $('confirm-copy').textContent = quitStatus === 'manual' ? 'Close the apps below manually, then retry.'
+        : `Quit the apps below, then retry the ${operationKind === 'uninstall' ? 'uninstall' : 'update'}.`;
+    }
+    $('confirm-error').hidden = !runningApps.length;
+    $('confirm-error').innerHTML = runningApps.length ?
+      `<ul class="running-apps" aria-label="Apps to close">${runningApps.map((name) => `<li><strong>${esc(name)}</strong><span>Running</span></li>`).join('')}</ul>` : '';
   } else {
     $('confirm-title').textContent = operationKind === 'version-cleanup' ? 'Could not review versions' : operationKind === 'cleanup-discard' ? 'Could not discard cleanup' : operationKind === 'cleanup' ? 'Could not prepare cleanup' : operationKind === 'uninstall' ? 'Could not prepare uninstall' : 'Could not check updates';
     $('confirm-copy').textContent = 'Review the details and try again.';
