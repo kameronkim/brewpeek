@@ -2,6 +2,24 @@ import XCTest
 @testable import BrewPeek
 
 final class UpdateActionTests: XCTestCase {
+  @MainActor func testNativeEventDeliveryOnlyForTheRunningRequest() throws {
+    let page = try WebTestPage()
+    let app = DesktopApp()
+    app.web = page.web
+    app.pageReady = true
+    try page.run("window.receiveUpdate = event => postUpdate(event); return true;")
+    _ = app.operation.beginPreparation(requestID: "active")
+    app.handleUpdate(["action": "cancel", "requestID": "old"])
+    XCTAssertTrue(app.beginPackageExecution(record: [:], requestID: "active"))
+    app.deliverPackageEvent(["kind":"progress"], requestID: "old")
+    app.deliverPackageEvent(["kind":"progress"], requestID: "active")
+    try page.wait { page.messages.values.contains { $0["kind"] as? String == "progress" } }
+    XCTAssertTrue(app.finishPackageOperation(["kind":"result","packages":[]], requestID:"active"))
+    try page.wait { page.messages.values.contains { $0["kind"] as? String == "result" } }
+    XCTAssertEqual(page.messages.values.compactMap { $0["kind"] as? String }, ["checking","started","progress","result"])
+    XCTAssertTrue(page.messages.values.allSatisfy { $0["requestID"] as? String == "active" })
+  }
+
   func testDelayedCancellationCannotDismissTheNextConfirmation() throws {
     let page = try WebTestPage()
     try page.run("""

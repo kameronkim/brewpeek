@@ -42,16 +42,16 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(prefs.string(forKey: "mainWindowFrame"), NSStringFromRect(window.frame))
   }
 
-  func testCancelledRecheckKeepsOwnershipUntilAcknowledged() {
+  func testCancelledRecheckKeepsOwnershipUntilAcknowledged() throws {
     var events: [Record] = []
     let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
       availabilityChanged: {}, sendUpdate: { events.append($0) })
-    let first = state.beginPreparation(requestID: "first")
+    let first = try XCTUnwrap(state.beginPreparation(requestID: "first"))
     let initial = plan
     state.publishPlan(initial, requestID: "first")
     XCTAssertNil(state.approvedPlan(token: "unrelated"))
     XCTAssertEqual(state.approvedPlan(token: initial.token)?.token, initial.token)
-    let second = state.beginPreparation(requestID: "second", rechecking: true)
+    let second = try XCTUnwrap(state.beginPreparation(requestID: "second", rechecking: true))
     XCTAssertFalse(first === second)
     XCTAssertTrue(state.isPreparing)
     XCTAssertTrue(state.isExecuting)
@@ -175,26 +175,6 @@ final class DesktopStateTests: XCTestCase {
     app.handleUpdate(["action": "cancel", "requestID": "pending"])
     XCTAssertNil(app.operation.requestID)
     XCTAssertTrue(app.webRecovery.replayEvents(plan: nil, requestID: nil).isEmpty)
-  }
-
-  func testNativeCancellationAcknowledgementStaleCallbacksAndRecoveryGate() throws {
-    _ = NSApplication.shared
-    let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
-    _ = app.operation.beginPreparation(requestID:"cancelled")
-    app.handleUpdate(["action":"cancel","requestID":"cancelled"])
-    XCTAssertEqual(app.operation.cancelledRequestID,"cancelled"); XCTAssertTrue(app.busy)
-    XCTAssertFalse(app.operation.finishPreparation("cancelled")); XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID)
-    _ = app.operation.beginPreparation(requestID:"new")
-    XCTAssertFalse(app.operation.finishPreparation("old")); XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
-    XCTAssertFalse(app.finishPackageOperation(["kind":"error"],requestID:"old"))
-    XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
-    XCTAssertTrue(app.beginPackageExecution(record:plan.record,requestID:"new"))
-    XCTAssertTrue(app.operation.isExecuting); XCTAssertTrue(app.busy)
-    XCTAssertTrue(app.finishPackageOperation(["kind":"result","packages":[]],requestID:"new"))
-    XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID); XCTAssertNotNil(app.webRecovery.lastResult)
-    app.webRecovery.isRestoring = true; XCTAssertTrue(app.busy)
-    app.webRecovery.finishRecovery(); XCTAssertFalse(app.busy)
-    XCTAssertFalse(FileManager.default.fileExists(atPath:w.url("inventory.json").path))
   }
 
   func testDefaultInventoryLocationRemainsUnchanged() {

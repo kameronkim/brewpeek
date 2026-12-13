@@ -67,7 +67,7 @@ final class PackageOperationCoordinator {
   private(set) var requestID: String? {
     didSet { if (oldValue == nil) != (requestID == nil) { availabilityChanged() } }
   }
-  private(set) var cancelledRequestID: String?
+  private var cancelledRequestID: String?
   private(set) var control: UpgradePreparation?
   private(set) var plan: PackageOperationPlan?
   private(set) var quitPrompt: QuitPrompt?
