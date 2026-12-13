@@ -5,7 +5,15 @@ extension DesktopApp {
   func sendUpdate(_ event: Record) {
     var event = event
     // Recovered results can arrive without a request ID, even for the same saved task.
-    if event["kind"] as? String == "result" { event["resultID"] = UUID().uuidString }
+    if event["kind"] as? String == "result" {
+      event["resultID"] = UUID().uuidString
+      // Keep the failure visible alongside fresh registrations, both live and on replay.
+      if event["recovered"] as? Bool == true, let id = event["recoveryID"] as? String,
+        let previous = webRecovery.lastResult, previous["recoveryID"] as? String == id,
+        event["executionError"] == nil {
+        event["executionError"] = previous["executionError"]
+      }
+    }
     if let snapshot = event["snapshot"] as? Record { observeSecuritySnapshot(snapshot) }
     webRecovery.remember(event)
     if webRecovery.isRecovering {

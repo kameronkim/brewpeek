@@ -131,6 +131,7 @@ function reopenButtons(result, packageID) {
 }
 function paintResult(result) {
   const failure = result.executionError;
+  const failureOnly = failure && result.packages.length === 0;
   const uninstall = result.operation === 'uninstall';
   const versions = result.operation === 'version-cleanup';
   const pending = !!result.pendingCleanup;
@@ -170,12 +171,13 @@ function paintResult(result) {
     ${result.recovered ? '<p>Current Homebrew registrations checked. Nothing has resumed automatically.</p>' : ''}
     ${recoveryActions}
     ${issues.length ? `<div class="issues">${issues.map(issueRow).join('')}</div>` : ''}
-    ${failure ? `<details open><summary>Details</summary><pre>${esc(failure)}</pre></details>` : `
+    ${failure ? `<details open><summary>${failureOnly ? 'Details' : 'Previous cleanup failed'}</summary><pre>${esc(failure)}</pre></details>` : ''}
+    ${!failureOnly ? `
       <details><summary>All results · ${result.packages.length}</summary><ul class="result-list bounded-list">${result.packages.map(resultRow).join('')}</ul></details>
-      <details id="result-log"><summary>Show activity</summary><pre></pre></details>`}
+      <details id="result-log"><summary>Show activity</summary><pre></pre></details>` : ''}
     ${issues.length && result.command ? '<div class="dialog-actions"><button class="subtle-btn" id="terminal-help">View Terminal command</button></div>' : ''}
   </section>`;
-  if (failure) renderOperationSummary('OPERATION FAILED', 'Could not complete the operation', false);
+  if (failureOnly) renderOperationSummary('OPERATION FAILED', 'Could not complete the operation', false);
   else renderOperationSummary(versions ? 'VERSION CLEANUP RESULTS' : uninstall ? 'UNINSTALL RESULTS' : 'UPDATE RESULTS', recoveryTitle || summary, false);
   for (const button of document.querySelectorAll('[data-reopen]')) {
     button.onclick = () => postUpdate({

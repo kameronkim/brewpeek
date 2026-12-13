@@ -71,7 +71,7 @@ import XCTest
       """, arguments: ["events": events])
   }
 
-  func testCleanupExecutionFailureKeepsOnlyTheSavedTaskAction() throws {
+  func testCleanupFailureStaysWithItsSavedTaskAcrossRecovery() throws {
     let (app, page, task) = try cleanupScreen()
     try page.run("$('retry-cleanup').click(); return true;")
     let request = try page.nextMessage("prepareCleanup")
@@ -83,10 +83,30 @@ import XCTest
       receiveUpdate({kind:'recoveryChecking'});
       receiveUpdate({kind:'recoveryError',message:'Store busy'});
       $('notice-ok').click();
-      $('retry-cleanup').click();
+      assert(!$('retry-cleanup').disabled, 'Inspection failure keeps the saved task available');
       return true;
       """)
-    XCTAssertEqual(try page.nextMessage("prepareCleanup")["recoveryID"] as? String, task.id)
+    var recovered: Record = ["kind":"result", "operation":"uninstall", "recovered":true,
+      "recoveryID":task.id, "pendingCleanup":true, "verified":true,
+      "packages":[["id":"formula:dep", "name":"dep", "actualVersion":"1",
+        "outcome":"attention", "message":"Still installed."]]]
+    app.sendUpdate(["kind":"recoveryChecking"])
+    app.sendUpdate(recovered)
+    let check = """
+      assert($('operation').innerText.includes('Execution failed'), 'Keep the original error visible');
+      assert($('operation').innerText.includes('Still installed.') && $('result-log'), 'Keep the fresh results');
+      return true;
+      """
+    try page.run(check)
+    let (_, restored) = try screen()
+    let events = app.webRecovery.replayEvents(plan: nil, requestID: nil)
+    try restored.run("restoreUpdateState(events);" + check, arguments: ["events": events])
+    try restored.run("$('retry-cleanup').click(); return true;")
+    XCTAssertEqual(try restored.nextMessage("prepareCleanup")["recoveryID"] as? String, task.id)
+    recovered["recoveryID"] = "other"
+    app.sendUpdate(recovered)
+    XCTAssertNil(app.webRecovery.lastResult?["executionError"])
+    try page.run("assert(!$('operation').textContent.includes('Execution failed'), 'Different task'); return true;")
   }
 
   func testChangedCleanupRequiresReviewFromTheNewResult() throws {
