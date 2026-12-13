@@ -142,9 +142,7 @@ extension DesktopApp {
           }
           guard allowed, let closedApps else { return }
           var result = try engine.execute(fresh, quitApps: closedApps) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           // Keep results even if inventory collection fails after an otherwise completed upgrade.
           self.refreshInventoryAfterOperation(requestID: requestID,

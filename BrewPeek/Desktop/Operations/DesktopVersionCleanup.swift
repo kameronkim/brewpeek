@@ -33,9 +33,7 @@ extension DesktopApp {
           }
           guard shouldStart else { return }
           var result = try cleanup.execute(fresh, selected: selected) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: cleanup.engine.inventory, destination: destination,

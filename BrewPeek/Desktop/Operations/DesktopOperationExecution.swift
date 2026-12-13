@@ -17,12 +17,20 @@ extension DesktopApp {
     return true
   }
 
+  /// Check ownership on delivery, since the worker may have already finished.
+  func deliverPackageEvent(_ event: Record, requestID: String) {
+    DispatchQueue.main.async {
+      guard self.operation.requestID == requestID, self.operation.phase == .running else { return }
+      var scoped = event
+      scoped["requestID"] = requestID
+      self.sendUpdate(scoped)
+    }
+  }
+
   /// Called by the worker after Homebrew has returned and its outcomes are known.
   func refreshInventoryAfterOperation(requestID: String, to result: inout Record,
     inventory: Inventory, destination: URL, invalidatingSizes: Set<String>, installedInfo: Record?) {
-    DispatchQueue.main.async {
-      self.sendUpdate(["kind": "refreshingInventory", "requestID": requestID])
-    }
+    deliverPackageEvent(["kind": "refreshingInventory"], requestID: requestID)
     OperationInventory.append(to: &result, inventory: inventory, destination: destination,
       invalidatingSizes: invalidatingSizes, installedInfo: installedInfo)
   }

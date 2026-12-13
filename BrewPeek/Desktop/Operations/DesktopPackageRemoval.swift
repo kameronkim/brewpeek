@@ -48,9 +48,7 @@ extension DesktopApp {
           let task = RemovalTask(fresh)
           try RemovalTaskStore.save(task, at: destination)
           var result = try removal.execute(fresh) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           RemovalTaskStore.finishPreservingResult(task, result: &result, at: destination)
           self.refreshInventoryAfterOperation(requestID: requestID,
@@ -138,9 +136,7 @@ extension DesktopApp {
           }
           guard shouldStart else { return }
           var result = try removal.executeCleanup(fresh) { event in
-            var event = event
-            event["requestID"] = requestID
-            DispatchQueue.main.async { self.sendUpdate(event) }
+            self.deliverPackageEvent(event, requestID: requestID)
           }
           RemovalTaskStore.finishPreservingResult(
             task, result: &result, at: destination, cleanup: true)
