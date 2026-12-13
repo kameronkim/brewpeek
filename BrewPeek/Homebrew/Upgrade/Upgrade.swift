@@ -1,46 +1,5 @@
 import Foundation
 
-struct InstallationReceipt: Hashable {
-  let version: String
-  let installedAt: String
-}
-
-struct UpgradePackage {
-  let name: String
-  let fullName: String
-  let type: String
-  let current: [String]
-  var next: String
-  // Keep the preview separate from versions inferred after the command.
-  var headPreview: Upgrade.Preview.HeadTarget? = nil
-  let receipt: String
-  let apps: [String]
-  var reason: String
-  var dependencies: [String] = []
-  var relationship: String = ""
-  var upgradePath: String? = nil
-  var upgradeArgument: String { upgradePath ?? argument }
-  // Native comparison data; the legacy receipt string remains compatible with saved removals.
-  var installationReceipts: [InstallationReceipt]? = nil
-  func hasSameInstallation(as other: UpgradePackage) -> Bool {
-    if let receipts = installationReceipts, let otherReceipts = other.installationReceipts {
-      return receipts.count == otherReceipts.count && Set(receipts) == Set(otherReceipts)
-    }
-    return current == other.current && receipt == other.receipt
-  }
-  var id: String { type + ":" + fullName }
-  var argument: String {
-    fullName.contains("/")
-      ? fullName : "homebrew/" + (type == "cask" ? "cask/" : "core/") + fullName
-  }
-  var record: Record {
-    [
-      "id": id, "name": name, "type": type, "version": current.joined(separator: ", "),
-      "availableVersion": next, "action": current.isEmpty ? "install" : "update", "reason": reason,
-      "relationship": relationship,
-    ]
-  }
-}
 struct UpgradePlan {
   let token = UUID().uuidString
   let selected: [UpgradePackage]
@@ -69,9 +28,6 @@ final class Upgrade {
   /// Explain only known, direct edges between packages Homebrew already put in the plan.
   /// Keep origin (Selected / Detected during execution) separate from the display explanation.
   static func explainRelationships(_ packages: [UpgradePackage]) -> [UpgradePackage] {
-    func id(_ package: UpgradePackage) -> String {
-      HomebrewPackages.relationshipID(package.fullName, type: package.type)
-    }
     func names(_ related: [UpgradePackage]) -> String {
       related.map { package in
         packages.contains { $0.fullName == package.fullName && $0.type != package.type }
@@ -81,9 +37,10 @@ final class Upgrade {
     return packages.map { package in
       var package = package
       guard package.reason != "Selected" else { return package }
-      let parents = packages.filter { $0.id != package.id && $0.dependencies.contains(id(package)) }
+      let identity = package.identity
+      let parents = packages.filter { $0.identity != identity && $0.dependencies.contains(identity) }
       let dependencies = packages.filter {
-        $0.id != package.id && package.dependencies.contains(id($0))
+        $0.identity != identity && package.dependencies.contains($0.identity)
       }
       let selectedParents = parents.filter { $0.reason == "Selected" }
       let selectedDependencies = dependencies.filter { $0.reason == "Selected" }
@@ -199,7 +156,7 @@ final class Upgrade {
   static func previewMatch(
     _ name: String, in packages: [UpgradePackage], installed: [UpgradePackage] = []
   ) throws -> UpgradePackage? {
-    func exact(_ p: UpgradePackage) -> Bool { p.fullName == name || p.argument == name }
+    func exact(_ p: UpgradePackage) -> Bool { p.identity == HomebrewPackageName(type: p.type, fullName: name) }
     var matches = packages.filter(exact)
     if matches.isEmpty { matches = installed.filter(exact) }
     if matches.isEmpty { matches = packages.filter { $0.name == name } }
@@ -217,7 +174,7 @@ final class Upgrade {
     // External taps can publish a Formula and a Cask at the same qualified name.
     var queries: [String: Set<String>] = [:]
     for (name, target) in zip(names, targets) {
-      if let target, target.fullName.contains("/") {
+      if let target, !target.identity.isOfficial {
         queries["--" + target.type, default: []].insert(target.argument)
       } else {
         queries["", default: []].insert(target?.argument ?? name)
@@ -230,6 +187,7 @@ final class Upgrade {
       let metadata = try homebrew.readJSON(query, control: control)
       candidates += try homebrew.resolvedPackages(metadata, control: control)
     }
+    candidates = candidates.retainingIDs(of: batch + installed)
     var resolved = Set<String>()
     var packages: [UpgradePackage] = []
     for (name, target) in zip(names, targets) {

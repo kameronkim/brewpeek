@@ -65,11 +65,13 @@ extension Upgrade {
 
   /// Several racks can contain the same version. A new receipt must be newer
   /// than every valid receipt for that version, regardless of listing order.
-  private static func freshFormulaReceipts(before: UpgradePackage?, after: UpgradePackage)
-    -> [InstallationReceipt]
-  {
+  private static func freshFormulaReceipts(
+    planned: UpgradePackage? = nil, before: UpgradePackage?, after: UpgradePackage
+  ) -> [InstallationReceipt] {
     var latest: [String: Int] = [:]
-    for receipt in before?.installationReceipts ?? [] {
+    // A rack may disappear from one listing. Neither snapshot alone is sufficient.
+    let baseline = (planned?.installationReceipts ?? []) + (before?.installationReceipts ?? [])
+    for receipt in baseline {
       guard let time = Int(receipt.installedAt), time > 0 else { continue }
       latest[receipt.version] = max(latest[receipt.version, default: 0], time)
     }
@@ -126,9 +128,10 @@ extension Upgrade {
   ) -> Bool {
     guard planned.type == "formula" else {
       return after.current.contains(expected) && !planned.hasSameInstallation(as: after)
+        && before?.hasSameInstallation(as: after) != true
     }
-    let pendingRevision = pendingHeadRevision(planned, before: before)
-    return freshFormulaReceipts(before: before, after: after).contains { receipt in
+    let pendingRevision = pendingHeadRevision(planned, before: before ?? planned)
+    return freshFormulaReceipts(planned: planned, before: before, after: after).contains { receipt in
       if expected != "latest HEAD", receipt.version == expected { return true }
       guard let pendingRevision, let build = headBuild(receipt.version) else { return false }
       return build.revision == pendingRevision && (expected == "latest HEAD" || build.commit != nil)
@@ -139,10 +142,11 @@ extension Upgrade {
     plan: UpgradePlan, before: [UpgradePackage], reportedItems: [UpgradePackage],
     command: UpgradeCommandResult, quitApps: Set<QuitCaskApp>
   ) -> Record {
-    let beforeByID = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
+    let baseline = before.retainingIDs(of: reportedItems)
+    let beforeByID = Dictionary(uniqueKeysWithValues: baseline.map { ($0.id, $0) })
     var items = reportedItems
     let after: [UpgradePackage]
-    do { after = try homebrew.installed() } catch {
+    do { after = try homebrew.installed().retainingIDs(of: reportedItems + baseline) } catch {
       var details = UpdateLogBuffer()
       details.append(command.log.text)
       details.append("\n" + error.localizedDescription)

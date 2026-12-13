@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from UpgradeChecks: logs are progress hints; receipts determine the result.
+/// Logs are progress hints; receipts determine the result.
 final class UpgradeExecutionTests: XCTestCase {
   func testPlanAndExecutionVerifyNewAndDiscoveredDependencies() throws {
     let f = try UpgradeFixture(), plan = try f.engine.prepare(keys:["formula:node"])
@@ -95,16 +95,19 @@ final class UpgradeExecutionTests: XCTestCase {
     XCTAssertEqual(rows.first { $0["name"] as? String == "ssl" }?["outcome"] as? String, "updated")
   }
 
+  private typealias Receipts = [(String, Any)]
+
+  private func nodeListing(_ receipts: Receipts, versions: [String: String], fullName: String? = nil) -> Record {
+    let installed: [Record] = receipts.map { ["version": $0.0, "time": $0.1] }
+    var formula: Record = ["name": "node", "versions": versions, "installed": installed]
+    formula["full_name"] = fullName
+    return ["formulae": [formula], "casks": []]
+  }
+
   func testFormulaVerificationRequiresANewValidReceiptForTheTarget() throws {
     let f = try UpgradeFixture()
     let head = "HEAD-1234567"
-    typealias Receipts = [(String, Any)]
-    func metadata(_ receipts: Receipts) -> Record {
-      let installed: [Record] = receipts.map { ["version": $0.0, "time": $0.1] }
-      let formula: Record = ["name": "node", "versions": ["stable": "2.0", "head": "HEAD"],
-                             "installed": installed]
-      return ["formulae": [formula], "casks": []]
-    }
+    let versions = ["stable": "2.0", "head": "HEAD"]
     for (version, target) in [(head, "latest HEAD"), ("2.0", "2.0")] {
       let duplicate: Receipts = [(version, 1), (version, 3)]
       let old: Receipts = [(target == "latest HEAD" ? "HEAD-7654321" : "1.0", 1)]
@@ -121,13 +124,12 @@ final class UpgradeExecutionTests: XCTestCase {
         (old, [(version, 2)], 1, "updated"), // A later operation in the batch failed.
       ]
       for (initial, final, status, expected) in cases {
-        try f.workspace.json("before.json", metadata(initial))
-        let before = try f.engine.homebrew.installed()
+        let before = HomebrewPackages.packages(try Inventory.validateInstalledInfo(nodeListing(initial, versions: versions)))
         var package = try XCTUnwrap(before.first)
         package.next = target
         if target == "latest HEAD" { package.headPreview = (from: initial.first?.0, to: target) }
         let plan = UpgradePlan(selected: [package], packages: [package], excluded: [])
-        try f.workspace.json("before.json", metadata(final))
+        try f.workspace.json("before.json", nodeListing(final, versions: versions))
         var command = UpgradeCommandResult()
         command.record(status: status, output: "", targets: [package], activity: [package.id])
         let result = f.engine.verifiedResult(plan: plan, before: before, reportedItems: plan.packages,
@@ -138,20 +140,46 @@ final class UpgradeExecutionTests: XCTestCase {
     }
   }
 
+  func testInstallationEvidenceMustBeNewerThanBothSnapshotsAcrossOfficialNames() throws {
+    let f = try UpgradeFixture()
+    func listing(_ name: String, time: Int) -> Record {
+      nodeListing([("2", time)], versions: ["stable": "2"], fullName: name)
+    }
+    func packages(_ name: String, time: Int) throws -> [UpgradePackage] {
+      HomebrewPackages.packages(try Inventory.validateInstalledInfo(listing(name, time: time)))
+    }
+    let short = "node", qualified = "homebrew/core/node"
+    let planned = try packages(short, time: 100)
+    let plan = UpgradePlan(selected: planned, packages: planned, excluded: [])
+    var command = UpgradeCommandResult()
+    command.record(status: 1, output: "", targets: planned, activity: ["formula:node"])
+    let cases: [([UpgradePackage], String, Int, String)] = [
+      ([], short, 100, "failed"),
+      (try packages(qualified, time: 100), short, 100, "failed"),
+      (try packages(short, time: 100), qualified, 100, "failed"),
+      (try packages(qualified, time: 90), short, 95, "failed"),
+      (try packages(short, time: 120), qualified, 110, "failed"),
+      (try packages(short, time: 120), qualified, 130, "updated"),
+    ]
+    for (before, name, time, expected) in cases {
+      try f.workspace.json("before.json", listing(name, time: time))
+      let result = f.engine.verifiedResult(plan: plan, before: before, reportedItems: planned,
+        command: command, quitApps: [])
+      let rows = try XCTUnwrap(result["packages"] as? [Record])
+      XCTAssertEqual(rows.compactMap { $0["id"] as? String }, ["formula:node"])
+      XCTAssertEqual(rows.first?["outcome"] as? String, expected, "\(name) @ \(time)")
+    }
+  }
+
   func testHeadRevisionPreviewAllowsOnlyFreshCommitsAtTheExpectedRevision() throws {
     let f = try UpgradeFixture()
     let old = "HEAD-1234567", retained = "HEAD-2345678_1", new = "HEAD-3456789"
-    func metadata(_ versions: [(String, Int)]) -> Record {
-      let receipts: [Record] = versions.map { ["version": $0.0, "time": $0.1] }
-      let formula: Record = ["name": "node", "versions": ["head": "HEAD"], "installed": receipts]
-      return ["formulae": [formula], "casks": []]
-    }
     func preview(from: String? = nil, to: String) throws -> UpgradePlan {
       let source = from.map { $0 + " -> " } ?? ""
       try f.workspace.write("plan", "==> Would upgrade 1 outdated package:\nnode \(source)\(to)\n")
       return try f.engine.prepare(keys: ["formula:node"])
     }
-    try f.workspace.json("before.json", metadata([(old, 2), (retained, 1)]))
+    try f.workspace.json("before.json", nodeListing([(old, 2), (retained, 1)], versions: ["head": "HEAD"]))
     let before = try f.engine.homebrew.installed()
     let latest = try preview(from: old, to: "latest HEAD")
     let latestRevision = try preview(from: retained, to: "latest HEAD")
@@ -189,7 +217,7 @@ final class UpgradeExecutionTests: XCTestCase {
       (compactExact, "HEAD-7654321", 3, "updated"),
     ]
     for (plan, version, time, expected) in cases {
-      try f.workspace.json("after.json", metadata([(version, time)]))
+      try f.workspace.json("after.json", nodeListing([(version, time)], versions: ["head": "HEAD"]))
       let result = f.engine.verifiedResult(plan: plan, before: before, reportedItems: plan.packages,
         command: UpgradeCommandResult(), quitApps: [])
       let row = try XCTUnwrap((result["packages"] as? [Record])?.first)

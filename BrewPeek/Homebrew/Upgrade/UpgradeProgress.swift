@@ -55,19 +55,18 @@ final class UpgradeProgress {
     } else {
       phase = nil
     }
-    let heading = HomebrewDependencyHeading.parse(line)
-    if let heading {
+    var exactIDs: Set<HomebrewPackageName>?
+    if let heading = HomebrewDependencyHeading.parse(line) {
       var relationshipsChanged = false
-      let names = heading.names
-      for name in names {
-        let dependencyID = HomebrewPackages.relationshipID(name, type: "formula")
-        if !items.contains(where: { HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID }) {
-          let old = before.first(where: {
-            HomebrewPackages.relationshipID($0.fullName, type: $0.type) == dependencyID
-          })
+      let parentID = HomebrewPackageName.formula(heading.parent)
+      let dependencies = heading.names.map(HomebrewPackageName.formula)
+      exactIDs = Set(dependencies + [parentID])
+      for dependency in dependencies {
+        if !items.contains(where: { $0.identity == dependency }) {
+          let old = before.first { $0.identity == dependency }
           let item = UpgradePackage(
-            name: old?.name ?? name.split(separator: "/").last.map(String.init) ?? name,
-            fullName: old?.fullName ?? HomebrewPackageName.formula(name).normalizedName, type: "formula",
+            name: old?.name ?? dependency.token,
+            fullName: old?.fullName ?? dependency.normalizedName, type: "formula",
             current: old?.current ?? [], next: "", receipt: old?.receipt ?? "", apps: [],
             reason: "Detected during execution", dependencies: old?.dependencies ?? [],
             installationReceipts: old?.installationReceipts)
@@ -77,13 +76,9 @@ final class UpgradeProgress {
         }
       }
       // Homebrew can reveal a new dependency before JSON metadata includes it.
-      let parentID = HomebrewPackages.relationshipID(heading.parent, type: "formula")
-      let parents = items.indices.filter {
-        HomebrewPackages.relationshipID(items[$0].fullName, type: items[$0].type) == parentID
-      }
+      let parents = items.indices.filter { items[$0].identity == parentID }
       if parents.count == 1, let parent = parents.first {
-        for name in names {
-          let dependency = HomebrewPackages.relationshipID(name, type: "formula")
+        for dependency in dependencies {
           if !items[parent].dependencies.contains(dependency) {
             items[parent].dependencies.append(dependency)
             relationshipsChanged = true
@@ -97,21 +92,13 @@ final class UpgradeProgress {
     }
     // Output is activity, not proof of success. Percentages are intentionally not inferred.
     if let phase {
-      let exactIDs = heading.map { heading in
-        Set(([heading.parent] + heading.names).map { HomebrewPackages.relationshipID($0, type: "formula") })
-      }
       let ambiguousNames = Set(Dictionary(grouping: items, by: \.name).filter { $0.value.count > 1 }.keys)
       for p in items {
         let matches: Bool
         if let exactIDs {
-          matches = exactIDs.contains(HomebrewPackages.relationshipID(p.fullName, type: p.type))
-        } else if ambiguousNames.contains(p.name) {
-          // Free-form activity cannot disambiguate a bare name shared by a Tap or Cask.
-          let qualified = p.fullName.contains("/") ? p.fullName
-            : "homebrew/" + (p.type == "cask" ? "cask/" : "core/") + p.name
-          matches = activityMatcher.matches(qualified, in: line)
+          matches = exactIDs.contains(p.identity)
         } else {
-          matches = activityMatcher.matches(p.fullName, in: line) || activityMatcher.matches(p.name, in: line)
+          matches = activityMatcher.matches(p.identity, in: line, allowBare: !ambiguousNames.contains(p.name))
         }
         guard matches else { continue }
         states[p.id] = phase

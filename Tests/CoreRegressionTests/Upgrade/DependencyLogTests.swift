@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from DependencyLogChecks without using log output as installation proof.
 final class DependencyLogTests: XCTestCase {
   func testSupportedHeadingFormatsPreserveParentsAndCanonicalNames() throws {
     for (line,parent,names) in DependencyHeadings.cases {
@@ -29,6 +28,17 @@ final class DependencyLogTests: XCTestCase {
     for name in names {
       let item = try XCTUnwrap(items.first { $0["id"] as? String == "formula:" + name })
       XCTAssertEqual(item["relationship"] as? String, "Required by " + parent)
+    }
+  }
+
+  func testQualifiedActivityNeverMatchesAnotherTapEvenWithOnlyOneRow() {
+    var matcher = PackageActivityMatcher()
+    for identity in [HomebrewPackageName.formula("demo"), .formula("vendor/tools/demo")] {
+      XCTAssertFalse(matcher.matches(identity, in: "Upgrading other/tools/demo", allowBare: true))
+      XCTAssertFalse(matcher.matches(identity, in: "Downloading demo/tools/other", allowBare: true))
+      XCTAssertTrue(matcher.matches(identity, in: "Upgrading " + identity.qualifiedName, allowBare: false))
+      XCTAssertTrue(matcher.matches(identity, in: "Downloading demo", allowBare: true))
+      XCTAssertFalse(matcher.matches(identity, in: "Downloading demo", allowBare: false))
     }
   }
 

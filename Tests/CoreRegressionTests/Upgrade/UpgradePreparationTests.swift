@@ -38,6 +38,8 @@ final class UpgradePreparationTests: XCTestCase {
     }
     let core = package("demo"), alpha = package("alpha/tools/demo"), beta = package("beta/tools/demo")
     XCTAssertEqual(try Upgrade.previewMatch("demo", in: [alpha, core])?.id, core.id)
+    let qualified = package("homebrew/core/demo")
+    XCTAssertEqual(try Upgrade.previewMatch("demo", in: [alpha, qualified])?.id, qualified.id)
     XCTAssertEqual(try Upgrade.previewMatch("beta/tools/demo", in: [alpha, beta])?.id, beta.id)
     XCTAssertThrowsError(try Upgrade.previewMatch("demo", in: [alpha, beta]))
     let commands = try UpgradeTrust.commands([core, package("demo", type: "cask")], preview: true)

@@ -122,13 +122,17 @@ struct PackageActivityBuffer {
 struct PackageActivityMatcher {
   private var patterns: [String: NSRegularExpression] = [:]
 
-  mutating func matches(_ name: String, in line: String) -> Bool {
+  mutating func matches(_ package: HomebrewPackageName, in line: String, allowBare: Bool) -> Bool {
+    matchesName(package.qualifiedName, in: line) || (allowBare && matchesName(package.token, in: line))
+  }
+
+  private mutating func matchesName(_ name: String, in line: String) -> Bool {
     let pattern: NSRegularExpression
     if let cached = patterns[name] {
       pattern = cached
     } else {
-      let expression = "(?<![A-Za-z0-9@+_.-])" + NSRegularExpression.escapedPattern(for: name)
-        + "(?![A-Za-z0-9@+_.-])"
+      let expression = "(?<![A-Za-z0-9@+_./-])" + NSRegularExpression.escapedPattern(for: name)
+        + "(?![A-Za-z0-9@+_./-])"
       guard let compiled = try? NSRegularExpression(pattern: expression) else { return false }
       patterns[name] = compiled
       pattern = compiled
