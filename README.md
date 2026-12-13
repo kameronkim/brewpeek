@@ -77,6 +77,8 @@ Click a package row to expand the following details. Click it again to collapse 
 | Actual app | For casks with an app bundle, the detected app's version, location, and size |
 | Security · Homebrew | Reported version, linked vulnerability IDs, and severity for open findings. |
 
+Click a path under **Installed path** or **Actual app** to reveal the folder or app in Finder.
+
 ## Package notes
 
 In package details, click **Add note** to record why you use a package. The note appears below its name in the list, and you can find the package by searching for the note text.

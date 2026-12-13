@@ -536,6 +536,17 @@ td:first-child {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.finder-link {
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.finder-link:hover { color: var(--accent); }
 .detail-field.wide {
   grid-column: span 2;
 }
@@ -1475,10 +1486,6 @@ body.modal-open {
   border-top: 1px solid var(--border);
 }
 .issue-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
   font: 12px var(--mono);
@@ -1489,9 +1496,6 @@ body.modal-open {
 .issue-item p {
   margin-top: 4px;
   font: 11px/1.6 var(--mono);
-}
-.issue-item button {
-  flex-shrink: 0;
 }
 #notice pre {
   white-space: pre-wrap;

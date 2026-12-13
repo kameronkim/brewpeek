@@ -18,6 +18,7 @@ const state = {
 let lastBrowseTab = 'all';
 let securityReturnTab = 'all';
 let allPackages = [];
+let packagesByID = new Map();
 let usedByFormulaIDs = new Map();
 let securityFindings = new Map();
 let securityReviewCount = 0;
@@ -98,8 +99,9 @@ function compare(a, b) {
   const v = packageCollator.compare(String(get(a)), String(get(b)));
   return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
 }
-function field(label, content, wide = false) {
-  return `<div class="detail-field${wide === 'full' ? ' full' : wide ? ' wide' : ''}"><dt>${label}</dt><dd>${content}</dd></div>`;
+function field(label, content, wide = false, name) {
+  const marker = name ? ` data-field="${esc(name)}"` : '';
+  return `<div class="detail-field${wide === 'full' ? ' full' : wide ? ' wide' : ''}"${marker}><dt>${label}</dt><dd>${content}</dd></div>`;
 }
 // Security findings come only from Homebrew's Formula scanner, independently of update availability.
 const formulaIdentity = name => name.replace(/^homebrew\/core\//, '');
@@ -136,7 +138,7 @@ function securityDetail(p) {
     const url = 'https://osv.dev/vulnerability/' + encodeURIComponent(item.id);
     content += `<div class="security-entry"><strong><a href="${esc(url)}">${esc(item.id)}</a> · <span data-severity="${esc(item.severity)}">${esc(item.severity)}</span></strong></div>`;
   }
-  return field('SECURITY · HOMEBREW', content, true);
+  return field('SECURITY · HOMEBREW', content, true, 'security');
 }
 const deprecationReasons = new Map([
   ['deprecated_upstream', 'Deprecated by the upstream project.'],
@@ -164,6 +166,10 @@ function deprecationDetail(p) {
   return (reason ? field('DEPRECATION', esc(reason), replacements.length ? true : 'full') : '') +
     (replacements.length ? field('REPLACEMENT', replacements.join('<br>')) : '');
 }
+function finderLink(path, kind, index) {
+  if (!brewData?.snapshotID || !path?.startsWith('/')) return esc(path);
+  return `<button type="button" class="finder-link" data-reveal="${kind}" data-index="${index}" title="Show in Finder" aria-label="Show in Finder: ${esc(path)}">${esc(path)}</button>`;
+}
 function detail(p) {
   let fields =
     deprecationDetail(p) + field('CATEGORY', esc(p.category)) +
@@ -176,15 +182,15 @@ function detail(p) {
     field('DEPENDENCIES', list(p.dependencies)) +
     field('USED BY · INSTALLED FORMULAE', usedByWithNotes(p.usedBy)) +
     field('DISK USAGE', size(p.size)) +
-    field('INSTALLED PATH', list(p.paths), true) + securityDetail(p);
+    field('INSTALLED PATH', p.paths?.map((path, i) => finderLink(path, 'paths', i)).join('<br>') || '—', true);
   if (p.type === 'cask') {
     fields += field(
       'ACTUAL APP',
       p.apps.length
         ? p.apps
             .map(
-              (a) =>
-                `${esc(a.version)}<br>${esc(a.path)}<br>${size(a.kib == null ? null : a.kib * 1024)}`
+              (a, i) =>
+                `${esc(a.version)}<br>${finderLink(a.path, 'apps', i)}<br>${size(a.kib == null ? null : a.kib * 1024)}`
             )
             .join('<br>')
         : p.appExpected
@@ -193,12 +199,13 @@ function detail(p) {
       'full'
     );
   }
-  fields += packageNoteFields(p);
+  // Append delayed findings below the editor so they do not push a draft out of view.
+  fields += packageNoteFields(p) + securityDetail(p);
   const disabled = packageActionsUnavailable() ? ' disabled' : '';
   const actions = p.type === 'cask' || p.direct === true
     ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}"${disabled}>Uninstall</button>`
     : '';
-  const versions = p.type === 'formula' && p.installedVersions?.length > 1
+  const versions = hasMultipleInstalledVersions(p)
     ? `<button class="subtle-btn" data-version-cleanup="${esc(key(p))}"${disabled}>Manage versions</button>` : '';
   return `<div class="details-grid"><dl style="display:contents">${fields}</dl>${versions || actions ? `<div class="detail-actions">${versions}${actions}</div>` : ''}</div>`;
 }
@@ -362,6 +369,14 @@ document.querySelectorAll('[data-filter]').forEach((b) => {
   });
 });
 $('packages').addEventListener('click', (event) => {
+  const reveal = event.target.closest('[data-reveal]');
+  if (reveal) {
+    const id = reveal.closest('.detail-row').previousElementSibling.dataset.key;
+    window.webkit.messageHandlers.revealPackage.postMessage({
+      snapshotID: brewData.snapshotID, id, kind: reveal.dataset.reveal, index: Number(reveal.dataset.index)
+    });
+    return;
+  }
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();
@@ -376,7 +391,7 @@ $('packages').addEventListener('click', (event) => {
   const tr = event.target.closest('.package-row');
   if (!tr) return;
   const k = tr.dataset.key,
-    p = allPackages.find((p) => key(p) === k);
+    p = packagesByID.get(k);
   if (!p) return;
   const open = !state.expanded.has(k);
   if (open) state.expanded.add(k);
@@ -396,7 +411,8 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
     preserveView ? captureInventoryView() : null;
   restoreNoteDrafts(restoring ? relaunchView.drafts : undefined, cached);
   brewData = data;
-  syncUpdateRetryButtons();
+  packagesByID = new Map(allPackages.map(p => [key(p), p]));
+  syncPlanRetry();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);
   updateSecurityFindings(data.securityCheck);
   // Snapshot replacement also invalidates cached metadata and package order.
@@ -431,9 +447,8 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
 
 // Patch security content in place unless the selected filter's membership changes.
 function patchSecurityRows() {
-  const packages = new Map(allPackages.map(p => [key(p), p]));
   for (const row of document.querySelectorAll('.package-row')) {
-    const p = packages.get(row.dataset.key);
+    const p = packagesByID.get(row.dataset.key);
     if (!p || p.type !== 'formula') continue;
     const button = row.querySelector('.package-button');
     const label = button.querySelector('.security-label');
@@ -446,9 +461,7 @@ function patchSecurityRows() {
     const detailRow = row.nextElementSibling;
     if (detailRow.hidden) continue;
     const fields = detailRow.querySelector('dl');
-    const previous = [...fields.querySelectorAll('.detail-field')].find(
-      field => field.querySelector('dt').textContent === 'SECURITY · HOMEBREW'
-    );
+    const previous = fields.querySelector('[data-field="security"]');
     const content = securityDetail(p);
     if (previous) {
       if (content) previous.outerHTML = content;
@@ -475,8 +488,14 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   if (needsRender)
     render();
   else {
+    const editorTop = visibleNoteEditorTop(view.focus);
     patchSecurityRows();
     refreshInventoryControls();
+    // A new badge can wrap the package name above a visible editor.
+    if (editorTop !== null) {
+      view.anchors = [];
+      view.y = scrollY + view.focus.element.getBoundingClientRect().top - editorTop;
+    }
   }
   restoreInventoryView(view);
 };

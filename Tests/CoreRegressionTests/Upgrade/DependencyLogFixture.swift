@@ -47,7 +47,10 @@ final class DependencyLogFixture {
     let engine = Upgrade(brew:brew), installed = try engine.homebrew.installed()
     var selected = try XCTUnwrap(installed.first { $0.id == "formula:"+parent })
     selected.reason = "Selected"
-    if selected.fullName.contains("/") { selected.upgradePath = workspace.url("tap/Formula/ffmpeg.rb").path }
+    if !selected.identity.isOfficial {
+      selected.upgradeTrust = UpgradeTrustTarget(package: selected.identity, state: "package",
+        argument: selected.fullName, reference: "vendor/media")
+    }
     let packages = includeAll ? installed.map { $0.id == selected.id ? selected:$0 }:[selected]
     var events:[Record]=[]
     let result = try engine.execute(UpgradePlan(selected:[selected],packages:packages,excluded:[])) { events.append($0) }

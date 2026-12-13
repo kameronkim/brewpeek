@@ -2,7 +2,7 @@ import Cocoa
 import XCTest
 @testable import BrewPeek
 
-/// Migrated from DesktopStateChecks; no package commands are started by these state transitions.
+/// No package commands are started by these state transitions.
 final class DesktopStateTests: XCTestCase {
   private var plan: PackageOperationPlan { .update(UpgradePlan(selected: [], packages: [], excluded: [])) }
 
@@ -42,29 +42,104 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(prefs.string(forKey: "mainWindowFrame"), NSStringFromRect(window.frame))
   }
 
-  func testPreparationOwnershipCancellationAndCompletionReset() {
-    var state = PackageOperationState()
-    let first = state.beginPreparation(requestID: "first", rechecking: false)
-    XCTAssertEqual(state.phase,.preparing); XCTAssertTrue(state.isPreparing); XCTAssertFalse(state.isExecuting)
-    state.plan = plan; state.blockedUpdateToken = "approved"
-    let second = state.beginPreparation(requestID: "second", rechecking: true)
-    XCTAssertFalse(first === second); XCTAssertEqual(state.phase,.rechecking); XCTAssertTrue(state.isExecuting)
-    XCTAssertNil(state.plan); XCTAssertNil(state.blockedUpdateToken); XCTAssertNil(state.cancelledRequestID)
-    XCTAssertEqual(state.finishPreparation("first"),.obsolete)
-    XCTAssertFalse(state.complete("first")); XCTAssertTrue(state.control === second); XCTAssertEqual(state.requestID,"second")
-    state.cancelledRequestID = "second"
-    XCTAssertFalse(state.ownsPreparation("second")); XCTAssertEqual(state.finishPreparation("second"),.cancelled)
-    XCTAssertNil(state.requestID); XCTAssertNil(state.control); XCTAssertFalse(state.hasPlan); XCTAssertEqual(state.phase,.idle)
-    _ = state.beginPreparation(requestID:"third",rechecking:false)
-    XCTAssertEqual(state.finishPreparation("third"),.ready); XCTAssertEqual(state.requestID,"third")
-    state.phase = .running; state.blockedUpdateToken = "blocked"; state.plan = plan
+  func testCancelledRecheckKeepsOwnershipUntilAcknowledged() throws {
+    var events: [Record] = []
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: {}, sendUpdate: { events.append($0) })
+    let first = try XCTUnwrap(state.beginPreparation(requestID: "first"))
+    let initial = plan
+    state.publishPlan(initial, requestID: "first")
+    XCTAssertNil(state.approvedPlan(token: "unrelated"))
+    XCTAssertEqual(state.approvedPlan(token: initial.token)?.token, initial.token)
+    let second = try XCTUnwrap(state.beginPreparation(requestID: "second", rechecking: true))
+    XCTAssertFalse(first === second)
+    XCTAssertTrue(state.isPreparing)
+    XCTAssertTrue(state.isExecuting)
+    XCTAssertNil(state.approvedPlan(token: initial.token))
+    XCTAssertFalse(state.finishPreparation("first"))
+    XCTAssertFalse(state.complete("first"))
+    XCTAssertTrue(state.control === second)
+    state.cancel(requestID: "second", allowDismissal: false)
+    XCTAssertNil(state.beginPreparation(requestID: "overlap"))
+    XCTAssertTrue(state.hasRequest)
+    XCTAssertFalse(state.beginExecution("second"))
+    XCTAssertFalse(state.hasRequest)
+    XCTAssertNil(state.control)
+    XCTAssertEqual(events.last?["kind"] as? String, "cancelled")
+    XCTAssertEqual(events.last?["requestID"] as? String, "second")
+  }
+
+  func testChangedPlanRequiresNewConsentAndLatePreparationCannotReplaceExecution() {
+    var availabilityChanges = 0
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: { availabilityChanges += 1 }, sendUpdate: { _ in })
+    let previous = plan, replacement = plan
+    _ = state.beginPreparation(requestID: "first")
+    state.publishPlan(previous, requestID: "first")
+    _ = state.beginPreparation(requestID: "second", rechecking: true)
+    XCTAssertFalse(state.acceptRecheckedPlan(replacement, unchanged: false, requestID: "second"))
+    XCTAssertNil(state.approvedPlan(token: previous.token))
+    XCTAssertEqual(state.approvedPlan(token: replacement.token)?.token, replacement.token)
+    XCTAssertFalse(state.beginExecution("second"))
+    _ = state.beginPreparation(requestID: "third", rechecking: true)
+    XCTAssertTrue(state.beginExecution("third"))
+    XCTAssertNil(state.beginPreparation(requestID: "overlap"))
+    XCTAssertNil(state.beginRecoveryInspection())
+    state.publishPlan(previous, requestID: "third")
+    state.dismissPendingRequest()
+    XCTAssertEqual(state.phase, .running)
+    XCTAssertFalse(state.hasPlan)
     XCTAssertTrue(state.complete("third"))
-    XCTAssertEqual(state.phase,.idle); XCTAssertNil(state.requestID); XCTAssertNil(state.cancelledRequestID)
-    XCTAssertNil(state.control); XCTAssertNil(state.blockedUpdateToken); XCTAssertFalse(state.hasPlan)
+    XCTAssertFalse(state.complete("third"))
+    XCTAssertFalse(state.hasRequest)
+    XCTAssertEqual(availabilityChanges, 2)
+  }
+
+  func testTrustContinuationAndSavedCleanupCannotTakeOverAnotherRequest() throws {
+    let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
+      availabilityChanged: {}, sendUpdate: { _ in })
+    let target = QuitCaskApp(packageID: "cask:fixture", path: "/Applications/Fixture.app", bundleID: "test.fixture")
+    state.recordQuit(.current, target: target)
+    _ = state.beginPreparation(requestID: "trust", operation: "trust")
+    XCTAssertTrue(state.beginTrustWrite("trust"))
+    XCTAssertFalse(state.finishTrustWrite("old"))
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    XCTAssertTrue(state.finishTrustWrite("trust"))
+    XCTAssertTrue(state.hasRequest)
+    _ = state.beginPreparation(requestID: "trust", operation: "update")
+    XCTAssertEqual(state.quitRequests[.current], target)
+    state.publishPlan(plan, requestID: "trust")
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    state.cancel(requestID: "old", allowDismissal: true)
+    XCTAssertTrue(state.hasPlan)
+    state.cancel(requestID: "trust", allowDismissal: true)
+    XCTAssertTrue(state.quitRequests.isEmpty)
+
+    let inspection = try XCTUnwrap(state.beginRecoveryInspection())
+    XCTAssertFalse(state.finishRecoveryInspection(UpgradePreparation()))
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    XCTAssertTrue(state.finishRecoveryInspection(inspection))
+    XCTAssertFalse(state.beginDiscard(requestID: "discard"))
+    _ = state.beginPreparation(requestID: "review")
+    state.publishPlan(.discard(id: "task", token: "approval"), requestID: "review")
+    XCTAssertTrue(state.beginDiscard(requestID: "discard"))
+    XCTAssertFalse(state.finishDiscard("old"))
+    XCTAssertTrue(state.finishDiscard("discard"))
+    XCTAssertFalse(state.hasRequest)
+  }
+
+  @MainActor func testDiscardBlocksTerminationOnlyUntilTheStoreFinishes() {
+    let app = DesktopApp()
+    _ = app.operation.beginPreparation(requestID: "review")
+    app.operation.publishPlan(.discard(id: "task", token: "approval"), requestID: "review")
+    XCTAssertTrue(app.operation.beginDiscard(requestID: "discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateCancel)
+    XCTAssertTrue(app.operation.finishDiscard("discard"))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateNow)
   }
 
   func testRecoveryRetainsOnlyDisplayResultsAndReplaysErrorBeforePlan() {
-    var web = WebRecoveryState(); web.keys = ["formula:fixture"]
+    var web = WebRecoveryState()
     web.remember(["kind":"result","packages":[],"snapshot":["large":"inventory"],"recoveryID":"saved","pendingCleanup":true,"recovered":true])
     XCTAssertNil(web.lastResult?["snapshot"])
     web.remember(["kind":"cleanupDiscarded"])
@@ -74,7 +149,7 @@ final class DesktopStateTests: XCTestCase {
     let replay = web.replayEvents(plan:plan,requestID:"current")
     XCTAssertEqual(replay.compactMap { $0["kind"] as? String },["result","checking","error"])
     XCTAssertEqual(replay.last?["operation"] as? String,"uninstall")
-    XCTAssertEqual(replay.last?["retryKeys"] as? [String],web.keys)
+    XCTAssertNil(replay.last?["retryKeys"])
     web.beginRecovery()
     XCTAssertTrue(web.isRecovering); XCTAssertFalse(web.isLoading); XCTAssertFalse(web.isRestoring)
     XCTAssertNotNil(web.lastResult); XCTAssertNotNil(web.pendingEvent)
@@ -95,9 +170,9 @@ final class DesktopStateTests: XCTestCase {
     _ = NSApplication.shared
     let workspace = try CoreWorkspace()
     let app = DesktopApp(output: workspace.url("inventory.json"))
-    app.webRecovery.keys = ["formula:fixture"]
-    _ = app.beginPackagePreparation(requestID: "pending", operation: "update")
-    XCTAssertTrue(app.finishPreparation("pending"))
+    app.webRecovery.updateKeys = ["formula:fixture"]
+    _ = app.operation.beginPreparation(requestID: "pending", operation: "update")
+    XCTAssertTrue(app.operation.finishPreparation("pending"))
     app.sendUpdate(["kind": "error", "requestID": "pending", "message": "Fixture failure"])
     for _ in 0..<2 {
       app.webRecovery.beginRecovery()
@@ -107,29 +182,9 @@ final class DesktopStateTests: XCTestCase {
       XCTAssertEqual(events.last?["retryKeys"] as? [String], ["formula:fixture"])
       app.webRecovery.finishRecovery(retainingErrorFor: app.operation.requestID)
     }
-    app.handleUpdate(["action": "cancel"])
+    app.handleUpdate(["action": "cancel", "requestID": "pending"])
     XCTAssertNil(app.operation.requestID)
     XCTAssertTrue(app.webRecovery.replayEvents(plan: nil, requestID: nil).isEmpty)
-  }
-
-  func testNativeCancellationAcknowledgementStaleCallbacksAndRecoveryGate() throws {
-    _ = NSApplication.shared
-    let w = try CoreWorkspace(), app = DesktopApp(output:w.url("inventory.json"))
-    _ = app.beginPackagePreparation(requestID:"cancelled")
-    app.handleUpdate(["action":"cancel"])
-    XCTAssertEqual(app.operation.cancelledRequestID,"cancelled"); XCTAssertTrue(app.busy)
-    XCTAssertFalse(app.finishPreparation("cancelled")); XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID)
-    _ = app.beginPackagePreparation(requestID:"new")
-    XCTAssertFalse(app.finishPreparation("old")); XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
-    XCTAssertFalse(app.finishPackageOperation(["kind":"error"],requestID:"old"))
-    XCTAssertEqual(app.operation.requestID,"new"); XCTAssertTrue(app.busy)
-    XCTAssertTrue(app.beginPackageExecution(record:plan.record,requestID:"new"))
-    XCTAssertTrue(app.operation.isExecuting); XCTAssertTrue(app.busy)
-    XCTAssertTrue(app.finishPackageOperation(["kind":"result","packages":[]],requestID:"new"))
-    XCTAssertFalse(app.busy); XCTAssertNil(app.operation.requestID); XCTAssertNotNil(app.webRecovery.lastResult)
-    app.webRecovery.isRestoring = true; XCTAssertTrue(app.busy)
-    app.webRecovery.finishRecovery(); XCTAssertFalse(app.busy)
-    XCTAssertFalse(FileManager.default.fileExists(atPath:w.url("inventory.json").path))
   }
 
   func testDefaultInventoryLocationRemainsUnchanged() {
@@ -139,12 +194,88 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertEqual(DesktopApp().output,expected)
   }
 
+  @MainActor func testQuitApprovalTracksInstancesAndRejectsReplayedRequests() throws {
+    final class MockApp: NSRunningApplication, @unchecked Sendable {
+      let name = "Example"
+      var requests = 0
+      var acceptsQuit = true
+      override var localizedName: String? { name }
+      override var bundleIdentifier: String? { "test." + name }
+      override var processIdentifier: pid_t { 1 }
+      override var hash: Int { ObjectIdentifier(self).hashValue }
+      override func isEqual(_ object: Any?) -> Bool { self === (object as? MockApp) }
+      override func terminate() -> Bool { requests += 1; return acceptsQuit }
+    }
+    _ = NSApplication.shared
+    let desktop = DesktopApp()
+    let plan = UpgradePlan(selected: [], packages: [], excluded: [])
+    let a = MockApp(), b = MockApp(), relaunched = MockApp()
+    _ = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [a])
+    func request(_ token: String, _ apps: [MockApp]) {
+      desktop.requestAppQuit(["requestID":"check", "token":plan.token, "quitToken":token]) { _ in
+        apps.map { ($0, "cask:" + $0.name, "/" + $0.name + ".app") }
+      }
+    }
+    let first = try XCTUnwrap(desktop.operation.quitPrompt?.token)
+    request(first, [a, b])
+    let changed = try XCTUnwrap(desktop.webRecovery.pendingEvent?["quitToken"] as? String)
+    XCTAssertNotEqual(first, changed)
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example (2)"])
+    request(first, [a, b])
+    request(changed, [relaunched, b])
+    let replay = desktop.webRecovery.replayEvents(plan: desktop.operation.plan, requestID: "check")
+    XCTAssertEqual(replay.last?["runningAppsChanged"] as? Bool, true)
+    XCTAssertEqual(replay.last?["runningAppCount"] as? Int, 2)
+    let latest = try XCTUnwrap(replay.last?["quitToken"] as? String)
+    XCTAssertNotEqual(changed, latest)
+    XCTAssertEqual([a.requests,b.requests,relaunched.requests], [0,0,0])
+    request(latest, [b, relaunched])
+    request(latest, [b, relaunched])
+    XCTAssertEqual([a.requests,b.requests,relaunched.requests], [0,1,1])
+    XCTAssertEqual(Set(desktop.operation.quitRequests.keys), [b,relaunched])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "requested")
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], [])
+    XCTAssertNil(desktop.webRecovery.pendingEvent?["quitToken"])
+    XCTAssertNil(desktop.webRecovery.pendingEvent?["runningAppsChanged"])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["retryUpdateToken"] as? String, plan.token)
+
+    a.acceptsQuit = false
+    _ = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [a, b])
+    request(try XCTUnwrap(desktop.operation.quitPrompt?.token), [a, b])
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "manual")
+    XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example"])
+  }
+
+  @MainActor func testAlreadyClosedAppsReplaceRunningListAcrossRecovery() throws {
+    _ = NSApplication.shared
+    let desktop = DesktopApp()
+    let plan = UpgradePlan(selected: [], packages: [], excluded: [])
+    let prompt = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [.current])
+    desktop.webRecovery.remember(["kind": "error", "requestID": "check", "runningApps": ["Example"],
+      "quitToken": prompt.token, "retryUpdateToken": plan.token])
+    desktop.requestAppQuit(["requestID": "check", "token": plan.token, "quitToken": prompt.token]) { _ in [] }
+    XCTAssertNil(desktop.operation.quitPrompt)
+    XCTAssertTrue(desktop.operation.quitRequests.isEmpty)
+    for _ in 0..<2 {
+      desktop.webRecovery.beginRecovery()
+      let events = desktop.webRecovery.replayEvents(plan: desktop.operation.plan, requestID: "check")
+      XCTAssertEqual(events.compactMap { $0["kind"] as? String }, ["checking", "appQuitRequested"])
+      XCTAssertEqual(events.last?["quitStatus"] as? String, "closed")
+      XCTAssertEqual(events.last?["runningApps"] as? [String], [])
+      XCTAssertNil(events.last?["quitToken"])
+      XCTAssertEqual(events.last?["retryUpdateToken"] as? String, plan.token)
+      desktop.webRecovery.finishRecovery(retainingErrorFor: "check")
+    }
+  }
+
   func testReopenTargetsExpireOnCancelAndOnlySuccessfulLaunchConsumesResultAction() throws {
     _ = NSApplication.shared
     let workspace = try CoreWorkspace(), app = DesktopApp(output: workspace.url("inventory.json"))
-    app.operation.quitRequests[.current] = QuitCaskApp(
-      packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture")
-    app.handleUpdate(["action": "cancel"])
+    _ = app.operation.beginPreparation(requestID: "quit")
+    app.operation.publishPlan(plan, requestID: "quit")
+    app.operation.recordQuit(.current, target: QuitCaskApp(
+      packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture"))
+    app.handleUpdate(["action": "cancel", "requestID": "quit"])
     XCTAssertTrue(app.operation.quitRequests.isEmpty)
 
     var web = WebRecoveryState()

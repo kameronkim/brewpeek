@@ -20,9 +20,8 @@ final class UpdateQuitTests: XCTestCase {
   }
 
   private func runUpdate(_ app: DesktopApp, apps: Set<QuitCaskApp> = []) {
-    app.operation.phase = .running
-    app.operation.requestID = id
-    app.operation.updateQuit = UpdateQuit(closedApps: apps)
+    _ = app.operation.beginPreparation(requestID: id, rechecking: true)
+    XCTAssertTrue(app.operation.beginExecution(id, update: UpdateQuit(closedApps: apps)))
   }
   private func schedule(_ app: DesktopApp, reopen: Bool, request: String? = nil) {
     app.handleUpdate(["action": "scheduleQuit", "requestID": request ?? id, "reopen": reopen])
@@ -48,10 +47,11 @@ final class UpdateQuitTests: XCTestCase {
 
   func testOnlyRunningUpdateCanScheduleAndOnlyConfirmedAppChoiceIsRemembered() throws {
     let app = try desktop()
-    app.operation.phase = .running
-    app.operation.requestID = id // Other package operations use the same execution phase.
+    _ = app.operation.beginPreparation(requestID: id, rechecking: true)
+    XCTAssertTrue(app.operation.beginExecution(id)) // Other operations share this phase.
     schedule(app, reopen: false)
     XCTAssertNil(app.operation.updateQuit)
+    XCTAssertTrue(app.operation.complete(id))
     runUpdate(app, apps: [photo])
     func preferred() -> Bool? {
       app.operation.updateQuit?.prompt(requestID: id, preferences: app.preferences)["reopen"] as? Bool

@@ -1,6 +1,45 @@
 import XCTest
+@testable import BrewPeek
 
 final class UpdateActionTests: XCTestCase {
+  @MainActor func testNativeEventDeliveryOnlyForTheRunningRequest() throws {
+    let page = try WebTestPage()
+    let app = DesktopApp()
+    app.web = page.web
+    app.pageReady = true
+    try page.run("window.receiveUpdate = event => postUpdate(event); return true;")
+    _ = app.operation.beginPreparation(requestID: "active")
+    app.handleUpdate(["action": "cancel", "requestID": "old"])
+    XCTAssertTrue(app.beginPackageExecution(record: [:], requestID: "active"))
+    app.deliverPackageEvent(["kind":"progress"], requestID: "old")
+    app.deliverPackageEvent(["kind":"progress"], requestID: "active")
+    try page.wait { page.messages.values.contains { $0["kind"] as? String == "progress" } }
+    XCTAssertTrue(app.finishPackageOperation(["kind":"result","packages":[]], requestID:"active"))
+    try page.wait { page.messages.values.contains { $0["kind"] as? String == "result" } }
+    XCTAssertEqual(page.messages.values.compactMap { $0["kind"] as? String }, ["checking","started","progress","result"])
+    XCTAssertTrue(page.messages.values.allSatisfy { $0["requestID"] as? String == "active" })
+  }
+
+  func testDelayedCancellationCannotDismissTheNextConfirmation() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      inventoryRefreshState='idle';
+      const plan = token => ({token,selectedCount:1,packages:[{id:'formula:'+token,name:token,reason:'Selected',version:'1',availableVersion:'2'}]});
+      currentRequest.id='first';
+      showPlan(plan('a'),false);
+      $('cancel').click();
+      checkChanges(['formula:b']);
+      const next=currentRequest.id;
+      receiveUpdate({kind:'cancelled',requestID:'first'});
+      receiveUpdate({kind:'cancelled'});
+      receiveUpdate({kind:'plan',requestID:next,plan:plan('b')});
+      assert(next && currentRequest.id===next && updateMode==='confirming' && currentRequest.plan.token==='b','New approval still belongs to B');
+      return true;
+      """)
+    try page.wait { page.messages.values.count == 2 }
+    XCTAssertEqual(page.messages.values.first as? [String:String], ["action":"cancel","requestID":"first"])
+  }
+
   func testActivityLogCatchesUpWithoutReplacingPreviouslyDisplayedText() throws {
     let page = try WebTestPage()
     try page.run("""
@@ -25,32 +64,39 @@ final class UpdateActionTests: XCTestCase {
       """)
   }
 
-  func testResultRetryTracksCurrentInventoryAndRequestsOnlyItsRow() throws {
+  func testFailedPackagesUseInventoryActionsInsteadOfResultButtons() throws {
     let page = try WebTestPage()
     try page.run("""
-      const a = {id:'formula:a',name:'a',type:'formula',version:'1',availableVersion:'2',direct:true};
-      const b = {...a,id:'formula:b',name:'b',availableVersion:null};
-      const snapshot = {formulae:[a,b],casks:[],environment:{},taps:[]};
-      setInventory(snapshot);
+      const pkg = {id:'formula:vendor/tools/demo',name:'demo',type:'formula',direct:true,
+        version:'3',availableVersion:'4',installedVersions:['1','2','3']};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
       setRefreshState('idle');
-      receiveUpdate({kind:'result',verified:true,retryKeys:[a.id,b.id],
-        packages:[a,b].map(p=>({...p,outcome:'failed',message:'Failed',actualVersion:'1'}))});
-      const retry = id => document.querySelector('[data-retry="'+id+'"]');
-      assert(!retry(a.id).hidden && retry(b.id).hidden,'Only the outdated package offers Retry');
-      setInventory({...snapshot,formulae:[{...b,availableVersion:'3'}]});
-      assert(retry(a.id).hidden && !retry(b.id).hidden,'Refresh updates existing buttons');
-      retry(b.id).click();
+      document.querySelector('.package-button').click();
+      for (const operation of ['update','uninstall','version-cleanup']) {
+        const versions = operation === 'version-cleanup';
+        const row = {...pkg, id:versions ? pkg.id+'@1' : pkg.id, outcome:'attention',
+          actualVersion:versions ? 'Removed' : '3', message:'Review activity'};
+        receiveUpdate({kind:'result',operation,verified:true,packages:[row],refreshError:'Refresh failed'});
+        assert($('operation').textContent.includes(row.message) && !$('operation').querySelector('.issues button'),
+          operation+' keeps the error without a row action');
+        document.querySelector('[data-'+operation+']').click();
+        assert(updateMode==='checking', 'Start again from inventory');
+        receiveUpdate({kind:'error',requestID:currentRequest.id,message:'Check failed'});
+        assert($('retry-plan').hidden === (operation !== 'update'), 'Only update preparation can retry here');
+        $('cancel').click();
+      }
       return true;
       """)
-    try page.wait { page.messages.values.count == 1 }
-    XCTAssertEqual(page.messages.values.first?["keys"] as? [String], ["formula:b"])
-    XCTAssertEqual(page.messages.values.first?["action"] as? String, "prepare")
+    for action in ["prepare", "prepareUninstall", "prepareVersions"] {
+      XCTAssertEqual(try page.nextMessage(action)["keys"] as? [String], ["formula:vendor/tools/demo"])
+      try page.nextMessage("cancel")
+    }
   }
 
   func testQuitOfferPreferenceCancellationAndUpdateEndingWithOpenDialog() throws {
     let page = try WebTestPage(width: 480)
     try page.run("""
-      activeRequest='current';
+      currentRequest.id='current';
       beginProgress({packages:[{id:'cask:sample',name:'Sample'}]});
       const offer=(apps,reopen)=>receiveUpdate({kind:'offerUpdateQuit',requestID:'current',apps,reopen});
       offer(['Sample'],true);
@@ -125,33 +171,67 @@ final class UpdateActionTests: XCTestCase {
   func testQuitRequestApprovedRetryAndOrdinaryRetryKeepSeparateActions() throws {
     let page = try WebTestPage(width: 900, height: 760)
     try page.run("""
-      inventoryRefreshState='idle'; operationKind='update'; activeRequest='blocked'; requestedKeys=['cask:example'];
-      showCheckError('Close app',['Example'],'approved');
+      const pkg = {id:'cask:example',type:'cask',name:'example',version:'1',availableVersion:'2',apps:[]};
+      setInventory({formulae:[],casks:[pkg],environment:{},taps:[]});
+      inventoryRefreshState='idle'; currentRequest.kind='update'; currentRequest.id='blocked'; currentRequest.keys=[pkg.id];
+      receiveUpdate({kind:'checking'});
+      receiveUpdate({kind:'error',requestID:currentRequest.id,runningApps:['Example'],retryUpdateToken:'approved',quitToken:'first'});
       assert(!$('quit-update-apps').hidden && $('quit-update-apps').textContent==='Quit app','Single app quit request visible');
-      $('quit-update-apps').click(); return true;
+      $('quit-update-apps').dispatchEvent(new MouseEvent('click',{detail:1})); return true;
       """)
-    try page.wait { page.messages.values.count == 1 }
-    XCTAssertEqual(page.messages.values[0]["action"] as? String, "quitUpdateApps")
-    XCTAssertEqual(page.messages.values[0]["token"] as? String, "approved")
+    let quit = try page.nextMessage("quitUpdateApps")
+    XCTAssertEqual(quit["token"] as? String, "approved")
+    XCTAssertEqual(quit["quitToken"] as? String, "first")
     try page.run("""
-      receiveUpdate({kind:'appQuitRequested',requestID:activeRequest,message:'Quit requested'});
-      assert($('quit-update-apps').disabled,'No duplicate quit request');
+      const changed={kind:'error',requestID:currentRequest.id,runningApps:['Example (2)'],runningAppCount:2,
+        runningAppsChanged:true,retryUpdateToken:'approved',quitToken:'second'};
+      receiveUpdate(changed);
+      const quit=$('quit-update-apps');
+      quit.dispatchEvent(new MouseEvent('click',{detail:2}));
+      assert(!quit.disabled && quit.textContent==='Quit apps','Second click cannot approve the two new targets');
+      restoreUpdateState([{kind:'checking',operation:'update'},{...changed,retryKeys:['cask:example']}]);
+      assert($('confirm-title').textContent==='Running apps changed' && $('confirm-error').textContent.includes('Example (2)'),
+        'Recovery keeps the changed-app notice and instance count');
+      quit.click(); return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("quitUpdateApps")["quitToken"] as? String, "second")
+    try page.run("""
+      const response={kind:'appQuitRequested',requestID:currentRequest.id,retryUpdateToken:'approved',quitStatus:'requested'};
+      receiveUpdate(response);
+      assert($('confirm-title').textContent==='Quit requested' && !$('confirm-error').textContent,'Request is not a confirmed exit');
+      restoreUpdateState([{kind:'checking',operation:'update'},{...response,retryKeys:['cask:example']}]);
+      assert($('quit-update-apps').disabled && $('quit-update-apps').hidden,'No duplicate quit request');
       assert(updateMode==='check-failed','Quit request does not start update');
       $('retry-plan').click(); return true;
       """)
-    try page.wait { page.messages.values.count == 2 }
-    XCTAssertEqual(page.messages.values[1]["action"] as? String, "start")
-    XCTAssertEqual(page.messages.values[1]["token"] as? String, "approved")
-    try page.run("showCheckError('Cannot check',[],null); $('retry-plan').click(); return true;")
-    try page.wait { page.messages.values.count == 3 }
-    XCTAssertEqual(page.messages.values[2]["action"] as? String, "prepare")
-    XCTAssertEqual(page.messages.values[2]["keys"] as? [String], ["cask:example"])
+    XCTAssertEqual(try page.nextMessage("start")["token"] as? String, "approved")
+    try page.run("receiveUpdate({kind:'error',message:'Cannot check'}); $('retry-plan').click(); return true;")
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["cask:example"])
   }
+  func testAlreadyClosedAppsClearRunningRowsAndRestoreApprovedRetry() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      inventoryRefreshState='idle'; currentRequest.id='blocked';
+      receiveUpdate({kind:'checking',operation:'update'});
+      receiveUpdate({kind:'error',requestID:currentRequest.id,runningApps:['Example'],retryUpdateToken:'approved',quitToken:'quit'});
+      const response={kind:'appQuitRequested',requestID:currentRequest.id,retryUpdateToken:'approved',quitStatus:'closed'};
+      receiveUpdate({...response,quitStatus:'manual',runningApps:['Example']});
+      assert($('confirm-copy').textContent.includes('manually') && $('confirm-error').textContent.includes('Example'),'Manual close');
+      receiveUpdate(response);
+      assert($('confirm-title').textContent==='Apps closed' && !$('confirm-error').textContent,'Clear stale Running rows');
+      restoreUpdateState([{kind:'checking',operation:'update'},{...response,retryKeys:['cask:example']}]);
+      assert($('confirm-title').textContent==='Apps closed' && $('confirm-error').hidden,'Restore closed status');
+      assert($('quit-update-apps').hidden && !$('quit-update-apps').dataset.quitToken,'Retire quit permission');
+      $('retry-plan').click(); return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("start")["token"] as? String, "approved")
+  }
+
   func testVersionSelectionColumnsAndProgressCopyAcrossOperations() throws {
     let page = try WebTestPage()
     try page.run("""
       inventoryRefreshState='idle';
-      const versions={operation:'version-cleanup',token:'versions',key:'formula:demo',packages:[
+      const versions={operation:'version-cleanup',token:'versions',packages:[
         {id:'formula:demo@1',name:'demo',version:'1',removable:true,reason:'Old installed version'},
         {id:'formula:demo@2',name:'demo',version:'2',removable:false,reason:'Kept by Homebrew'}]};
       showPlan(versions,false);
@@ -172,6 +252,14 @@ final class UpdateActionTests: XCTestCase {
       assert(heads().length===3 && heads()[2].textContent==='New','Update restores third column');
       assert([...document.querySelectorAll('.confirm-table col')].every(c=>!c.hidden),'Update columns restored');
       $('confirm').close();
+      const selected = ['1','2'].map(version => ({...versions.packages[0],id:'formula:demo@'+version,version}));
+      beginProgress({...versions,packages:selected});
+      $('progress-items').open=true;
+      paintProgress();
+      const rows=[...$('progress-rows').children];
+      assert(rows.length===2 && rows.every((row,i)=>row.dataset.package===selected[i].id &&
+        row.textContent.includes('demo '+selected[i].version) &&
+        row.querySelector('.dependency-note').textContent==='Old installed version'), 'Version labels preserve the original IDs');
       beginProgress(update);
       assert($('operation-copy').hidden && !$('operation-copy').textContent,'No implementation explanation during updates');
       receiveUpdate({kind:'verifying'});

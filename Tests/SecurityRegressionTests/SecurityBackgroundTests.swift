@@ -68,7 +68,7 @@ final class SecurityBackgroundTests: XCTestCase {
     try f.wait { pid() != nil }
     let child = try XCTUnwrap(pid())
     let scan = try XCTUnwrap(f.app.security.inventory)
-    _ = f.app.beginPackagePreparation(requestID:"mutation-test")
+    _ = f.app.operation.beginPreparation(requestID:"mutation-test")
     let stopped = expectation(description: "Mutation worker can proceed after scanner exit")
     DispatchQueue.global().async {
       let allowed = f.app.authorizeMutation {
@@ -164,7 +164,7 @@ final class SecurityBackgroundTests: XCTestCase {
       try SecurityFixture.saveSnapshot(cached, to: f.workspace.inventory)
       try f.workspace.write("cancellable",""); f.start(); try f.wait { f.scans == 1 }
       let request = "failed-"+kind
-      _ = f.app.beginPackagePreparation(requestID:request)
+      _ = f.app.operation.beginPreparation(requestID:request)
       XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:request))
       XCTAssertTrue(f.app.finishPackageOperation(["kind":kind,"message":"fixture error","refreshError":"fixture refresh failed"],requestID:request))
       try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
@@ -180,7 +180,7 @@ final class SecurityBackgroundTests: XCTestCase {
 
   func testFailureBeforeScannerStartupAlsoEndsChecking() throws {
     let f = try BackgroundSecurityFixture()
-    _ = f.app.beginPackagePreparation(requestID:"before-scan")
+    _ = f.app.operation.beginPreparation(requestID:"before-scan")
     XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:"before-scan"))
     XCTAssertTrue(f.app.finishPackageOperation(["kind":"error","message":"fixture failure"],requestID:"before-scan"))
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
@@ -189,7 +189,7 @@ final class SecurityBackgroundTests: XCTestCase {
 
   func testReplacementInventoryAvoidsObsoleteInterruptionError() throws {
     let f = try BackgroundSecurityFixture(); f.start()
-    _ = f.app.beginPackagePreparation(requestID:"fresh-result")
+    _ = f.app.operation.beginPreparation(requestID:"fresh-result")
     XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:"fresh-result"))
     var fresh = f.snapshot
     fresh["snapshotID"] = UUID().uuidString; fresh["securityCheck"] = ["scope":"formulae","status":"unsupported"]

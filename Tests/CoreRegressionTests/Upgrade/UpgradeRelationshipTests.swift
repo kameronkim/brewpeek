@@ -24,6 +24,8 @@ final class UpgradeRelationshipTests: XCTestCase {
       XCTAssertTrue(explained.map(\.id) == packages.map(\.id), "explanations never change plan contents")
       return Dictionary(uniqueKeysWithValues: explained.map { ($0.id, $0.relationship) })
     }
+    let duplicate: Record = ["formulae": [formula("demo"), formula("homebrew/core/demo")]]
+    XCTAssertThrowsError(try explanations(duplicate, selected: []))
     let graph: Record = [
       "formulae": [
         formula("node", ["homebrew/core/libuv", "simdutf"]), formula("libuv"), formula("simdutf"),

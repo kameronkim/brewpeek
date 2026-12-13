@@ -129,9 +129,14 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertNil(reopened.release)
     XCTAssertNil(defaults.object(forKey: key))
 
-    reopened.check(manual: true, completed: finished)
+    // Offers from the legacy unscoped cache must wait for fresh verification.
+    defaults.set(["installedBuild": "12", "checked": Date(), "availableVersion": candidate.version,
+      "release": try PropertyListEncoder().encode(candidate)], forKey: "appVersionCheck")
+    let legacy = launch()
     XCTAssertEqual(requests, 3)
-    reply?(.available(candidate))
+    XCTAssertNil(legacy.release)
+    try XCTUnwrap(reply)(.available(candidate))
+    XCTAssertEqual(legacy.release, candidate)
     let saved = try XCTUnwrap(defaults.dictionary(forKey: key))
     let upgraded = launch("13")
     XCTAssertNil(upgraded.release)
@@ -145,7 +150,7 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(requests, 5)
     reply?(.unavailable)
     XCTAssertFalse(stale.checking)
-    XCTAssertEqual(notifications, [false, true, true, false, false])
+    XCTAssertEqual(notifications, [false, true, false, false, false])
   }
 
   @MainActor func testRefreshRetryOnlyAfterFailedVersionCheck() throws {
@@ -240,21 +245,6 @@ final class AppUpdateCheckTests: XCTestCase {
     XCTAssertEqual(testing.offerKey, "prod")
     try XCTUnwrap(late)(.current)
     XCTAssertFalse(testing.retryOnRefresh)
-  }
-
-  @MainActor func testLegacyOfferIsNotDisplayedBeforeVerification() throws {
-    let suite = UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let old = AppRelease(version: "0.6.1", build: "13", downloadable: true)
-    defaults.set(["installedBuild": "12", "checked": Date(), "availableVersion": old.version,
-      "release": try PropertyListEncoder().encode(old)], forKey: "appVersionCheck")
-    var reply: ((AppUpdateResult) -> Void)?
-    let check = AppUpdateCheck(preferences: defaults, installedBuild: "12", cacheKey: { "appVersionCheck.fixture" }) { reply = $0 }
-    check.check(manual: false) { _, _ in }
-    XCTAssertNil(check.release)
-    try XCTUnwrap(reply)(.available(old))
-    XCTAssertEqual(check.release, old)
   }
 
   @MainActor func testSparkleChecksLocalAppcastAndSelectsNewerBuild() throws {

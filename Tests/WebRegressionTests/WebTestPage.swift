@@ -3,6 +3,15 @@ import WebKit
 import XCTest
 @testable import BrewPeek
 
+extension XCTestCase {
+  func makeWebTestDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+    return directory
+  }
+}
+
 /// Hidden real WebKit page. Operation messages are captured, never sent to an app or Homebrew.
 final class WebTestPage {
   final class Messages: NSObject, WKScriptMessageHandler {
@@ -22,6 +31,7 @@ final class WebTestPage {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.userContentController.add(messages, name: "packageUpdate")
+    configuration.userContentController.add(messages, name: "revealPackage")
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let base = root.appendingPathComponent("BrewPeek/Web")
     if let notesDirectory {
@@ -35,10 +45,22 @@ final class WebTestPage {
     window.contentView = web
     web.loadFileURL(base.appendingPathComponent("index.html"), allowingReadAccessTo: base)
     try wait { !self.web.isLoading }
-    try run("if(typeof setInventory!=='function')throw Error('Inventory page did not load'); window.assert=(ok,message)=>{if(!ok)throw Error(message)}; return true;")
+    try run("""
+      if (typeof setInventory !== 'function') throw Error('Inventory page did not load');
+      window.assert = (ok, message) => { if (!ok) throw Error(message); };
+      window.waitFor = async condition => {
+        const deadline = performance.now() + 5000;
+        while (!condition()) {
+          if (performance.now() >= deadline) throw Error('Timed out waiting for ' + condition);
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      };
+      return true;
+      """)
   }
   deinit {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "packageUpdate")
+    web.configuration.userContentController.removeScriptMessageHandler(forName: "revealPackage")
     window.close()
   }
   func resize(width: CGFloat, height: CGFloat = 800) {
@@ -54,6 +76,18 @@ final class WebTestPage {
       XCTFail("WebKit callback timed out", file: file, line: line)
       throw NSError(domain: "WebTestPage", code: 1)
     }
+  }
+  private var messageIndex = 0
+  @discardableResult func nextMessage(_ action: String, file: StaticString = #filePath, line: UInt = #line) throws -> Record {
+    try wait({ messages.values.count > messageIndex }, file: file, line: line)
+    let message = messages.values[messageIndex]
+    let actual = message["action"] as? String
+    guard actual == action else {
+      XCTFail("Expected \(action), received \(actual ?? "no action")", file: file, line: line)
+      throw NSError(domain: "WebTestPage", code: 2)
+    }
+    messageIndex += 1
+    return message
   }
   @discardableResult func run(_ script: String, arguments: [String: Any] = [:]) throws -> Any {
     var result: Result<Any, Error>?

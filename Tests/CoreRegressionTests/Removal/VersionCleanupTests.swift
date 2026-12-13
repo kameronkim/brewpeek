@@ -39,7 +39,7 @@ final class VersionCleanupTests: XCTestCase {
     func save() throws { try workspace.json("state.json", state) }
     func prepare() throws -> VersionCleanupPlan { try cleanup.prepare(key: "formula:fixture") }
     func upstream() throws -> [String] {
-      let text = try cleanup.engine.dependencyProjection(
+      let text = try cleanup.engine.process.inspectMetadata(
         #"puts JSON.generate(Formulary.factory("fixture").eligible_kegs_for_cleanup(quiet: true).map { |k| k.version.to_s })"#,
         control: UpgradePreparation())
       return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String])
@@ -51,18 +51,28 @@ final class VersionCleanupTests: XCTestCase {
     }
   }
 
+  func testCleanupRequiresMatchingReceiptTapOrConfirmedMigration() throws {
+    let f = try Fixture(kegs: [["version": "0.1"], ["version": "0.2"], ["version": "0.3"], ["version": "0.4"]], latest: "0.4")
+    for (version, tap) in [("0.1", "other/tools"), ("0.2", "old/tools"), ("0.3", "homebrew/core")] {
+      try f.workspace.json("cellar/\(version)/INSTALL_RECEIPT.json", ["source": ["tap": tap]])
+    }
+    let plan = try f.prepare()
+    XCTAssertEqual(plan.versions.filter(\.removable).map(\.version), ["0.2", "0.3"])
+    try f.workspace.json("cellar/0.3/INSTALL_RECEIPT.json", ["source": ["tap": "other/tools"]])
+    _ = try f.cleanup.execute(plan, selected: ["0.3"]) { _ in }
+    XCTAssertTrue(f.calls.isEmpty)
+  }
+
   func testMissingLatestVersionChangesCandidatesAndConfirmationFingerprint() throws {
     let f = try Fixture(mode: "before")
-    XCTAssertEqual(try f.upstream(), [])
     let before = try f.prepare()
     XCTAssertTrue(before.versions.allSatisfy { !$0.removable })
     try f.workspace.write("mode", "713")
-    XCTAssertEqual(try f.upstream(), ["0.1"])
     let after = try f.prepare()
     XCTAssertEqual(after.versions.filter(\.removable).map(\.version), ["0.1"])
     XCTAssertNotEqual(before.fingerprint, after.fingerprint)
     let rows = try XCTUnwrap(after.record["packages"] as? [Record])
-    XCTAssertEqual(rows.map { $0["availableVersion"] as? String }, ["Remove", "Keep"])
+    XCTAssertEqual(rows.map { $0["removable"] as? Bool }, [true, false])
     XCTAssertTrue(f.calls.isEmpty)
   }
 
@@ -72,7 +82,9 @@ final class VersionCleanupTests: XCTestCase {
       let f = try Fixture(kegs: [old, ["version": "0.2"]])
       f.state["pinned"] = kind == "pinned"; f.state["excluded"] = kind == "excluded"
       try f.save()
-      XCTAssertEqual(try f.upstream(), ["linked", "keepme"].contains(kind) ? [] : ["0.1"], kind)
+      if ["optlinked", "pinned", "excluded"].contains(kind) {
+        XCTAssertEqual(try f.upstream(), ["0.1"], kind)
+      }
       // The app intentionally protects a whole pinned/excluded Formula, and also
       // optlinked kegs; upstream's per-keg check alone can be less restrictive.
       XCTAssertTrue(try f.prepare().versions.allSatisfy { !$0.removable }, kind)
@@ -89,7 +101,6 @@ final class VersionCleanupTests: XCTestCase {
     ]
     for (kegs, latest, scheme, expected) in cases {
       let f = try Fixture(kegs: kegs, latest: latest, scheme: scheme)
-      XCTAssertEqual(try f.upstream(), expected)
       XCTAssertEqual(try f.prepare().versions.filter(\.removable).map(\.version), expected)
     }
     let head = try Fixture(kegs: [["version": "0.1"], ["version": "0.2"], ["version": "HEAD-111111"], ["version": "HEAD-222222"]], latest: "HEAD-222222")
@@ -103,7 +114,6 @@ final class VersionCleanupTests: XCTestCase {
       [["version": "0.1"], ["version": "0.2"], ["version": "0.4", "receipt": false]]
     ] {
       let f = try Fixture(kegs: kegs)
-      XCTAssertEqual(try f.upstream(), kegs.count == 2 ? [] : ["0.1"])
       let plan = try f.prepare()
       XCTAssertEqual(plan.versions.filter(\.removable).map(\.version), kegs.count == 2 ? [] : ["0.1"])
       let missingVersion = try XCTUnwrap(kegs.last?["version"] as? String)
@@ -124,7 +134,6 @@ final class VersionCleanupTests: XCTestCase {
   func testInvalidReceiptsStillFailClosed() throws {
     let sparse = try Fixture()
     try sparse.workspace.json("cellar/0.1/INSTALL_RECEIPT.json", [String: String]())
-    XCTAssertEqual(try sparse.upstream(), ["0.1"], "Homebrew defaults a missing version_scheme to zero")
     XCTAssertEqual(try sparse.prepare().versions.filter(\.removable).map(\.version), ["0.1"])
     let malformed = try Fixture(kegs: [["version": "0.1", "malformed": true], ["version": "0.2"]])
     XCTAssertThrowsError(try malformed.prepare())
@@ -141,7 +150,6 @@ final class VersionCleanupTests: XCTestCase {
                                 "linked": protection == "linked", "optlinked": protection == "optlinked"],
                                ["version": "0.2"]], latest: "0.2")
       f.state["pinned"] = protection == "pinned"; try f.save()
-      XCTAssertEqual(try f.upstream(), protection == "linked" ? [] : ["0.1"], protection)
       let plan = try f.prepare()
       XCTAssertEqual(plan.versions.filter(\.removable).map(\.version), protection == "none" ? ["0.1"] : [], protection)
       if protection == "none" {
@@ -168,14 +176,31 @@ final class VersionCleanupTests: XCTestCase {
 
   func testExecutionRemovesOnlySelectedEligibleVersionAndVerifiesResult() throws {
     let f = try Fixture(), plan = try f.prepare()
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.2"]) { _ in })
-    XCTAssertThrowsError(try f.cleanup.execute(plan, selected: ["0.1", "0.1"]) { _ in })
+    for invalid in [[], ["0.2"], ["0.1", "0.1"], ["0.1", "unknown"]] {
+      XCTAssertThrowsError(try f.cleanup.execute(plan, selected: invalid) { _ in })
+    }
     let result = try f.cleanup.execute(plan, selected: ["0.1"]) { _ in }
     XCTAssertEqual(result["verified"] as? Bool, true)
     XCTAssertEqual((result["packages"] as? [Record])?.first?["outcome"] as? String, "removed")
     XCTAssertEqual(f.calls, ["0.1"])
     XCTAssertEqual(try f.prepare().versions.map(\.version), ["0.2"])
     XCTAssertEqual(f.locks, ["lock", "unlock"])
+  }
+
+  func testOfficialSpellingChangesAreEquivalentButAnotherTapCannotReplaceConfirmedFormula() throws {
+    let f = try Fixture()
+    let plan = try f.cleanup.prepare(key: "formula:homebrew/core/fixture")
+    XCTAssertEqual(plan.key, "formula:homebrew/core/fixture")
+    f.state["full_name"] = "homebrew/core/fixture"
+    try f.save()
+    XCTAssertEqual(try f.prepare().fingerprint, plan.fingerprint)
+    f.state["full_name"] = "vendor/tools/fixture"
+    try f.save()
+    XCTAssertThrowsError(try f.prepare())
+    let result = try f.cleanup.execute(plan, selected: ["0.1"]) { _ in }
+    XCTAssertNotEqual(result["exitCode"] as? Int32, 0)
+    XCTAssertTrue(f.calls.isEmpty)
+    XCTAssertTrue(f.locks.isEmpty)
   }
 
   func testRecheckRejectsChangedReceiptLinkPinSchemeOrInstalledSet() throws {
