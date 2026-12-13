@@ -163,14 +163,14 @@ struct HomebrewDependencyHeading {
       ? body.replacingOccurrences(of: #",\s*(?:and\s+)?|\s+and\s+"#, with: "\n", options: .regularExpression)
         .components(separatedBy: "\n")
       : [body]
-    var seen = Set<String>()
+    var seen = Set<HomebrewPackageName>()
     let names = entries.compactMap { value -> String? in
       let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
       guard let found = entry.firstMatch(in: value, range: NSRange(value.startIndex..<value.endIndex, in: value)),
         let range = Range(found.range(at: 1), in: value) else { return nil }
       let name = String(value[range])
       guard HomebrewPackageName.isValid(name),
-        seen.insert(HomebrewPackageName.formulaIdentity(name)).inserted else { return nil }
+        seen.insert(.formula(name)).inserted else { return nil }
       return name
     }
     return names.isEmpty ? nil : HomebrewDependencyHeading(parent: parent, names: names)

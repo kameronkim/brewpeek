@@ -16,6 +16,21 @@ final class UpgradePreparationTests: XCTestCase {
     XCTAssertEqual(plan.selected.count,1); XCTAssertEqual(plan.excluded,["pinned"])
   }
 
+  func testPackageIdentityPreservesStoredIDsAndOnlyNormalizesOfficialNamesOfTheSameType() throws {
+    let core = try XCTUnwrap(HomebrewPackageName(id: "formula:homebrew/core/demo"))
+    let cask = try XCTUnwrap(HomebrewPackageName(id: "cask:demo"))
+    XCTAssertEqual(core.id, "formula:homebrew/core/demo")
+    XCTAssertEqual(core, .formula("demo"))
+    XCTAssertEqual(cask.qualifiedName, "homebrew/cask/demo")
+    XCTAssertEqual(HomebrewPackageName(id: "cask:homebrew/cask/demo"), cask)
+    let distinct = ["formula:vendor/tools/demo", "cask:vendor/tools/demo", "formula:homebrew/cask/demo"]
+      .compactMap { HomebrewPackageName(id: $0) }
+    XCTAssertEqual(Set(distinct + [core, .formula("demo"), cask]).count, 5)
+    for id in ["formula:vendor/tools", ":formula:demo", "cask:", "formula:demo\n", "unknown:demo"] {
+      XCTAssertNil(HomebrewPackageName(id: id), id)
+    }
+  }
+
   func testPreviewPrefersExactIdentityAndRejectsAmbiguousShortNames() throws {
     func package(_ name: String, type: String = "formula") -> UpgradePackage {
       UpgradePackage(name: "demo", fullName: name, type: type, current: ["1"], next: "2",

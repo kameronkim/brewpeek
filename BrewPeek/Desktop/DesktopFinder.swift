@@ -3,28 +3,28 @@ import Cocoa
 /// Resolve a selection against the saved inventory. The page never supplies a file URL.
 struct FinderRequest {
   let snapshotID: String
-  let id: String
+  let package: HomebrewPackageName
   let kind: String
   let index: Int
 
   init?(_ body: Any) {
     guard let request = body as? Record,
       let snapshotID = request["snapshotID"] as? String, !snapshotID.isEmpty,
-      let id = request["id"] as? String,
+      let id = request["id"] as? String, let package = HomebrewPackageName(id: id),
       let kind = request["kind"] as? String, ["paths", "apps"].contains(kind),
       let index = request["index"] as? Int, index >= 0
     else { return nil }
     self.snapshotID = snapshotID
-    self.id = id
+    self.package = package
     self.kind = kind
     self.index = index
   }
 
   func target(in snapshot: Record) -> URL? {
-    let group = id.hasPrefix("cask:") ? "casks" : "formulae"
+    let group = package.type == "cask" ? "casks" : "formulae"
     guard snapshot["snapshotID"] as? String == snapshotID,
       let packages = snapshot[group] as? [Record],
-      let item = packages.first(where: { $0["id"] as? String == id })
+      let item = packages.first(where: { $0["id"] as? String == package.id })
     else { return nil }
     let path: String
     if kind == "apps" {

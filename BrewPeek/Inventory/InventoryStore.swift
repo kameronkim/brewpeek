@@ -25,7 +25,7 @@ enum InventoryStore {
       guard let number = schema as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
         number == 1 else { throw invalid() }
     }
-    var identities = Set<String>()
+    var identities = Set<HomebrewPackageName>()
     func optional(_ object: Record, _ name: String) -> Any? {
       guard let field = object[name], !(field is NSNull) else { return nil }
       return field
@@ -52,17 +52,22 @@ enum InventoryStore {
         guard let name = package["name"] as? String, HomebrewPackageName.isValid(name),
           package["type"] as? String == type,
           let version = package["version"] as? String, !version.isEmpty else { throw invalid() }
-        let id = try text(package, "id", fallback: type + ":" + name)
-        guard id.hasPrefix(type + ":"),
-          HomebrewPackageName.isValid(String(id.dropFirst(type.count + 1))),
-          identities.insert(id).inserted else { throw invalid() }
-        package["id"] = id
+        let identity: HomebrewPackageName
+        if let rawID = optional(package, "id") {
+          guard let id = rawID as? String, let saved = HomebrewPackageName(id: id), saved.type == type,
+            saved.matches(name: name, tap: package["tap"]) else { throw invalid() }
+          identity = saved
+        } else {
+          guard let legacy = HomebrewPackageName(type: type, name: name, fullName: nil, tap: package["tap"])
+          else { throw invalid() }
+          identity = legacy
+        }
+        guard identities.insert(identity).inserted else { throw invalid() }
+        package["id"] = identity.id
         if package["formerNoteIDs"] != nil {
-          let prefix = id.lastIndex(of: "/").map { String(id[...$0]) } ?? type + ":"
           package["formerNoteIDs"] = try strings(package, "formerNoteIDs").filter { former in
-            guard former != id, former.hasPrefix(prefix) else { return false }
-            let token = String(former.dropFirst(prefix.count))
-            return !token.contains("/") && HomebrewPackageName.isValid(token)
+            guard former != identity.id, let previous = HomebrewPackageName(id: former) else { return false }
+            return identity.sharesTap(with: previous)
           }
         }
         package["category"] = try text(package, "category", fallback: "Other")

@@ -67,7 +67,7 @@ final class UpgradeProgress {
           })
           let item = UpgradePackage(
             name: old?.name ?? name.split(separator: "/").last.map(String.init) ?? name,
-            fullName: old?.fullName ?? HomebrewPackageName.formulaIdentity(name), type: "formula",
+            fullName: old?.fullName ?? HomebrewPackageName.formula(name).normalizedName, type: "formula",
             current: old?.current ?? [], next: "", receipt: old?.receipt ?? "", apps: [],
             reason: "Detected during execution", dependencies: old?.dependencies ?? [],
             installationReceipts: old?.installationReceipts)
