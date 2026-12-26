@@ -27,7 +27,7 @@ xcrun actool "$resources/Assets.xcassets" \
   --minimum-deployment-target "$minimum_os" --app-icon AppIcon \
   --output-partial-info-plist "$staging/icon-info.plist"
 /usr/libexec/PlistBuddy -c "Merge $staging/icon-info.plist" "$app/Contents/Info.plist"
-cp BrewPeek/Web/* "$app/Contents/Resources/"
+rsync -r --exclude='.*' BrewPeek/Web/ "$app/Contents/Resources/Web/"
 cp -R "$resources"/*.lproj "$app/Contents/Resources/"
 xcrun strip -x "$app/Contents/MacOS/BrewPeek"
 xcrun strip -x "$app/Contents/MacOS/BrewPeekAskpass"

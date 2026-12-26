@@ -55,12 +55,18 @@ final class PackageOperationCoordinator {
 
   private let output: URL
   private let availabilityChanged: () -> Void
-  private let sendUpdate: (Record) -> Void
+  let sendUpdate: (Record) -> Void
 
   init(output: URL, availabilityChanged: @escaping () -> Void, sendUpdate: @escaping (Record) -> Void) {
     self.output = output
     self.availabilityChanged = availabilityChanged
     self.sendUpdate = sendUpdate
+  }
+
+  private(set) var queue = UpdateQueue() {
+    didSet {
+      if oldValue.pending.isEmpty != queue.pending.isEmpty { availabilityChanged() }
+    }
   }
 
   private(set) var phase: PackageOperationPhase = .idle
@@ -78,6 +84,34 @@ final class PackageOperationCoordinator {
   var isExecuting: Bool { phase.isExecuting }
   var hasPlan: Bool { plan != nil }
   var hasRequest: Bool { requestID != nil }
+  var hasQueuedUpdates: Bool { !queue.pending.isEmpty }
+
+  func reconcileQueue(with snapshot: Record) {
+    guard !hasRequest else { return }
+    queue.observe(snapshot)
+  }
+
+  func discardQueueForQuit() -> Bool {
+    guard !hasRequest else { return false }
+    queue.discardPending()
+    return true
+  }
+
+  func changeQueue(_ request: Record, adding: Bool, canReview: Bool) {
+    guard let key = request["key"] as? String, !key.isEmpty else { return }
+    let owner = request["owner"] as? String
+    let updating = phase == .running && requestID == owner && updateQuit?.isReopening == false
+    let reviewing = owner == nil && !hasRequest && hasQueuedUpdates
+
+    if adding {
+      let mayAdd = updating && updateQuit?.reopenBeforeQuit == nil
+        || reviewing && canReview
+      if mayAdd { queue.enqueue(key) }
+    } else if updating || reviewing {
+      queue.remove(key)
+    }
+    sendUpdate(["kind": "queueChanged", "queue": queue.record])
+  }
 
   func approvedPlan(token: String?) -> PackageOperationPlan? {
     guard phase == .idle, control == nil, let plan, plan.token == token else { return nil }
@@ -220,17 +254,34 @@ final class PackageOperationCoordinator {
     return true
   }
 
-  func beginExecution(_ id: String, update: UpdateQuit? = nil) -> Bool {
+  func beginExecution(_ id: String, plan: Record, update: UpdateQuit? = nil) -> Bool {
     guard finishPreparation(id) else { return false }
     phase = .running
     updateQuit = update
+    if update != nil { queue.started(plan["packages"] as? [Record] ?? []) }
     return true
   }
 
-  func complete(_ id: String) -> Bool {
-    guard requestID == id, phase.isMutatingHomebrew || canProceed(id) else { return false }
+  /// Only the current owner can reconcile the queue or turn an execution failure into results.
+  func complete(_ event: Record, requestID id: String, cleanupID: String? = nil) -> Record? {
+    guard requestID == id, phase.isMutatingHomebrew || canProceed(id) else { return nil }
+    let wasRunning = phase == .running
     reset()
-    return true
+
+    var completed = event
+    completed["requestID"] = id
+    guard wasRunning else { return completed }
+    queue.finished(snapshot: completed["snapshot"] as? Record)
+    guard event["kind"] as? String == "error" else { return completed }
+
+    completed["kind"] = "result"
+    completed["executionError"] = completed.removeValue(forKey: "message") ?? "Homebrew could not complete the operation."
+    completed["packages"] = [Record]()
+    if let cleanupID {
+      completed["recoveryID"] = cleanupID
+      completed["pendingCleanup"] = true
+    }
+    return completed
   }
 
   // Recovery inspects a saved task without replacing a pending confirmation.

@@ -16,17 +16,24 @@ private final class UpdateFixture {
       ["token": "sample", "installed": "1.0", "version": "2.0"],
       ["token": "self-updating", "installed": "1.0", "version": "2.0", "auto_updates": true],
     ]])
-    let brew = try w.brew(#"""
+    try w.brew(#"""
       case "$1" in
         update) test ! -f fail-update ;;
         outdated) test ! -f fail-outdated || exit 1; cat outdated.json ;;
-        info) cat info.json ;;
+        info) if test -f change-during-info; then mkdir -p Cellar/other/1; fi; cat info.json ;;
         leaves) echo alpha ;;
         tap) echo vendor/tools ;;
-        --prefix|--cellar|--caskroom) echo "$PWD/missing" ;;
+        --prefix) echo "$PWD" ;;
+        --cellar) echo "$PWD/Cellar" ;;
+        --caskroom) echo "$PWD/Caskroom" ;;
         --version) echo 'Homebrew fixture' ;;
         *) exit 99 ;;
       esac
+      """#)
+    try FileManager.default.createDirectory(at: w.url("bin"), withIntermediateDirectories: true)
+    let brew = try w.executable("bin/brew", #"""
+      #!/bin/sh
+      exec "\#(w.url("brew-fixture").path)" "$@"
       """#)
     inventory = Inventory(brew: brew)
     try w.write("outdated.json", #"{"formulae":[{"name":"alpha","current_version":"1.0_1","pinned":true},{"name":"vendor/tools/alpha","current_version":"3.0"}],"casks":[{"name":"sample","current_version":"2.0,42"}]}"#)
@@ -76,6 +83,50 @@ final class UpdateCollectionTests: XCTestCase {
     }
   }
 
+  func testCaskSizeUsesKiBAndReusesOnlyValidMeasurements() throws {
+    let f = try UpdateFixture()
+    let app = f.workspace.url("Editor.app")
+    let contents = app.appendingPathComponent("Contents")
+    let binary = contents.appendingPathComponent("MacOS/Editor")
+    try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let plist = ["CFBundleExecutable": "Editor", "CFBundleVersion": "1"]
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+      .write(to: contents.appendingPathComponent("Info.plist"))
+    try Data(repeating: 1, count: 8192).write(to: binary)
+    let artifact: Record = ["app": ["Editor.app"], "target": app.path]
+    let cask: Record = ["token": "sample", "installed": "1", "artifacts": [artifact]]
+
+    func collect(previous: Record? = nil, force: Bool = false) throws -> Record {
+      try f.inventory.collect(refreshMetadata: false, previous: previous,
+        invalidatingSizes: force ? ["cask:sample"] : [], installedInfo: ["formulae": [Record](), "casks": [cask]])
+    }
+    func application(_ snapshot: Record) throws -> Record {
+      let row = try XCTUnwrap((snapshot["casks"] as? [Record])?.first)
+      return try XCTUnwrap((row["apps"] as? [Record])?.first)
+    }
+
+    var first = try collect()
+    let installed = try application(first)
+    let path = try XCTUnwrap(installed["path"] as? String)
+    var cache = try XCTUnwrap(first["sizeCache"] as? Record)
+    var entries = try XCTUnwrap(cache["entries"] as? [String: Record])
+    let bytes = try XCTUnwrap(entries[path]?["bytes"] as? Int)
+    XCTAssertGreaterThan(bytes, 0)
+    XCTAssertEqual(installed["kib"] as? Int, bytes / 1024)
+
+    // A distinct cached value makes reuse observable without timing assumptions.
+    let marker = 1234567
+    entries[path]?["bytes"] = marker * 1024
+    cache["entries"] = entries
+    first["sizeCache"] = cache
+    XCTAssertEqual(try application(collect(previous: first))["kib"] as? Int, marker)
+    XCTAssertEqual(try application(collect(previous: first, force: true))["kib"] as? Int, bytes / 1024)
+
+    try Data(repeating: 2, count: 32768).write(to: binary)
+    let changed = try application(collect(previous: first))
+    XCTAssertNotEqual(try XCTUnwrap(changed["kib"] as? Int), marker)
+  }
+
   func testDeprecationMetadataSurvivesCollectionAndSnapshotStorage() throws {
     let f = try UpdateFixture()
     let info: Record = [
@@ -103,7 +154,7 @@ final class UpdateCollectionTests: XCTestCase {
   }
 
   func testHomebrewDecisionsKeepTapIdentitiesRevisionsAndCaskExclusions() throws {
-    let f = try UpdateFixture(), snapshot = try f.inventory.collect()
+    let f = try UpdateFixture(), snapshot = InventorySnapshot.display(try f.inventory.collect())
     let formulas = try XCTUnwrap(snapshot["formulae"] as? [Record])
     let casks = try XCTUnwrap(snapshot["casks"] as? [Record])
     XCTAssertEqual(formulas.count, 3); XCTAssertEqual(casks.count, 2)
@@ -114,8 +165,8 @@ final class UpdateCollectionTests: XCTestCase {
     let selfUpdating = try XCTUnwrap(casks.first { $0["id"] as? String == "cask:self-updating" })
     XCTAssertEqual(core["leaf"] as? Bool, true)
     XCTAssertEqual(tapped["leaf"] as? Bool, false)
-    XCTAssertEqual(core["usedBy"] as? [String], [])
-    XCTAssertEqual(tapped["usedBy"] as? [String], ["beta"])
+    XCTAssertEqual(core["usedBy"] as? [[String: String]], [])
+    XCTAssertEqual(tapped["usedBy"] as? [[String: String]], [["name": "beta", "id": "formula:beta"]])
     XCTAssertEqual(core["availableVersion"] as? String, "1.0_1")
     XCTAssertEqual(tapped["availableVersion"] as? String, "3.0")
     XCTAssertNil(beta["availableVersion"] as? String)
@@ -162,17 +213,80 @@ final class UpdateCollectionTests: XCTestCase {
 
   func testDirectCaskRequiresAnExplicitInstallationReceipt() throws {
     let fixture = try UpdateFixture()
-    let metadata = fixture.workspace.url("missing/sample/.metadata")
+    let metadata = fixture.workspace.url("Caskroom/sample/.metadata")
     try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
     let receipt = metadata.appendingPathComponent("INSTALL_RECEIPT.json")
     for (contents, expected) in [("{}", false), ("invalid", false), (#"{"installed_on_request":1}"#, false),
                                  (#"{"installed_on_request":false}"#, false), (#"{"installed_on_request":true}"#, true)] {
       try contents.write(to: receipt, atomically: true, encoding: .utf8)
-      XCTAssertEqual(Inventory.directlyRequestedCask("sample", caskroom: fixture.workspace.url("missing").path), expected)
+      XCTAssertEqual(Inventory.directlyRequestedCask("sample", caskroom: fixture.workspace.url("Caskroom").path), expected)
     }
     let casks = try XCTUnwrap(fixture.inventory.collect()["casks"] as? [Record])
     XCTAssertEqual(casks.first { $0["name"] as? String == "sample" }?["direct"] as? Bool, true)
     XCTAssertEqual(casks.first { $0["name"] as? String == "self-updating" }?["direct"] as? Bool, false)
+  }
+
+  func testOnlyLaunchCanReuseARecentSuccessfulCheck() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let first = try f.inventory.generate(output: output)
+    let id = try XCTUnwrap(first["snapshotID"] as? String)
+    let check = try XCTUnwrap(first["updateCheck"] as? Record)
+    let checked = try XCTUnwrap(ISO8601DateFormatter().date(from: try XCTUnwrap(check["lastSuccessAt"] as? String)))
+    let commands = f.workspace.commands
+    let saved = try Data(contentsOf: output)
+    let launch = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertEqual(launch["snapshotID"] as? String, id)
+    XCTAssertEqual(f.workspace.commands, commands)
+    XCTAssertEqual(try Data(contentsOf: output), saved)
+    XCTAssertNil(InventorySnapshot.display(launch)["installationFingerprint"])
+
+    for seconds in [-1, InventoryFreshness.lifetime] {
+      XCTAssertFalse(InventoryFreshness.canReuse(launch, brew: f.inventory.brew,
+        now: checked.addingTimeInterval(seconds)))
+    }
+    let manual = try f.inventory.generate(output: output)
+    XCTAssertNotEqual(manual["snapshotID"] as? String, id)
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
+  }
+
+  func testExternalChangesInvalidateReuseEvenWhenTheVersionDoesNotChange() throws {
+    let f = try UpdateFixture(), w = f.workspace, output = w.url("inventory.json")
+    for dir in ["Cellar/alpha/1.0", "Caskroom/sample/.metadata", "var/homebrew/pinned"] {
+      try FileManager.default.createDirectory(at: w.url(dir), withIntermediateDirectories: true)
+    }
+    let receipt = "Cellar/alpha/1.0/INSTALL_RECEIPT.json"
+    try w.write(receipt, "{}")
+    var latest = try f.inventory.generate(output: output)
+    for path in [receipt, "Caskroom/sample/.metadata/INSTALL_RECEIPT.json", "var/homebrew/pinned/alpha"] {
+      XCTAssertTrue(InventoryFreshness.canReuse(latest, brew: f.inventory.brew))
+      try w.write(path, #"{"installed_on_request":true}"#)
+      let next = try f.inventory.generate(output: output, reusingRecent: true)
+      XCTAssertNotEqual(next["snapshotID"] as? String, latest["snapshotID"] as? String, path)
+      latest = next
+    }
+
+    try w.write("change-during-info", "")
+    try w.remove("Cellar/alpha/1.0")
+    let changed = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertNil(changed["installationFingerprint"])
+  }
+
+  func testFailedOrPartialRefreshCannotExtendTheLaunchWindow() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let first = try f.inventory.generate(output: output)
+    let last = try XCTUnwrap((first["updateCheck"] as? Record)?["lastSuccessAt"] as? String)
+    let partial = try f.inventory.collect(refreshMetadata: false, previous: first)
+    try f.workspace.write("fail-update", "")
+    let failed = try f.inventory.generate(output: output)
+    for snapshot in [partial, failed] {
+      XCTAssertEqual((snapshot["updateCheck"] as? Record)?["lastSuccessAt"] as? String, last)
+      XCTAssertFalse(InventoryFreshness.canReuse(snapshot, brew: f.inventory.brew))
+    }
+    try f.workspace.remove("fail-update")
+    let fresh = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertTrue(InventoryFreshness.canReuse(fresh, brew: f.inventory.brew))
+    _ = try InventoryStore.beginSecurityRecheck(revision: "changed", at: output)
+    XCTAssertFalse(InventoryFreshness.canReuse(try InventoryStore.load(output), brew: f.inventory.brew))
   }
 
   func testSuccessfulEmptyCheckClearsPreviouslySavedAvailability() throws {

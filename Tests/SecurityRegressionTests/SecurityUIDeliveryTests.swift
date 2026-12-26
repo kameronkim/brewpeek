@@ -49,7 +49,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
     f.app.pageReady = true
     defer { f.app.pageReady = false }
     try page.run("setInventory(snapshot); return true;", arguments: ["snapshot": screen])
-    f.app.observeSecuritySnapshot(screen)
+    f.app.security.observe(screen)
     let saved = SecurityFixture.snapshot(id: "newer", check: old)
     try SecurityFixture.saveSnapshot(saved, to: f.workspace.inventory)
     try f.workspace.write("delay-scan", "")
@@ -103,11 +103,11 @@ final class SecurityUIDeliveryTests: XCTestCase {
       const button=document.querySelector('[data-key="formula:fixture-20"] .package-button');
       button.focus();button.scrollIntoView({block:'center'});
       await new Promise(resolve=>setTimeout(resolve,60));
-      const before={query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,expanded:[...state.expanded],scroll:window.scrollY};
+      const before={query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,detail:inspector.dataset.key,scroll:window.scrollY};
       const table=document.querySelector('.package-table'), focused=document.activeElement;
       if(!table)throw Error('Missing package table');
       old();
-      return JSON.stringify({status:brewData.securityCheck.status,oldLabel:Boolean(document.querySelector('[data-key="formula:fixture-21"] .security-label')),newLabel:Boolean(document.querySelector('[data-key="formula:fixture-20"] .security-label')),sameTable:table===document.querySelector('.package-table'),sameFocus:focused===document.activeElement,sameState:JSON.stringify(before)===JSON.stringify({query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,expanded:[...state.expanded],scroll:window.scrollY})});
+      return JSON.stringify({status:brewData.securityCheck.status,oldLabel:Boolean(document.querySelector('[data-key="formula:fixture-21"] .security-label')),newLabel:Boolean(document.querySelector('[data-key="formula:fixture-20"] .security-label')),sameTable:table===document.querySelector('.package-table'),sameFocus:focused===document.activeElement,sameState:JSON.stringify(before)===JSON.stringify({query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,detail:inspector.dataset.key,scroll:window.scrollY})});
       """#) as? String
     let data = try XCTUnwrap(result?.data(using: .utf8))
     let r = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? Record)
@@ -145,10 +145,11 @@ final class SecurityUIDeliveryTests: XCTestCase {
     let snapshot = SecurityFixture.snapshot(id: UUID().uuidString, check: old)
     let id = try XCTUnwrap(snapshot["snapshotID"] as? String)
     try SecurityFixture.saveSnapshot(snapshot, to: f.workspace.inventory)
-    f.app.observeSecuritySnapshot(snapshot)
-    f.app.web = p.web; f.app.pageReady = true; f.app.security.latest = (id, old)
-    f.app.security.generation = UUID()
-    defer { f.app.pageReady = false; f.app.cancelSecurityRefresh() }
+    let owner = f.app.security.begin(SecuritySnapshotContext(id: id))
+    XCTAssertTrue(f.app.security.complete(old, owner: owner))
+    f.app.web = p.web
+    f.app.pageReady = true
+    defer { f.app.pageReady = false; f.app.security.reset() }
     try p.run(#"""
       setInventory(snapshot);
       const apply=window.setSecurityCheck;
@@ -160,7 +161,7 @@ final class SecurityUIDeliveryTests: XCTestCase {
       };
       return true;
       """#, arguments: ["snapshot": snapshot])
-    f.app.restoreSecurityReport()
+    f.app.security.replay()
     XCTAssertEqual(try p.run("return typeof releaseOld;") as? String, "function")
     try f.workspace.write("delay-scan", "")
     f.approve(try f.requiredPlan())

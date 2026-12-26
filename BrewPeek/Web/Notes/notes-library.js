@@ -63,7 +63,7 @@ function renderNotesLibrary() {
 }
 
 window.showPackageNotes = function () {
-  if (document.querySelector('dialog[open]') || updateBusy()) return;
+  if (document.querySelector('dialog[open]:not(#package-detail)')) return;
   confirmNoteID = null;
   noteDeleteError = '';
   notesSearch.value = '';

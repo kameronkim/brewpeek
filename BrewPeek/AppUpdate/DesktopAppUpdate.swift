@@ -10,7 +10,7 @@ struct AppUpdateControls: Equatable {
 
 extension DesktopApp {
   var homebrewBlocksAppUpdate: Bool {
-    auxiliaryBusy || operation.hasRequest ||
+    backgroundWorkInProgress || operation.hasRequest || operation.hasQueuedUpdates ||
       webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty
   }
 
@@ -96,8 +96,7 @@ extension DesktopApp {
 
   func prepareForAppUpdate(_ start: @escaping () -> Void) {
     installingAppUpdate = true
-    security.pauseForRefresh()
-    securityCommands.notify(queue: .main) { [weak self] in
+    security.pause { [weak self] in
       guard let self, self.installingAppUpdate, !self.terminating else { return }
       start()
     }

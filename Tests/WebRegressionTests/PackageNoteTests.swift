@@ -15,10 +15,16 @@ final class PackageNoteTests: XCTestCase {
     try page.run("""
       const formula = (name, fullName = name) => ({id:'formula:'+fullName,name,type:'formula',version:'1'});
       const jq = formula('jq','vendor/tools/jq'), php = formula('php');
-      const library = {...formula('oniguruma'),usedBy:['jq','php']};
+      const library = {...formula('oniguruma'),usedBy:[{name:'jq',id:jq.id},{name:'php',id:php.id}]};
       const data = {formulae:[library,jq,php],casks:[{id:'cask:php',name:'php',type:'cask',version:'1',apps:[]}],taps:[],environment:{}};
       const row = id => document.querySelector('.package-row[data-key="' + id + '"]');
-      const detail = id => row(id).nextElementSibling;
+      const detail = id => {
+        if (inspector.dataset.key !== id) {
+          inspector.close();
+          row(id).querySelector('button').click();
+        }
+        return inspector;
+      };
       const entries = () => [...detail(library.id).querySelectorAll('.used-by-list li')];
       setInventory(data);
       $('scope-toggle').click();
@@ -31,11 +37,11 @@ final class PackageNoteTests: XCTestCase {
 
       const refresh = (users, parents) => setInventory({...data,formulae:[{...library,usedBy:users},...parents]});
       const other = formula('jq','other/tools/jq');
-      refresh(['other/tools/jq','vendor/tools/jq'], [jq,other]);
+      refresh([{name:'other/tools/jq',id:other.id},{name:'vendor/tools/jq',id:jq.id},{name:'jq'}], [jq,other]);
       assert(entries()[0].textContent.endsWith('Other tap') && entries()[1].textContent.endsWith('배포 <script>'), 'Two taps with the same short name keep distinct notes');
-      refresh(['jq','vendor/tools/jq'], [formula('jq'),jq]);
+      assert(entries()[2].textContent==='jq', 'A legacy label alone cannot identify the note');
+      refresh([{name:'jq',id:'formula:jq'},{name:'vendor/tools/jq',id:jq.id}], [formula('jq'),jq]);
       assert(entries()[0].textContent.endsWith('Old core note'), 'Core full name wins when a tapped formula shares its name');
-      row(jq.id).querySelector('button').click();
       const edit = text => {
         detail(jq.id).querySelector('[data-note-action="edit"]').click();
         const input = detail(jq.id).querySelector('.note-editor');
@@ -44,10 +50,12 @@ final class PackageNoteTests: XCTestCase {
       };
       const previousRow = row(library.id);
       edit('Updated note');
-      await waitFor(() => entries()[1]?.textContent.endsWith('Updated note'));
+      await waitFor(() => packageNotes.get(jq.id) === 'Updated note');
+      assert(entries()[1]?.textContent.endsWith('Updated note'), 'Refreshed Used by note');
       assert(row(library.id) === previousRow, 'Saving preserves the existing package rows');
       edit('');
-      await waitFor(() => entries()[1]?.textContent === 'vendor/tools/jq');
+      await waitFor(() => !packageNotes.has(jq.id));
+      assert(entries()[1]?.textContent === 'vendor/tools/jq', 'Cleared Used by note');
       refresh([], []);
       assert(!detail(library.id).querySelector('.used-by-list') &&
         [...detail(library.id).querySelectorAll('dt')].find(dt=>dt.textContent.startsWith('USED BY')).nextElementSibling.textContent === '—',
@@ -171,14 +179,15 @@ final class PackageNoteTests: XCTestCase {
       await loadPackageNotes();
       for (const row of document.querySelectorAll('.package-row')) {
         row.querySelector('button').click();
-        const detail = row.nextElementSibling;
+        const detail = inspector;
         detail.querySelector('[data-note-action="edit"]').click();
         const editor = detail.querySelector('.note-editor');
         editor.value = row.dataset.key.startsWith('formula:') ? '초안 <clip>' : 'Saved cask';
         editor.dispatchEvent(new Event('input', {bubbles:true}));
+        if (row.dataset.key === 'cask:demo') inspector.querySelector('[data-note-action="save"]').click();
+        inspector.close();
       }
-      document.querySelector('#formula .package-button').click();
-      document.querySelector('#cask [data-note-action="save"]').click();
+      openPackage(data.formulae[0].id);
       return data;
       """)
     var done = false
@@ -193,11 +202,11 @@ final class PackageNoteTests: XCTestCase {
       setInventory(data, {relaunchView:saved});
       await loadPackageNotes();
       setInventory(data);
-      const editor = document.querySelector('#formula .note-editor');
+      const editor = inspector.querySelector('.note-editor');
       assert(editor.value === '초안 <clip>' && !editor.readOnly && !document.querySelector('clip'), 'Editable escaped draft');
-      assert(!document.querySelector('#cask .note-editor'), 'Completed save stays saved');
-      document.querySelector('#formula [data-note-action="cancel"]').click();
-      assert(document.querySelector('#formula .note-value').textContent === 'Original', 'Cancel keeps original');
+      assert(!noteDrafts.has('cask:demo'), 'Completed save stays saved');
+      inspector.querySelector('[data-note-action="cancel"]').click();
+      assert(inspector.querySelector('.note-value').textContent === 'Original', 'Cancel keeps original');
       return true;
       """, arguments: ["data":data, "saved":saved])
     XCTAssertEqual(try store.read()[formula], "Original")
@@ -276,7 +285,9 @@ final class PackageNoteTests: XCTestCase {
       editor.dispatchEvent(new Event('input',{bubbles:true}));
       setInventory({...data,formulae:[first,late]});
       assert(noteDrafts.get(first.id).text==='new','Do not replay edits already restored');
-      assert(noteDrafts.get(late.id).text==='pending' && document.querySelectorAll('.note-editor').length===2,
+      inspector.close();
+      openPackage(late.id);
+      assert(noteDrafts.get(late.id).text==='pending' && inspector.querySelector('.note-editor').value==='pending',
         'Restore a late package with its editor');
       setInventory({...data,formulae:[first,late,absent]});
       assert(!noteDrafts.has(absent.id),'Missing drafts expire after the first fresh inventory');
@@ -317,7 +328,7 @@ final class PackageNoteTests: XCTestCase {
       const data = {formulae:[formula], casks:[cask], environment:{}, taps:[]};
       setInventory(data);
       await waitFor(() => notesReady);
-      const row = () => document.querySelector('#formula .package-row');
+      const row = () => document.querySelector('.package-row[data-key="formula:vendor/tools/demo"]');
       """
     do {
       let page = try WebTestPage(notesDirectory: directory)
@@ -349,7 +360,7 @@ final class PackageNoteTests: XCTestCase {
     try reopened.run(inventory + """
       assert(row().querySelector('.personal-note').textContent === '영상 <clip>', 'Load from disk');
       row().querySelector('button').click();
-      assert(row().nextElementSibling.textContent.includes('Original description'), 'Original description in details');
+      assert(inspector.textContent.includes('Original description'), 'Original description in details');
       document.querySelector('[data-note-action="edit"]').click();
       document.querySelector('[data-note-action="cancel"]').click();
       assert(packageNotes.get(formula.id) === '영상 <clip>', 'Cancel keeps saved text');

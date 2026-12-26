@@ -10,10 +10,15 @@ final class FinderTests: XCTestCase {
       const app = {id:'cask:demo',name:'demo',type:'cask',direct:true,version:'1',
         paths:['/Caskroom/demo'],apps:[{path:'/Applications/A & <B>.app'}]};
       setInventory({snapshotID:'snap',formulae:[pkg],casks:[app],taps:[],environment:{}});
-      document.querySelectorAll('.package-button').forEach(b=>b.click());
-      const links = document.querySelectorAll('[data-reveal]');
-      assert(links.length===4 && links[3].textContent==='/Applications/A & <B>.app','One button per escaped path');
-      links[1].click(); links[2].click(); links[3].click();
+      openPackage(pkg.id);
+      const paths = inspector.querySelectorAll('[data-reveal]');
+      assert(paths.length===2, 'Each installed path has a Finder button');
+      paths[1].click();
+      inspector.close();
+      openPackage(app.id);
+      const links = inspector.querySelectorAll('[data-reveal]');
+      assert(links.length===2 && links[1].textContent==='/Applications/A & <B>.app','Escaped app path');
+      links[0].click(); links[1].click();
       return true;
       """)
     try page.wait { page.messages.values.count == 3 }

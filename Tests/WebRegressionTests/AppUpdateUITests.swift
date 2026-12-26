@@ -64,7 +64,7 @@ final class AppUpdateUITests: XCTestCase {
     for width in [480, 768, 1100] {
       let page = try WebTestPage(width: CGFloat(width))
       let positions = try XCTUnwrap(try page.run("""
-        const tops = () => ['.brand', 'h1', '#overview', '.toolbar'].map(
+        const tops = () => ['.brand', '#overview', '#search'].map(
           selector => document.querySelector(selector).getBoundingClientRect().top);
         const states = [
           [null], ['0.6.1'], ['0.6.1', '13', true],
@@ -127,12 +127,10 @@ final class AppUpdateUITests: XCTestCase {
     app.operation.publishPlan(.update(UpgradePlan(selected: [], packages: [], excluded: [])), requestID: "preview")
     try verifyBlocked(true)
     _ = app.operation.beginPreparation(requestID: "confirmed", rechecking: true)
-    XCTAssertTrue(app.operation.beginExecution("confirmed"))
+    XCTAssertTrue(app.operation.beginExecution("confirmed", plan: [:]))
     try verifyBlocked(true)
-    XCTAssertTrue(app.operation.complete("confirmed"))
-    app.security.inventory = Inventory(brew: "/usr/bin/false")
+    XCTAssertNotNil(app.operation.complete(["kind": "result"], requestID: "confirmed"))
     try verifyBlocked(false)
-    app.security.inventory = nil
     app.openingApps.insert("cask:demo")
     try verifyBlocked(true)
     app.openingApps.removeAll()
@@ -156,10 +154,9 @@ final class AppUpdateUITests: XCTestCase {
     try page.run("$('app-update-install').click(); return true;")
     XCTAssertEqual(page.messages.values.count, 1)
     app.recoveryChecked = true
-    let loadID = UUID()
-    app.reportLoadID = loadID
+    let loadID = app.inventoryRefresh.beginLoad()
     app.finishAppUpdate(offerAction: .keep)
-    XCTAssertEqual(app.reportLoadID, loadID, "Cancellation must not reload the inventory")
+    XCTAssertEqual(app.inventoryRefresh.loadID, loadID, "Cancellation must not reload the inventory")
     try verifyBlocked(false)
 
     // Both feeds offer the same release. Only the newly displayed offer can be approved.
@@ -193,7 +190,8 @@ final class AppUpdateUITests: XCTestCase {
       }));
       const data = {formulae,casks:[],taps:[],environment:{}};
       setInventory(data);
-      document.querySelector('[data-filter="formula"]').click();
+      $('package-type').value = 'formula';
+      $('package-type').dispatchEvent(new Event('change'));
       document.querySelector('[data-scope="all"]').click();
       $('category').value = 'Tools';
       $('category').dispatchEvent(new Event('change'));
@@ -201,16 +199,15 @@ final class AppUpdateUITests: XCTestCase {
       $('search').dispatchEvent(new Event('input'));
       document.querySelector('[data-sort="version"]').click();
       document.querySelector('[data-sort="version"]').click();
-      document.querySelector('.package-button').click();
       const rows = [...document.querySelectorAll('.package-row')];
       rows.at(-1).querySelector('.package-button').focus();
       scrollTo(0, document.body.scrollHeight);
       const limited = (await captureRelaunchView()).anchors;
       assert(limited.length === 3 && limited.every((a,i) => a.key === rows.at(-1-i).dataset.key),
         'At the last row, fall back to preceding rows');
-      assert(captureInventoryView().anchors.length === rows.length, 'Refresh keeps all fallback rows');
       document.activeElement.blur();
       scrollTo(0, 900);
+      rows[16].querySelector('.package-button').click();
       return data;
       """)
     func capture() throws {
@@ -228,9 +225,11 @@ final class AppUpdateUITests: XCTestCase {
     try next.run("""
       setInventory(data, {relaunchView:saved});
       assert($('search').value === 'tool' && state.query === 'tool', 'Search');
-      assert(state.filter === 'formula' && state.scope === 'all' && $('category').value === 'Tools', 'Filters');
+      assert(state.type === 'formula' && state.filter === 'all' && state.scope === 'all' && $('category').value === 'Tools', 'Filters');
       assert(state.sort === 'version' && state.direction === 'desc', 'Sort');
-      assert(document.querySelector('.package-button').getAttribute('aria-expanded') === 'true', 'Details');
+      assert(inspector.open && inspector.dataset.key === saved.expanded[0], 'Details reopen on the same package');
+      inspector.close();
+      await waitFor(() => !popupScroll);
       assert(saved.y > 0 && Math.abs(scrollY - saved.y) <= 1, 'Reading position');
       $('search').value = '';
       $('search').dispatchEvent(new Event('input'));
@@ -241,7 +240,7 @@ final class AppUpdateUITests: XCTestCase {
   }
 
   func testRelaunchPositionWaitsForFilteredRowsUnlessUserNavigates() throws {
-    for scenario in ["notes", "security", "both", "scroll", "modifier", "page"] {
+    for scenario in ["notes", "security", "both", "scroll", "modifier", "page", "searchArrow"] {
       let page = try WebTestPage()
       try page.run("""
         const formulae = Array.from({length:100}, (_,i) => ({
@@ -251,13 +250,23 @@ final class AppUpdateUITests: XCTestCase {
         const data = {formulae,casks:[],environment:{},taps:[],snapshotID:'test',
           securityCheck:security ? {status:'checking'} : null};
         const saved = {query:scenario==='security'?'':'topic',filter:security?'security':'all',
-          y:3500,anchors:[{key:'formula:tool50',top:250}]};
+          selectedPackageID:'formula:tool50',y:3500,anchors:[{key:'formula:tool50',top:250}]};
+        if (scenario==='searchArrow') {
+          for (const p of formulae.slice(0,3)) p.description='topic';
+        }
         setInventory(data,{relaunchView:saved});
+        if (scenario==='searchArrow') {
+          $('search').focus({preventScroll:true});
+          $('search').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          assert(selectedPackageID==='formula:tool1','Navigate the partial search results');
+        }
         if (scenario==='modifier' || scenario==='page') {
           const key = scenario==='page' ? 'PageDown' : 'Shift';
           document.body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
         }
         if (scenario==='scroll') {
+          // An empty filtered list fits in the new compact view, so signal the scroll intent.
+          document.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }));
           scrollTo(0,0);
           await new Promise(resolve=>setTimeout(resolve,80));
         }
@@ -271,6 +280,12 @@ final class AppUpdateUITests: XCTestCase {
           refreshPackageNotes();
         }
         const target = document.querySelector('[data-key="formula:tool50"]');
+        if (scenario==='searchArrow') {
+          assert(selectedPackageID==='formula:tool1' && scrollY===0,'Late notes respect navigation from search');
+          return true;
+        }
+        assert(target.classList.contains('selected') === !['scroll','page'].includes(scenario),
+          'Restore cursor only when navigation has not superseded it: '+scenario);
         assert(target && (scenario==='scroll' ? scrollY===0 : scenario==='page' ? scrollY<1000 :
           Math.abs(target.getBoundingClientRect().top-250)<2), scenario);
         return true;

@@ -31,108 +31,136 @@
   </head>
   <body>
     <main>
-      <header>
-        <div class="mast">
-          <div class="brand">BREWPEEK</div>
-          <a id="app-current-version" hidden></a>
-          <span id="app-update-version" role="status" hidden><a id="app-release-notes"></a></span>
-          <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
-        </div>
-        <div class="heading">
-          <h1>Installed packages.<br /><span>At a glance.</span></h1>
-        </div>
-      </header>
-      <section class="overview" aria-label="Installation overview" id="overview"></section>
-      <div class="note">
-        <span id="overview-note"></span>
-        <button id="security-filter" data-filter="security" aria-pressed="false" hidden>Security review</button>
-      </div>
       <div class="toolbar">
-        <div class="search-line">
-          <label class="searchbox"
-            ><span class="search-symbol" aria-hidden="true">⌕</span
-            ><span class="sr-only">Search packages</span
-            ><input
-              id="search"
-              type="search"
-              aria-label="Search packages"
-              autocomplete="off"
-              placeholder="Search packages..." /></label
-          ><label class="sr-only" for="category">Category</label
-          ><select id="category">
-            <option value="all">All categories</option>
-          </select>
-          <div id="scope-picker">
-            <span id="scope-title" class="sr-only">Package scope</span>
-            <button id="scope-toggle" type="button" aria-haspopup="menu" aria-controls="scope-menu"
-              aria-expanded="false" aria-labelledby="scope-title scope-toggle">Direct</button>
-            <div id="scope-menu" role="menu" aria-labelledby="scope-title" hidden>
-              <button type="button" role="menuitemradio" data-scope="all" aria-checked="false" tabindex="-1">All</button>
-              <button type="button" role="menuitemradio" data-scope="direct" aria-checked="true" tabindex="-1">Direct</button>
-              <button type="button" role="menuitemradio" data-scope="leaf" aria-checked="false" tabindex="-1">Leaf</button>
-              <button type="button" role="menuitemradio" data-scope="dependency" aria-checked="false" tabindex="-1">Dependency</button>
-            </div>
+        <header>
+          <div class="mast">
+            <h1 class="brand">
+              <svg aria-hidden="true" viewBox="0 0 28 28" fill="currentColor">
+                <path d="M1 8 14 1 27 8 14 15Z M1 14 4.5 12 14 17 23.5 12 27 14 14 21Z M1 20 4.5 18 14 23 23.5 18 27 20 14 27Z"/>
+              </svg>BrewPeek
+            </h1>
+            <a id="app-current-version" hidden></a>
+            <span id="app-update-version" role="status" hidden><a id="app-release-notes"></a></span>
+            <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
           </div>
-        </div>
+          <span id="footer-updated"></span>
+          <button id="refresh" type="button" title="Refresh (⌘R)" aria-label="Refresh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 4v6h-6M20 10a8 8 0 1 0-2 8"/>
+            </svg>
+          </button>
+          <button id="show-environment" aria-label="Environment" title="Environment" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+            </svg>
+          </button>
+        </header>
+        <section class="overview" aria-label="Installation overview">
+          <div id="overview"></div>
+          <button id="security-filter" data-filter="security" aria-pressed="false" hidden>Security review</button>
+          <span id="overview-note"></span>
+        </section>
+        <p id="inventory-warning" role="status" hidden></p>
+        <label class="searchbox">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <input id="search" type="search" aria-label="Search packages and notes" autocomplete="off"
+            placeholder="Search packages or notes…" />
+          <kbd>⌘ F</kbd>
+        </label>
         <div class="filter-line">
-          <div class="segments" role="group" aria-label="Package filters">
-            <button data-filter="all" aria-pressed="true">All</button
-            ><button id="updates-filter" data-filter="updates" aria-pressed="false" hidden>
-              Updates</button
-            ><button data-filter="formula" aria-pressed="false">Formula</button
-            ><button data-filter="cask" aria-pressed="false">Cask</button>
+          <nav class="segments" aria-label="Package views">
+            <button id="updates-filter" data-filter="updates" aria-pressed="false" hidden>Updates</button>
+            <button id="library-filter" data-filter="all" aria-pressed="true">Library</button>
+            <button id="notes-filter" data-filter="notes" aria-pressed="false">Notes</button>
+          </nav>
+          <div class="filters">
+            <select id="package-type" aria-label="Package type">
+              <option value="all">All types</option>
+              <option value="formula">Formula</option>
+              <option value="cask">Cask</option>
+            </select>
+            <select id="category" aria-label="Category"><option value="all">All categories</option></select>
+            <div id="scope-picker">
+              <span id="scope-title" class="sr-only">Package scope</span>
+              <button id="scope-toggle" type="button" aria-haspopup="menu" aria-controls="scope-menu"
+                aria-expanded="false" aria-labelledby="scope-title scope-toggle">Direct</button>
+              <div id="scope-menu" role="menu" aria-labelledby="scope-title" hidden>
+                <button type="button" role="menuitemradio" data-scope="all" aria-checked="false" tabindex="-1">All</button>
+                <button type="button" role="menuitemradio" data-scope="direct" aria-checked="true" tabindex="-1">Direct</button>
+                <button type="button" role="menuitemradio" data-scope="leaf" aria-checked="false" tabindex="-1">Leaf</button>
+                <button type="button" role="menuitemradio" data-scope="dependency" aria-checked="false" tabindex="-1">Dependency</button>
+              </div>
+            </div>
+            <select id="sort" aria-label="Sort by">
+              <option value="name">Name</option>
+              <option value="version">Installed</option>
+              <option value="availableVersion">Available</option>
+              <option value="status">Status</option>
+            </select>
+            <button id="direction" aria-label="Reverse sort order">↑</button>
+            <button id="manage-notes" hidden>Manage notes</button>
           </div>
-          <div class="filter-actions">
-            <span id="results" role="status" aria-live="polite"></span
-            ><button id="refresh" type="button" title="Refresh (⌘R)" aria-label="Refresh">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M20 4v6h-6M20 10a8 8 0 1 0-2 8" /></svg
-              ><span>Refresh</span>
-            </button>
-          </div>
+          <button class="update-btn bulk" id="update-all" title="Review all updates (⌘↩)" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 2v13m-6-6 6 6 6-6M4 15v5h16v-5"/>
+            </svg>Update all
+          </button>
         </div>
+        <span id="results" class="sr-only" role="status"></span>
       </div>
-      <div id="operation-anchor" hidden></div>
+      <div id="packages" tabindex="-1" role="region" aria-label="Package list" aria-describedby="list-keys">
+        <span id="list-keys" class="sr-only">Tab switches views. Use arrows or Page Up and Page Down to move,
+          Space for details, Enter for the row action, and Escape to return to search.</span>
+        <div id="package-list"></div>
+        <dialog id="package-detail" aria-labelledby="package-title">
+          <div class="dialog-heading">
+            <h2 id="package-title" tabindex="-1" autofocus></h2>
+            <button class="close" aria-label="Close package details">×</button>
+          </div>
+          <div id="package-fields"></div>
+          <div class="detail-actions"></div>
+        </dialog>
+      </div>
       <section id="operation-summary" aria-label="Package operation" aria-live="polite" hidden></section>
-      <div id="operation" aria-live="polite"></div>
-      <div id="packages"></div>
-      <section class="section environment-panel" id="environment">
-        <h2>Environment</h2>
-        <dl class="env" id="env"></dl>
-        <div class="environment-taps" id="environment-taps" hidden>
-          <h3>Additional taps <span class="count" id="tap-count"></span></h3>
-          <div id="taps-list"></div>
-        </div>
-      </section>
-      <footer>
-        <a
-          id="project-link"
-          href="https://github.com/kameronkim/brewpeek"
-          aria-label="BrewPeek GitHub repository"
-          ><span>GitHub</span
-          ><svg
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 12 12 4M4 4h8v8" /></svg></a
-        ><span id="footer-updated"></span>
-      </footer>
-      <noscript><p>Enable JavaScript to view installed packages.</p></noscript>
     </main>
-    <script src="inventory.js"></script>
+    <dialog id="environment" aria-labelledby="environment-title">
+      <div class="dialog-heading">
+        <h2 id="environment-title">Environment</h2>
+        <button class="close" aria-label="Close environment">×</button>
+      </div>
+      <dl class="env" id="env"></dl>
+      <div class="environment-taps" id="environment-taps" hidden>
+        <h3>Additional taps <span class="count" id="tap-count"></span></h3>
+        <div id="taps-list"></div>
+      </div>
+      <a
+        id="project-link"
+        href="https://github.com/kameronkim/brewpeek"
+        aria-label="BrewPeek GitHub repository"
+        ><span>GitHub</span
+        ><svg
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 12 12 4M4 4h8v8" /></svg></a>
+    </dialog>
+    <dialog id="operation-panel" aria-labelledby="operation-heading">
+      <div class="dialog-heading">
+        <h2 id="operation-heading">Package operation</h2>
+        <button class="close" aria-label="Close operation details">×</button>
+      </div>
+      <div id="operation"></div>
+      <div id="queue-list" hidden></div>
+    </dialog>
+    <script src="Inventory/inventory.js"></script>
     <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
       <div class="confirm-heading">
         <div class="eyebrow">PACKAGE UPDATE</div>
@@ -193,11 +221,16 @@
         <button id="notes-done" class="subtle-btn">Done</button>
       </div>
     </dialog>
-    <script src="inventory-ui.js"></script>
-    <script src="operation-progress.js"></script>
-    <script src="updates.js"></script>
-    <script src="operation-dialog.js"></script>
-    <script src="notes-library.js"></script>
-    <script src="package-notes.js"></script>
+    <script src="Inventory/security.js"></script>
+    <script src="Inventory/inventory-ui.js"></script>
+    <script src="Inventory/inventory-position.js"></script>
+    <script src="Inventory/package-navigation.js"></script>
+    <script src="Inventory/package-detail.js"></script>
+    <script src="Operations/update-queue.js"></script>
+    <script src="Operations/operation-progress.js"></script>
+    <script src="Operations/updates.js"></script>
+    <script src="Operations/operation-dialog.js"></script>
+    <script src="Notes/notes-library.js"></script>
+    <script src="Notes/package-notes.js"></script>
   </body>
 </html>

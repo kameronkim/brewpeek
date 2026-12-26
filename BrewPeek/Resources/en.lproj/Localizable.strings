@@ -7,6 +7,8 @@
 "Loading Homebrew information…" = "Loading Homebrew information…";
 "Remove BrewPeek…" = "Remove BrewPeek…";
 "Quit BrewPeek" = "Quit BrewPeek";
+"Quit and clear queued updates?" = "Quit and clear queued updates?";
+"Queued updates will not run." = "Queued updates will not run.";
 "Edit" = "Edit";
 "Undo" = "Undo";
 "Cut" = "Cut";

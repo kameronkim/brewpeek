@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -18,48 +17,26 @@ enum InventorySizes {
   }
   enum ScanError: Error { case directoryHardLinks }
 
-  private static func fileState(_ path: String) -> [Int64]? {
-    var info = stat()
-    guard lstat(path, &info) == 0 else { return nil }
-    return [
-      Int64(info.st_dev), Int64(bitPattern: info.st_ino), Int64(info.st_mode),
-      info.st_size, Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec),
-      Int64(info.st_ctimespec.tv_sec), Int64(info.st_ctimespec.tv_nsec),
-    ]
-  }
-  private static let hexDigits = Array("0123456789abcdef".utf8)
-
-  private static func digest(_ object: Any) -> String? {
-    guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-    else { return nil }
-    var bytes: [UInt8] = []
-    bytes.reserveCapacity(64)
-    for byte in SHA256.hash(data: data) {
-      bytes.append(hexDigits[Int(byte >> 4)])
-      bytes.append(hexDigits[Int(byte & 0x0f)])
-    }
-    return String(decoding: bytes, as: UTF8.self)
-  }
   private static func signature(_ request: InventorySizeRequest) -> String? {
-    guard let state = fileState(request.path) else { return nil }
-    var files: Record = [".": state]
-    if state[2] & Int64(S_IFMT) == Int64(S_IFDIR) {
+    guard let state = InventoryFingerprint.FileState(request.path) else { return nil }
+    var files: Record = [".": state.fields]
+    if state.kind == .directory {
       guard let children = try? FileManager.default.contentsOfDirectory(atPath: request.path)
       else { return nil }
       for name in children {
-        guard let child = fileState(request.path + "/" + name) else { return nil }
-        files[name] = child
+        guard let child = InventoryFingerprint.FileState(request.path + "/" + name) else { return nil }
+        files[name] = child.fields
       }
     }
     // App self-updates can change files below Contents without changing the bundle root.
     for relative in request.watchedPaths {
       let url = URL(fileURLWithPath: request.path).appendingPathComponent(relative)
-      guard let watched = fileState(url.path),
-        let resolved = fileState(url.resolvingSymlinksInPath().path)
+      guard let watched = InventoryFingerprint.FileState(url.path),
+        let resolved = InventoryFingerprint.FileState(url.resolvingSymlinksInPath().path)
       else { return nil }
-      files[relative] = [watched, resolved]
+      files[relative] = [watched.fields, resolved.fields]
     }
-    return digest(["metadata": request.metadata, "files": files])
+    return InventoryFingerprint.digest(["metadata": request.metadata, "files": files])
   }
 
   private static func contains(_ parent: String, _ child: String) -> Bool {
@@ -100,7 +77,7 @@ enum InventorySizes {
     for path in paths {
       let members = Self.members(of: path, in: paths)
       if let stamp = own[path], members.allSatisfy({ own[$0] != nil }) {
-        signatures[path] = digest([
+        signatures[path] = InventoryFingerprint.digest([
           "self": stamp,
           "members": Dictionary(
             uniqueKeysWithValues:
@@ -170,10 +147,7 @@ enum InventorySizes {
     Int]
   {
     let targets = Set(paths)
-    let directories = targets.filter { path in
-      var info = stat()
-      return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
-    }
+    let directories = targets.filter { InventoryFingerprint.FileState($0)?.kind == .directory }
     // Unreached targets (for example, below a symlink) get their own physical walk.
     let roots = measurementOrder(targets: targets, directories: directories)
     var result: [String: Int] = [:]

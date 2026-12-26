@@ -23,7 +23,7 @@ final class TrustTestFixture {
     try w.write("reference","vendor/tools")
     app = DesktopApp(output:w.inventory); app.recoveryChecked = true
   }
-  deinit { app.cancelSecurityRefresh(); app.operation.control?.cancelAndWait() }
+  deinit { app.security.reset(); app.operation.control?.cancelAndWait() }
   var commands:[[String]] {
     let log = (try? String(contentsOf:workspace.root.appendingPathComponent("commands"),encoding:.utf8)) ?? ""
     return log.split(separator:"\n").compactMap { try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [String] }

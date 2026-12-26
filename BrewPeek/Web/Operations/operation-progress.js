@@ -1,3 +1,62 @@
+function clearOperationSummary() {
+  $('operation-summary').replaceChildren();
+  $('operation-summary').hidden = true;
+  $('operation-panel').close();
+  updateOperationSummaryHeight();
+}
+function updateOperationSummaryHeight() {
+  const summary = $('operation-summary');
+  document.documentElement.style.setProperty(
+    '--operation-summary-height', summary.hidden ? '0px' : `${summary.getBoundingClientRect().height}px`
+  );
+}
+new ResizeObserver(updateOperationSummaryHeight).observe($('operation-summary'));
+function renderOperationSummary(phase, title, running) {
+  const summary = $('operation-summary');
+  const heading = document.createElement('div');
+  heading.className = 'operation-summary-heading';
+  heading.innerHTML = `<h3>${running ? '<span class="pulse"></span>' : ''}<span${running ? ' id="operation-title"' : ''}>${esc(title)}</span></h3>`;
+  const actions = document.createElement('div');
+  actions.className = 'operation-summary-actions';
+  if (running) {
+    const processed = document.createElement('span');
+    processed.id = 'processed';
+    processed.className = 'operation-summary-count';
+    actions.append(processed);
+  }
+  const view = document.createElement('button');
+  view.className = 'subtle-btn';
+  view.id = 'operation-view';
+  view.textContent = running ? 'View progress' : 'View results';
+  view.onclick = () => {
+    const details = document.querySelector('#operation details:not([hidden])');
+    if (details) details.open = true;
+    lockBackground();
+    $('operation-panel').showModal();
+  };
+  const review = document.createElement('button');
+  review.id = 'queue-review';
+  review.className = 'subtle-btn';
+  review.onclick = reviewQueuedUpdates;
+  actions.append(review, view);
+  if (!running) {
+    const dismiss = document.createElement('button');
+    dismiss.className = 'subtle-btn';
+    dismiss.id = 'dismiss';
+    dismiss.textContent = 'Close results';
+    actions.append(dismiss);
+  }
+  summary.replaceChildren(heading, actions);
+  summary.hidden = false;
+  $('operation-heading').textContent = phase;
+  syncQueueSummary();
+  updateOperationSummaryHeight();
+}
+
+function isRemovalOperation(kind) {
+  return ['uninstall', 'cleanup', 'version-cleanup'].includes(kind);
+}
+
 const activityByteLimit = 1_000_000;
 const activityEncoder = new TextEncoder();
 const activityDecoder = new TextDecoder();
@@ -40,6 +99,8 @@ function clearProgressData() {
   activitySizes = [];
   activityBytes = 0;
   activityDirty = false;
+  quitScheduled = false;
+  runningUpdates.clear();
   progressPackages = [];
   progressStates = {};
   processedPackages = 0;
@@ -51,11 +112,14 @@ function beginProgress(plan) {
   progressPackages = currentRequest.kind === 'version-cleanup'
     ? plan.packages.map(p => ({ ...p, name: p.name + ' ' + p.version }))
     : plan.packages;
+  updateRunningPackages(progressPackages);
   setUpdateMode('running');
   const config = operationConfig[currentRequest.kind];
   $('operation').innerHTML =
     `<section class="operation" data-operation="${currentRequest.kind}"><p id="operation-copy"${config.progressCopy ? '' : ' hidden'}>${config.progressCopy || ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;
-  const title = currentRequest.kind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` : config.progressTitle;
+  const title = currentRequest.kind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` :
+    currentRequest.kind === 'update' && currentRequest.keys.length === 1 && packagesByID.has(currentRequest.keys[0])
+      ? `Updating ${packagesByID.get(currentRequest.keys[0]).name}` : config.progressTitle;
   renderOperationSummary(config.phase, title, true);
   if (currentRequest.kind === 'update') {
     const status = document.createElement('div');
@@ -68,7 +132,6 @@ function beginProgress(plan) {
   $('progress-items').ontoggle = () => paintProgress();
   $('progress-log').ontoggle = paintActivity;
   paintProgress(0);
-  scrollOperationIntoView();
 }
 function setProgressText(element, text) {
   if (element.textContent === text) return false;
@@ -105,8 +168,8 @@ function paintProgress(processed = processedPackages) {
     setProgressText(row.querySelector('.dependency-note'), notes.get(p.id));
     const text =
       updateMode === 'verifying'
-        ? (['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Verifying package registration…' : 'Verifying installed version…')
-        : progressStates[p.id] || (['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Uninstalling…' : 'Waiting for Homebrew');
+        ? (isRemovalOperation(currentRequest.kind) ? 'Verifying package registration…' : 'Verifying installed version…')
+        : progressStates[p.id] || (isRemovalOperation(currentRequest.kind) ? 'Uninstalling…' : 'Waiting for Homebrew');
     const fill = row.querySelector('.progress-fill');
     if (setProgressText(row.querySelector('.download-state'), text) || !fill.style.width) {
       row
@@ -119,6 +182,27 @@ function paintProgress(processed = processedPackages) {
     }
   }
 }
+function showVerification() {
+  setUpdateMode('verifying');
+  $('operation-heading').textContent = 'VERIFYING RESULTS';
+  $('operation-title').textContent = isRemovalOperation(currentRequest.kind) ? 'Checking package registrations' : 'Checking installed versions';
+  $('operation-copy').hidden = false;
+  $('operation-copy').textContent = isRemovalOperation(currentRequest.kind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
+  paintProgress();
+}
+
+function showInventoryRefresh() {
+  setUpdateMode('refreshingInventory');
+  $('operation-heading').textContent = 'PACKAGE OPERATION FINISHED';
+  $('operation-title').textContent = 'Refreshing inventory…';
+  $('operation-copy').hidden = true;
+  $('processed').hidden = true;
+  $('overall-fill').parentElement.hidden = true;
+  $('discovered').hidden = true;
+  $('progress-items').hidden = true;
+  $('operation-view').textContent = 'View activity';
+}
+
 function reopenButtons(result, packageID) {
   if (!result.reopenApps) return '';
   const apps = Object.entries(result.reopenApps)

@@ -6,6 +6,36 @@ import XCTest
 final class DesktopStateTests: XCTestCase {
   private var plan: PackageOperationPlan { .update(UpgradePlan(selected: [], packages: [], excluded: [])) }
 
+  @MainActor func testRefreshIgnoresOverlapsAndLateCompletionAfterCancellation() throws {
+    let app = DesktopApp()
+    let refresh = app.inventoryRefresh
+    var first: InventoryRefreshCoordinator.Completion?
+    var second: InventoryRefreshCoordinator.Completion?
+    refresh.refresh(collect: { first = $0 }) { _ in XCTFail("Cancelled result") }
+    XCTAssertTrue(app.busy && app.homebrewBlocksAppUpdate)
+    refresh.refresh(collect: { _ in XCTFail("Duplicate collection") }) { _ in XCTFail("Duplicate result") }
+    refresh.cancel()
+    XCTAssertFalse(app.busy)
+    var failures = [String]()
+    refresh.refresh(collect: { _ in throw InventoryError(message: "Lookup failed") }) { result in
+      guard case .failure(let error) = result else { return XCTFail("Expected lookup failure") }
+      failures.append(error.localizedDescription)
+      XCTAssertEqual(refresh.state, .failed)
+      XCTAssertFalse(app.busy)
+    }
+    XCTAssertEqual(failures, ["Lookup failed"])
+
+    var delivered = 0
+    refresh.refresh(collect: { second = $0 }) { _ in
+      XCTAssertEqual(refresh.state, .idle)
+      delivered += 1
+    }
+    try XCTUnwrap(first)(.success([:]))
+    XCTAssertEqual(refresh.state, .refreshing)
+    try XCTUnwrap(second)(.success([:]))
+    XCTAssertEqual(delivered, 1)
+  }
+
   @MainActor func testWindowPlacementAcrossConnectedDisplays() {
     let main = NSRect(x: 0, y: 0, width: 2560, height: 1410)
     let right = NSRect(x: 2560, y: -521, width: 1440, height: 2530)
@@ -57,12 +87,12 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertTrue(state.isExecuting)
     XCTAssertNil(state.approvedPlan(token: initial.token))
     XCTAssertFalse(state.finishPreparation("first"))
-    XCTAssertFalse(state.complete("first"))
+    XCTAssertNil(state.complete(["kind": "error"], requestID: "first"))
     XCTAssertTrue(state.control === second)
     state.cancel(requestID: "second", allowDismissal: false)
     XCTAssertNil(state.beginPreparation(requestID: "overlap"))
     XCTAssertTrue(state.hasRequest)
-    XCTAssertFalse(state.beginExecution("second"))
+    XCTAssertFalse(state.beginExecution("second", plan: [:]))
     XCTAssertFalse(state.hasRequest)
     XCTAssertNil(state.control)
     XCTAssertEqual(events.last?["kind"] as? String, "cancelled")
@@ -80,17 +110,17 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertFalse(state.acceptRecheckedPlan(replacement, unchanged: false, requestID: "second"))
     XCTAssertNil(state.approvedPlan(token: previous.token))
     XCTAssertEqual(state.approvedPlan(token: replacement.token)?.token, replacement.token)
-    XCTAssertFalse(state.beginExecution("second"))
+    XCTAssertFalse(state.beginExecution("second", plan: [:]))
     _ = state.beginPreparation(requestID: "third", rechecking: true)
-    XCTAssertTrue(state.beginExecution("third"))
+    XCTAssertTrue(state.beginExecution("third", plan: replacement.record))
     XCTAssertNil(state.beginPreparation(requestID: "overlap"))
     XCTAssertNil(state.beginRecoveryInspection())
     state.publishPlan(previous, requestID: "third")
     state.dismissPendingRequest()
     XCTAssertEqual(state.phase, .running)
     XCTAssertFalse(state.hasPlan)
-    XCTAssertTrue(state.complete("third"))
-    XCTAssertFalse(state.complete("third"))
+    XCTAssertNotNil(state.complete(["kind": "result"], requestID: "third"))
+    XCTAssertNil(state.complete(["kind": "error"], requestID: "third"))
     XCTAssertFalse(state.hasRequest)
     XCTAssertEqual(availabilityChanges, 2)
   }

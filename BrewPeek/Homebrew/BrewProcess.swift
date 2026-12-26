@@ -44,29 +44,12 @@ final class BrewProcess {
     combinedOutput: Bool = false, environmentOverrides: [String: String] = [:]
   ) throws -> String {
     try control.check()
-    let fm = FileManager.default
-    let dir = fm.temporaryDirectory.appendingPathComponent("brewpeek-prepare-" + UUID().uuidString)
-    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(at: dir) }
-    let outURL = dir.appendingPathComponent("stdout")
-    let errURL = dir.appendingPathComponent("stderr")
-    fm.createFile(atPath: outURL.path, contents: nil)
-    fm.createFile(atPath: errURL.path, contents: nil)
-    let out = try FileHandle(forWritingTo: outURL)
-    let err = try FileHandle(forWritingTo: errURL)
-    defer {
-      try? out.close()
-      try? err.close()
-    }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: brew)
     task.arguments = arguments
     task.environment = commandEnvironment().merging(environmentOverrides) { _, override in override
     }
-    task.standardInput = FileHandle.nullDevice
-    task.standardOutput = out
-    task.standardError = combinedOutput ? out : err
-    try control.start(task, temporaryDirectory: dir)
+    let files = try control.start(task, combinedOutput: combinedOutput)
     defer { control.finish(task) }
     do {
       while task.isRunning {
@@ -80,7 +63,7 @@ final class BrewProcess {
       throw error
     }
     guard task.terminationStatus == 0 else {
-      let file = try FileHandle(forReadingFrom: combinedOutput ? outURL : errURL)
+      let file = try FileHandle(forReadingFrom: files.diagnostics)
       defer { try? file.close() }
       let limit = 64 * 1024
       let length = try file.seekToEnd()
@@ -92,7 +75,7 @@ final class BrewProcess {
       throw InventoryError(
         message: detail.isEmpty ? "Homebrew could not check the update plan." : detail)
     }
-    return try String(contentsOf: outURL, encoding: .utf8)
+    return try String(contentsOf: files.output, encoding: .utf8)
   }
   func command(
     _ arguments: [String], environmentOverrides: [String: String] = [:],

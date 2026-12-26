@@ -13,7 +13,7 @@ enum OperationInventory {
         installedInfo: result["verified"] as? Bool == true ? installedInfo : nil,
         notesFile: destination.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try InventoryStore.save(snapshot, to: destination)
-      result["snapshot"] = InventoryStore.displaySnapshot(snapshot)
+      result["snapshot"] = InventorySnapshot.display(snapshot)
     } catch { result["refreshError"] = error.localizedDescription }
   }
 }
