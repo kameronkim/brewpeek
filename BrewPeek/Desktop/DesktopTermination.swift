@@ -55,7 +55,10 @@ extension DesktopApp {
     }
   }
 
-  func windowShouldClose(_ sender: NSWindow) -> Bool { permitClose() }
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    // Keep the installer owner alive until Sparkle cancels or requests the actual relaunch.
+    !installingAppUpdate && permitClose()
+  }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard permitClose() else { return .terminateCancel }

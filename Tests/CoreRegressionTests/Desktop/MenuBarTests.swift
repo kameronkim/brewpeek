@@ -23,7 +23,7 @@ final class MenuBarTests: XCTestCase {
     XCTAssertEqual(registrations, 1)
   }
 
-  func testAppUpdateSuspendsLaunchAndFailureReleasesTheGate() throws {
+  @MainActor func testAppUpdateSuspendsLaunchAndFailureReleasesTheGate() throws {
     let workspace = try CoreWorkspace()
     let app = DesktopApp(output: workspace.url("inventory.json"))
     try app.menuBar.setEnabled(true)
@@ -35,10 +35,14 @@ final class MenuBarTests: XCTestCase {
       ready.fulfill()
     }
     wait(for: [ready], timeout: 3)
+    let window = NSWindow()
+    XCTAssertFalse(app.windowShouldClose(window))
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateNow, "Sparkle must be able to relaunch")
     try app.menuBar.setEnabled(true)
     XCTAssertFalse(app.menuBar.canLaunch, "An idempotent setting must not replace a locked opt-in file")
     app.finishAppUpdate(offerAction: .keep)
     XCTAssertTrue(app.menuBar.canLaunch)
+    XCTAssertTrue(app.windowShouldClose(window))
   }
 
   func testInvalidMenuFilesAreNeverTreatedAsPermissionOrRemovedRecursively() throws {
