@@ -29,7 +29,7 @@ extension DesktopApp {
   }
 
   func showRequestedUpdates() {
-    guard openUpdatesOnLoad, hasDisplayedData, menuCheck == nil, inventoryRefresh.state != .refreshing else { return }
+    guard openUpdatesOnLoad, hasDisplayedData, refreshState != .refreshing else { return }
     openUpdatesOnLoad = false
     if !operation.hasRequest && !terminating && !installingAppUpdate {
       web.evaluateJavaScript("window.showPackageUpdates()", completionHandler: nil)
@@ -58,19 +58,29 @@ extension DesktopApp {
         if !inventory.isCancelled { menu.markFailed() }
         check = nil
       }
-      DispatchQueue.main.async {
-        guard !self.terminating, self.menuCheck === inventory else { return }
-        self.menuCheck = nil
-        self.sendRefreshState()
-        menu.notify()
-        if let check, check.failedAt == nil { self.menuInventoryChanged = check.snapshotID == nil }
-        if self.webRecovery.isRecovering { self.reloadTerminatedWebContentIfReady() }
-        else if self.menuInventoryChanged && (NSApp.isActive || self.openUpdatesOnLoad) {
-          self.refreshChangedInstallation()
-        } else if check?.snapshotID != nil && check?.failedAt == nil {
-          self.loadReport()
-        } else { self.showRequestedUpdates() }
-      }
+      DispatchQueue.main.async { self.finishMenuCheck(inventory, result: check) }
+    }
+  }
+
+  func finishMenuCheck(_ inventory: Inventory, result: PackageCheck?) {
+    guard !terminating, menuCheck === inventory else { return }
+    menuCheck = nil
+    sendRefreshState()
+    menuBar.notify()
+
+    let succeeded = result != nil && result?.failedAt == nil
+    if succeeded { menuInventoryChanged = result?.snapshotID == nil }
+    if webRecovery.isRecovering {
+      reloadTerminatedWebContentIfReady()
+    } else if menuInventoryChanged && (NSApp.isActive || openUpdatesOnLoad) {
+      refreshChangedInstallation()
+    } else if succeeded && !menuInventoryChanged {
+      loadReport()
+    } else {
+      // An unchanged check does not reload the page. Finish any work deferred by its last delivery.
+      showRequestedUpdates()
+      if hasDisplayedData { restorePendingRemoval() }
+      runPendingSecurityScan()
     }
   }
 

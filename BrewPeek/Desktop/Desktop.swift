@@ -37,9 +37,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var backgroundWorkInProgress: Bool {
-    auxiliaryBusy || menuLifetime.stopping || menuCheck != nil || inventoryRefresh.state == .refreshing
-  }
+  var refreshState: InventoryRefreshCoordinator.State { menuCheck == nil ? inventoryRefresh.state : .refreshing }
+  var backgroundWorkInProgress: Bool { auxiliaryBusy || menuLifetime.stopping || refreshState == .refreshing }
   var busy: Bool { installingAppUpdate || backgroundWorkInProgress || webRecovery.isRestoring || operation.phase != .idle }
   var canStartStandaloneTask: Bool { !busy && !operation.hasRequest }
   var canUseCurrentInventory: Bool { !busy && inventoryRefresh.state == .idle }
