@@ -12,7 +12,7 @@ final class InventoryRefreshCoordinator {
   typealias Completion = (Result<Record, Error>) -> Void
   private var refreshID: UUID?
 
-  func refresh(output: URL, security: SecurityScanCoordinator, onStart: () -> Void,
+  func refresh(output: URL, security: SecurityScanCoordinator, reusingRecent: Bool = false, onStart: () -> Void,
     completion: @escaping Completion) {
     refresh(collect: { finish in
       security.pause()
@@ -23,7 +23,7 @@ final class InventoryRefreshCoordinator {
       DispatchQueue.global(qos: .userInitiated).async {
         let result = Result {
           security.waitForCommands()
-          return try inventory.generate(output: output)
+          return try inventory.generate(output: output, reusingRecent: reusingRecent)
         }
         DispatchQueue.main.async { finish(result) }
       }
@@ -77,7 +77,7 @@ final class InventoryRefreshCoordinator {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let result = Result<Record?, Error> {
         guard FileManager.default.fileExists(atPath: output.path) else { return nil }
-        return InventoryStore.displaySnapshot(try InventoryStore.load(output))
+        return InventorySnapshot.display(try InventoryStore.load(output))
       }
       DispatchQueue.main.async { [weak self] in
         guard self?.loadID == id else { return }

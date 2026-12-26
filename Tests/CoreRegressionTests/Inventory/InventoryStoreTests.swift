@@ -17,11 +17,12 @@ final class InventoryStoreTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: output), before)
   }
 
-  func testLegacySnapshotUsesRecordedTapAndKeepsOnlySameOriginNotes() throws {
+  func testLegacySnapshotRestoresDefaultsAndKeepsOnlySameOriginNotes() throws {
     var data = snapshot
     data["formulae"] = [["name": "demo", "type": "formula", "version": "1", "tap": "owner/tools",
       "formerNoteIDs": ["formula:owner/tools/before", "formula:before", "cask:owner/tools/before"]]]
     let saved = try InventoryStore.decode(JSONSerialization.data(withJSONObject: data))
+    XCTAssertEqual((saved["environment"] as? Record)?["prefix"] as? String, "—")
     let row = try XCTUnwrap((saved["formulae"] as? [Record])?.first)
     XCTAssertEqual(row["id"] as? String, "formula:owner/tools/demo")
     XCTAssertEqual(row["formerNoteIDs"] as? [String], ["formula:owner/tools/before"])
@@ -36,14 +37,25 @@ final class InventoryStoreTests: XCTestCase {
        "dependencies": ["lib", "lib"], "formerNoteIDs": ["formula:other/tools/old"]],
     ]
     let saved = try InventoryStore.decode(JSONSerialization.data(withJSONObject: data))
-    let rows = try XCTUnwrap(InventoryStore.displaySnapshot(saved)["formulae"] as? [Record])
+    let rows = try XCTUnwrap(InventorySnapshot.display(saved)["formulae"] as? [Record])
     XCTAssertEqual(rows.first?["usedBy"] as? [[String: String]], [
       ["name": "app", "id": "formula:app"], ["name": "old"],
       ["name": "other/tools/app", "id": "formula:other/tools/app"],
     ])
   }
 
-  func testInvalidSnapshotIsRejected() {
-    XCTAssertThrowsError(try InventoryStore.decode(Data("{}".utf8)))
+  func testRejectsInvalidStructureAndFieldTypes() throws {
+    let formula: Record = ["type": "formula", "name": "test", "version": "1"]
+    let malformed: [Record] = [
+      ["schemaVersion": true], ["schemaVersion": 2], ["taps": [1]],
+      ["environment": ["updated": "test", "cellarSize": false]],
+      ["formulae": [formula, formula]],
+      ["formulae": [formula.merging(["direct": 1]) { _, new in new }]],
+      ["casks": [["type": "cask", "name": "test", "version": "1", "apps": [["path": ""]]]]],
+    ]
+    for fields in malformed {
+      let data = try JSONSerialization.data(withJSONObject: snapshot.merging(fields) { _, new in new })
+      XCTAssertThrowsError(try InventoryStore.decode(data), String(describing: fields))
+    }
   }
 }

@@ -12,7 +12,7 @@ final class SecurityBackgroundTests: XCTestCase {
     let snapshot = try XCTUnwrap(result["snapshot"] as? Record)
     XCTAssertEqual(f.scans, 0)
     XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "succeeded")
-    let reopened = InventoryStore.displaySnapshot(try f.saved())
+    let reopened = InventorySnapshot.display(try f.saved())
     XCTAssertEqual((reopened["securityCheck"] as? Record)?["status"] as? String, "checking")
     f.snapshot = reopened
     f.start()
@@ -29,7 +29,7 @@ final class SecurityBackgroundTests: XCTestCase {
       let f = try BackgroundSecurityFixture()
       try f.workspace.write(marker, "")
       try Inventory(brew:f.brew).generate(output:f.workspace.inventory)
-      f.snapshot = InventoryStore.displaySnapshot(try f.saved())
+      f.snapshot = InventorySnapshot.display(try f.saved())
       f.start()
       try f.wait { f.app.security.latest != nil }
       let inventory = try f.saved()
@@ -126,7 +126,7 @@ final class SecurityBackgroundTests: XCTestCase {
       do { try inventory.generate(output: file) } catch { XCTFail(String(describing: error)) }
     }
     wait(for: [generated], timeout: 10)
-    f.snapshot = InventoryStore.displaySnapshot(try f.saved())
+    f.snapshot = InventorySnapshot.display(try f.saved())
     XCTAssertNotEqual(f.snapshot["snapshotID"] as? String, oldID)
     XCTAssertEqual((f.snapshot["formulae"] as? [Record])?.first?["availableVersion"] as? String, "2")
     XCTAssertEqual((f.snapshot["securityCheck"] as? Record)?["status"] as? String, "checking")
@@ -146,7 +146,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertNil(saved["securityRevision"])
     f.app.security.reset()
-    f.snapshot = InventoryStore.displaySnapshot(saved)
+    f.snapshot = InventorySnapshot.display(saved)
     f.start()
     XCTAssertNil(f.app.security.generation)
     XCTAssertEqual(f.scans, 1)
@@ -164,7 +164,7 @@ final class SecurityBackgroundTests: XCTestCase {
       XCTAssertTrue(f.app.beginPackageExecution(record:[:],requestID:request))
       XCTAssertTrue(f.app.finishPackageOperation(["kind":kind,"message":"fixture error","refreshError":"fixture refresh failed"],requestID:request))
       try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-      let reopened = InventoryStore.displaySnapshot(try f.saved())
+      let reopened = InventorySnapshot.display(try f.saved())
       let check = try XCTUnwrap(reopened["securityCheck"] as? Record)
       XCTAssertEqual(check["status"] as? String, "failed")
       XCTAssertNil(check["report"])
@@ -262,7 +262,7 @@ final class SecurityBackgroundTests: XCTestCase {
     first["snapshotID"] = UUID().uuidString
     first["securityRevision"] = first["snapshotID"]
     try SecurityFixture.saveSnapshot(first, to: f.workspace.inventory)
-    let displayed = InventoryStore.displaySnapshot(first)
+    let displayed = InventorySnapshot.display(first)
     f.app.security.observe(displayed, brew: f.brew)
     f.app.security.pause()
     XCTAssertEqual(f.scans, 0)

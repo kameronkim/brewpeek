@@ -3,9 +3,14 @@ import WebKit
 
 extension DesktopApp {
   @objc func refresh() {
+    refreshInventory(reusingRecent: false)
+  }
+
+  func refreshInventory(reusingRecent: Bool) {
     guard canStartStandaloneTask else { return }
     if appUpdates.retryOnRefresh { checkAppVersion(manual: false) }
-    inventoryRefresh.refresh(output: output, security: security, onStart: showRefreshProgress) { [weak self] result in
+    inventoryRefresh.refresh(output: output, security: security, reusingRecent: reusingRecent,
+      onStart: showRefreshProgress) { [weak self] result in
       self?.finishRefresh(result)
     }
   }
@@ -29,7 +34,7 @@ extension DesktopApp {
     let error: Error?
     switch result {
     case .success(let snapshot):
-      // Only a fresh collection can reconcile queued IDs, even while WebKit reloads.
+      // Reconcile validated IDs even while WebKit reloads.
       operation.reconcileQueue(with: snapshot)
       error = nil
     case .failure(let failure):

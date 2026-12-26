@@ -68,7 +68,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     installMenu()
     configureMainWindow()
     NSApp.activate(ignoringOtherApps: true)
-    refresh()
+    refreshInventory(reusingRecent: true)
     checkAppVersion(manual: false)
   }
   func installMenu() {

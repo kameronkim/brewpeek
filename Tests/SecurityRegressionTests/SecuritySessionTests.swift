@@ -18,6 +18,7 @@ final class SecuritySessionTests: XCTestCase {
   func testMissingAndInvalidReportsDoNotPreventDisplayingSavedInventory() throws {
     let legacyChecks: [Any?] = [
       nil, ["scope": "formulae", "status": "checking"],
+      ["status": "succeeded", "scope": "formulae", "report": [:]] as Record,
       ["status": "succeeded", "scope": "formulae", "report": ["findings": "bad"]],
       "corrupt legacy security",
     ]
@@ -27,7 +28,7 @@ final class SecuritySessionTests: XCTestCase {
       let loaded = try InventoryStore.decode(SecurityFixture.canonical(snapshot))
       XCTAssertEqual(loaded["snapshotID"] as? String, snapshot["snapshotID"] as? String)
       XCTAssertNil(loaded["securityCheck"])
-      let display = InventoryStore.displaySnapshot(loaded)
+      let display = InventorySnapshot.display(loaded)
       XCTAssertNil(display["securityCheck"])
     }
   }
