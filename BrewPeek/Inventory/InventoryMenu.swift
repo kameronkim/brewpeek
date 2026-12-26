@@ -4,13 +4,14 @@ import MenuBarKit
 
 extension MenuBar {
   /// Package operations update the count without starting a new metadata lifetime.
-  func publish(_ snapshot: Record, checkedAt newCheck: Date? = nil) {
+  func publish(_ snapshot: Record, checkedAt newCheck: Date? = nil, keepingScheduleOf previous: PackageCheck? = nil) {
     guard enabled else { return }
     guard let state = snapshot["updateCheck"] as? Record, state["status"] as? String == "succeeded" else {
       markFailed()
       return
     }
-    let checkedAt = newCheck ?? (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+    let checkedAt = newCheck ?? previous?.checkedAt ??
+      (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
     func available(_ key: String) -> [String: String] {
       var versions: [String: String] = [:]
       for row in snapshot[key] as? [Record] ?? [] {
@@ -25,10 +26,11 @@ extension MenuBar {
     let versions = (snapshot["installationFingerprint"] as? String).map {
       PackageCheck.Versions(fingerprint: $0, formulae: formulae, casks: casks)
     }
-    do {
-      try save(PackageCheck(checkedAt: checkedAt, count: formulae.count + casks.count,
-        versions: versions, snapshotID: snapshot["snapshotID"] as? String))
-    } catch { NSLog("Could not save the menu bar count: %@", error.localizedDescription) }
+    var check = PackageCheck(checkedAt: checkedAt, count: formulae.count + casks.count,
+      versions: versions, snapshotID: snapshot["snapshotID"] as? String)
+    check.failedAt = previous?.failedAt
+    do { try save(check) }
+    catch { NSLog("Could not save the menu bar count: %@", error.localizedDescription) }
   }
 }
 

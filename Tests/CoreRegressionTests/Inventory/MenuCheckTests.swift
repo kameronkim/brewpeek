@@ -128,6 +128,30 @@ final class MenuCheckTests: XCTestCase {
     }
   }
 
+  func testOperationChangesTheCountWithoutMovingTheMenuCheckOrRetryDeadline() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let menu = MenuBar(directory: f.workspace.root)
+    try menu.setEnabled(true)
+    let first = try f.inventory.generate(output: output)
+    var saved = first
+    saved["updateCheck"] = ["status": "succeeded",
+      "lastSuccessAt": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7 * 3600))]
+    try InventoryStore.save(saved, to: output)
+    _ = try f.inventory.checkForMenu(at: output)
+    let checked = try XCTUnwrap(menu.read().checkedAt)
+    try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
+    var result: Record = [:]
+    OperationInventory.append(to: &result, inventory: f.inventory, destination: output, invalidatingSizes: [])
+    XCTAssertEqual(menu.read().count, 0)
+    XCTAssertEqual(menu.read().checkedAt, checked)
+
+    menu.markFailed()
+    let retry = try XCTUnwrap(menu.read().failedAt)
+    OperationInventory.append(to: &result, inventory: f.inventory, destination: output, invalidatingSizes: [])
+    XCTAssertEqual(menu.read().failedAt, retry)
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
+  }
+
   func testChangedInstallationWaitsForTheWindowToReconcilePackageIdentities() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     let menu = MenuBar(directory: f.workspace.root)

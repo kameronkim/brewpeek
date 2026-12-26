@@ -14,7 +14,8 @@ enum OperationInventory {
         installedInfo: result["verified"] as? Bool == true ? installedInfo : nil,
         notesFile: destination.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try InventoryStore.save(snapshot, to: destination)
-      MenuBar(directory: destination.deletingLastPathComponent()).publish(snapshot)
+      let menu = MenuBar(directory: destination.deletingLastPathComponent())
+      menu.publish(snapshot, keepingScheduleOf: menu.read())
       result["snapshot"] = InventorySnapshot.display(snapshot)
     } catch {
       MenuBar(directory: destination.deletingLastPathComponent()).markFailed()
