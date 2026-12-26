@@ -57,7 +57,7 @@ struct DesktopRemoval {
       }
     }
     let ids = [bundleID, bundleID + ".helper"]
-    let paths: [String] = ids.flatMap { id -> [String] in
+    let paths: [String] = ["WebKit/\(bundleID)"] + ids.flatMap { id -> [String] in
       ["Caches/\(id)", "HTTPStorages/\(id)", "Preferences/\(id).plist",
         "Saved Application State/\(id).savedState"]
     }
