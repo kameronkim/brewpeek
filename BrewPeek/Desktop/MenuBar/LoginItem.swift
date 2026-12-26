@@ -13,15 +13,20 @@ struct LoginItem {
       return Self(status: { .unavailable }, register: {}, unregister: {}, openSettings: {})
     }
     let service = SMAppService.loginItem(identifier: bundle.helperID)
-    return Self(status: {
-      switch service.status {
-      case .enabled: return .enabled
-      case .requiresApproval: return .approval
-      case .notRegistered: return .off
-      default: return .unavailable
-      }
-    }, register: { try service.register() }, unregister: { try service.unregister() },
+    return Self(status: { mappedStatus(service.status) },
+      register: { try service.register() }, unregister: { try service.unregister() },
       openSettings: { SMAppService.openSystemSettingsLoginItems() })
+  }
+
+  @available(macOS 13, *)
+  static func mappedStatus(_ status: SMAppService.Status) -> LoginStatus {
+    switch status {
+    case .enabled: return .enabled
+    case .requiresApproval: return .approval
+    // A verified, embedded item may not have a service record until its first registration.
+    case .notFound, .notRegistered: return .off
+    @unknown default: return .unavailable
+    }
   }
 
   /// A delayed menu action names its intended state. It must never invert a newer choice.
@@ -42,5 +47,21 @@ struct LoginItem {
   func disableMenu(_ files: MenuBar) throws {
     try set(false)
     try files.setEnabled(false)
+  }
+
+  func removingApp(_ remove: () throws -> Void) throws {
+    let previous = status()
+    try set(false)
+    do { try remove() }
+    catch {
+      if previous.registered {
+        let failure = error
+        do { try register() }
+        catch {
+          throw InventoryError(message: failure.localizedDescription + "\n" + error.localizedDescription)
+        }
+      }
+      throw error
+    }
   }
 }

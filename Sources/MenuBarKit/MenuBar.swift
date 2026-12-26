@@ -11,7 +11,7 @@ package struct MenuBar {
   package let directory: URL
   package init(directory: URL = Self.directory) { self.directory = directory }
 
-  private var enabledFile: URL { directory.appendingPathComponent("menu-bar-enabled") }
+  var enabledFile: URL { directory.appendingPathComponent("menu-bar-enabled") }
   package var enabled: Bool { FileManager.default.fileExists(atPath: enabledFile.path) }
 
   package func setEnabled(_ value: Bool) throws {

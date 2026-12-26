@@ -24,6 +24,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var openUpdatesOnLoad = false
   var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
   lazy var loginItem = LoginItem.system(MenuBundle(app: Bundle.main.bundleURL))
+  lazy var menuLifetime = MenuLifetime(files: menuBar)
   // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
@@ -182,39 +183,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(removeApp) { return canRemoveApp }
     if menuItem.action == #selector(refresh) { return canStartStandaloneTask }
     return true
-  }
-  @objc func removeApp() {
-    guard canRemoveApp, let bundleID = Bundle.main.bundleIdentifier else { return }
-    auxiliaryBusy = true
-    refreshButton.isEnabled = false
-    let app = Bundle.main.bundleURL
-    let reports = output.deletingLastPathComponent()
-    let alert = NSAlert()
-    alert.messageText = NSLocalizedString("Remove BrewPeek?", comment: "")
-    alert.informativeText = NSLocalizedString(
-      "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept.", comment: ""
-    )
-    alert.alertStyle = .warning
-    alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-    alert.addButton(withTitle: NSLocalizedString("Move to Trash", comment: ""))
-    alert.beginSheetModal(for: window) { response in
-      guard response == .alertSecondButtonReturn else {
-        self.auxiliaryBusy = false
-        self.refreshButton.isEnabled = true
-        self.loadReport()
-        return
-      }
-      do {
-        try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
-        self.auxiliaryBusy = false
-        self.terminating = true // Do not recreate preferences after removal.
-        NSApp.terminate(nil)
-      } catch {
-        self.auxiliaryBusy = false
-        self.refreshButton.isEnabled = true
-        self.showError(error.localizedDescription)
-      }
-    }
   }
   func showError(_ message: String) {
     let alert = NSAlert()

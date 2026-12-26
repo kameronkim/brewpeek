@@ -17,7 +17,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   init(bundle: MenuBundle) { self.bundle = bundle }
 
   static func main() {
-    guard MenuBar().enabled, let bundle = MenuBundle(helper: Bundle.main.bundleURL) else { return }
+    guard MenuBar().canLaunch, let bundle = MenuBundle(helper: Bundle.main.bundleURL) else { return }
     let app = NSApplication.shared
     let delegate = MenuBarApp(bundle: bundle)
     app.delegate = delegate
@@ -26,6 +26,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    guard files.canLaunch else { NSApp.terminate(nil); return }
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(syncState),
       name: MenuBar.changed, object: files.directory.path)
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -83,8 +84,13 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     checkItem.isEnabled = !monitor.checking
     detail.isHidden = result.checkedAt == nil
     if menuOpen, let date = result.checkedAt {
-      let relative = RelativeDateTimeFormatter().localizedString(for: date, relativeTo: Date())
-      detail.title = String(format: NSLocalizedString("Last checked %@", comment: ""), relative)
+      let now = Date()
+      if abs(now.timeIntervalSince(date)) < 60 {
+        detail.title = NSLocalizedString("Last checked just now", comment: "")
+      } else {
+        let relative = RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
+        detail.title = String(format: NSLocalizedString("Last checked %@", comment: ""), relative)
+      }
       if result.failedAt != nil { detail.title += " · " + title }
     }
     item.button?.setAccessibilityLabel("BrewPeek · " + summary.title)

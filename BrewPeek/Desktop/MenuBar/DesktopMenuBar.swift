@@ -55,15 +55,10 @@ extension DesktopApp {
   }
 
   func startMenuBarIfEnabled() {
-    guard menuBar.enabled, !terminating, !installingAppUpdate,
-      let bundle = MenuBundle(app: Bundle.main.bundleURL), bundle.runningHelper == nil else { return }
-    bundle.open(bundle.helper, activate: false) { [weak self] error in
-      guard let self else { return }
-      if self.terminating || !self.menuBar.enabled || self.installingAppUpdate {
-        _ = bundle.runningHelper?.terminate()
-      } else if let error {
-        self.showError(error.localizedDescription)
-      }
+    guard menuBar.enabled, !terminating, !installingAppUpdate else { return }
+    menuLifetime.start { [weak self] error in
+      guard let self, !self.terminating else { return }
+      self.showError(error.localizedDescription)
     }
   }
 
@@ -72,7 +67,7 @@ extension DesktopApp {
     do {
       if menuBar.enabled {
         try loginItem.disableMenu(menuBar)
-        stopMenuBar()
+        menuLifetime.stop()
       } else {
         try menuBar.setEnabled(true)
         startMenuBarIfEnabled()
@@ -91,7 +86,7 @@ extension DesktopApp {
     } catch { showError(error.localizedDescription) }
   }
 
-  func stopMenuBar() {
-    _ = MenuBundle(app: Bundle.main.bundleURL)?.runningHelper?.terminate()
+  var helperStopError: String {
+    NSLocalizedString("Could not quit the menu bar helper. Please try again.", comment: "")
   }
 }

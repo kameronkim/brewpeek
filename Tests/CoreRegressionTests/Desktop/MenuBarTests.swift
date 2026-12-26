@@ -1,10 +1,49 @@
 import AppKit
 import MenuBarKit
+import ServiceManagement
 import XCTest
 @testable import BrewPeek
 
 final class MenuBarTests: XCTestCase {
+  func testRemovalRestoresOnlyPreviousLoginRegistrationOnFailure() throws {
+    var status = LoginStatus.enabled
+    var registrations = 0
+    let login = LoginItem(status: { status }, register: {
+      status = .enabled
+      registrations += 1
+    }, unregister: { status = .off }, openSettings: { XCTFail("No approval prompts during removal") })
+    XCTAssertThrowsError(try login.removingApp {
+      XCTAssertEqual(status, .off)
+      throw CocoaError(.fileWriteNoPermission)
+    })
+    XCTAssertEqual(status, .enabled)
+    try login.removingApp { XCTAssertEqual(status, .off) }
+    XCTAssertEqual(status, .off)
+    XCTAssertThrowsError(try login.removingApp { throw CocoaError(.fileWriteNoPermission) })
+    XCTAssertEqual(registrations, 1)
+  }
+
+  func testAppUpdateSuspendsLaunchAndFailureReleasesTheGate() throws {
+    let workspace = try CoreWorkspace()
+    let app = DesktopApp(output: workspace.url("inventory.json"))
+    try app.menuBar.setEnabled(true)
+    XCTAssertTrue(app.menuBar.canLaunch)
+    let ready = expectation(description: "Helper stopped")
+    app.prepareForAppUpdate {
+      XCTAssertTrue(app.menuBar.enabled)
+      XCTAssertFalse(app.menuBar.canLaunch)
+      ready.fulfill()
+    }
+    wait(for: [ready], timeout: 3)
+    app.finishAppUpdate(offerAction: .keep)
+    XCTAssertTrue(app.menuBar.canLaunch)
+  }
+
   func testLoginRequiresApprovalAndFailedUnregisterKeepsTheMenuEnabled() throws {
+    if #available(macOS 13, *) {
+      XCTAssertEqual(LoginItem.mappedStatus(.notFound), .off)
+      XCTAssertEqual(LoginItem.mappedStatus(.requiresApproval), .approval)
+    }
     let workspace = try CoreWorkspace()
     let menu = MenuBar(directory: workspace.root)
     try menu.setEnabled(true)

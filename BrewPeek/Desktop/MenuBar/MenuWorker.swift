@@ -4,7 +4,7 @@ import MenuBarKit
 enum MenuWorker {
   static func run() -> Int32 {
     guard let bundle = MenuBundle(app: Bundle.main.bundleURL),
-      let command = MenuCommand.request(in: bundle), MenuBar().enabled else { return 1 }
+      let command = MenuCommand.request(in: bundle), MenuBar().canLaunch else { return 1 }
     switch command {
     case .check: return check(bundle)
     case .loginStatus: return LoginItem.system(bundle).status().rawValue
@@ -28,7 +28,7 @@ enum MenuWorker {
     while bundle.runningHelper != nil && Date() < deadline {
       RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
-    guard MenuBar().enabled, bundle.runningHelper == nil else { return }
+    guard MenuBar().canLaunch, bundle.runningHelper == nil else { return }
     var finished = false
     bundle.open(bundle.helper, activate: false) { _ in finished = true }
     let timeout = Date().addingTimeInterval(5)

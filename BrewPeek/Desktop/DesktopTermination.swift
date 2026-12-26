@@ -33,6 +33,7 @@ enum TerminationDecision {
 
 extension DesktopApp {
   private func permitClose() -> Bool {
+    guard !menuLifetime.stopping else { return false }
     switch TerminationDecision.resolve(operation: operation) {
     case .allow:
       return true
@@ -57,7 +58,15 @@ extension DesktopApp {
   func windowShouldClose(_ sender: NSWindow) -> Bool { permitClose() }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    permitClose() ? .terminateNow : .terminateCancel
+    guard permitClose() else { return .terminateCancel }
+    guard !terminating, !closingLastWindow, menuLifetime.running else { return .terminateNow }
+    menuLifetime.suspend { stopped in
+      DispatchQueue.main.async {
+        if !stopped { self.showError(self.helperStopError) }
+        sender.reply(toApplicationShouldTerminate: stopped)
+      }
+    }
+    return .terminateLater
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -69,7 +78,7 @@ extension DesktopApp {
     saveWindowFrame()
     terminating = true
     menuCheck?.cancel()
-    if !closingLastWindow { stopMenuBar() }
+    if !closingLastWindow { menuLifetime.stop() }
     security.reset()
     inventoryRefresh.cancel()
     security.waitForCommands()
