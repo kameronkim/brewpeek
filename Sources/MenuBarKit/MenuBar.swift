@@ -5,6 +5,7 @@ package struct MenuBar {
   package static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("BrewPeek", isDirectory: true)
   package static let changed = Notification.Name("com.kameronkim.brewpeek.menu.changed")
+  package static let openUpdates = Notification.Name("com.kameronkim.brewpeek.menu.openUpdates")
   package static let helperPath = "Contents/Library/LoginItems/BrewPeekHelper.app"
 
   package let directory: URL
@@ -19,6 +20,7 @@ package struct MenuBar {
       try Data().write(to: enabledFile, options: .atomic)
     } else if enabled {
       try FileManager.default.removeItem(at: enabledFile)
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent("menu-updates.json"))
     }
     notify()
   }

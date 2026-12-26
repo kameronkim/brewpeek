@@ -1,0 +1,59 @@
+import Foundation
+
+/// A package check is independent of the report's inventory and security lifetimes.
+package struct PackageCheck: Codable, Equatable {
+  package static let interval: TimeInterval = 6 * 3600
+  package static let retry: TimeInterval = 30 * 60
+  package static let deferBusy: TimeInterval = 5 * 60
+
+  package struct Versions: Codable, Equatable {
+    package let fingerprint: String
+    package let formulae: [String: String]
+    package let casks: [String: String]
+
+    package init(fingerprint: String, formulae: [String: String], casks: [String: String]) {
+      self.fingerprint = fingerprint
+      self.formulae = formulae
+      self.casks = casks
+    }
+  }
+
+  package let checkedAt: Date?
+  package let count: Int?
+  package let versions: Versions?
+  package var failedAt: Date?
+
+  package init(checkedAt: Date? = nil, count: Int? = nil, versions: Versions? = nil) {
+    self.checkedAt = checkedAt
+    self.count = count
+    self.versions = versions
+  }
+
+  package func nextCheck(now: Date) -> Date {
+    guard let date = failedAt ?? checkedAt, date <= now else { return now }
+    return max(now, date.addingTimeInterval(failedAt == nil ? Self.interval : Self.retry))
+  }
+}
+
+extension MenuBar {
+  private var result: URL { directory.appendingPathComponent("menu-updates.json") }
+
+  package func read() -> PackageCheck {
+    guard enabled, let data = try? Data(contentsOf: result),
+      let check = try? JSONDecoder().decode(PackageCheck.self, from: data),
+      (check.count ?? 0) >= 0 else { return PackageCheck() }
+    return check
+  }
+
+  package func save(_ check: PackageCheck) throws {
+    guard enabled else { return }
+    try JSONEncoder().encode(check).write(to: result, options: .atomic)
+    notify()
+  }
+
+  package func markFailed(now: Date = Date()) {
+    var check = read()
+    check.failedAt = now
+    try? save(check)
+  }
+}

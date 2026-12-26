@@ -1,8 +1,9 @@
 import Foundation
+import MenuBarKit
 import XCTest
 @testable import BrewPeek
 
-private final class UpdateFixture {
+final class UpdateFixture {
   let workspace: CoreWorkspace
   let inventory: Inventory
   init() throws {
