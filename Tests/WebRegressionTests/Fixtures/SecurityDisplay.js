@@ -41,7 +41,9 @@ return (() => {
   assert(securityDetail(data.formulae[0])==='','A skipped Formula without findings has no security-only warning');
   assert(securityDetail(data.formulae[2])==='','Resolution failure alone does not add a security field');
   assert(brewData.securityCheck.report.unscanned_formulae.patched==='resolution_error','Underlying scan metadata retained');
-  setSecurityCheck({scope:'formulae',status:'succeeded',complete:true,report:{findings:[]}},'new-inventory',5);
-  assert(![...document.querySelectorAll('.detail-field')].some(f=>f.querySelector('dt').textContent==='SECURITY · HOMEBREW'),'Empty single-version security field is removed by the live patch');
+  setSecurityCheck(completed,'new-inventory',5);
+  assert(inspector.querySelector('.security-entry'),'Finding appears before resolution');
+  setSecurityCheck({scope:'formulae',status:'succeeded',complete:true,report:{findings:[]}},'new-inventory',6);
+  assert(!inspector.querySelector('[data-field="security"]'),'Resolved finding removes the field from the open detail');
   return true;
 })()

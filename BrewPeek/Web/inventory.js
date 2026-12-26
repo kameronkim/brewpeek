@@ -97,7 +97,7 @@ const displayedVersion = p => p.availableVersion || p.version;
 
 function sortPackages(sort, direction) {
   const value = sort === 'status' ? status
-    : sort === 'availableVersion' && compactVersions.matches ? displayedVersion
+    : sort === 'displayedVersion' ? displayedVersion
     : p => p[sort] ?? '';
   return [...allPackages].sort((a, b) => {
     const result = packageCollator.compare(String(value(a)), String(value(b)));
@@ -108,8 +108,7 @@ function sortPackages(sort, direction) {
 function syncVersionColumn() {
   $('sort').querySelector('[value="availableVersion"]').textContent = compactVersions.matches ? 'Version' : 'Available';
   if (!brewData || state.sort !== 'availableVersion') return;
-  const view = captureInventoryView();
-  sortedPackages = null;
+  const view = captureInventoryView(1, { followSelection: true });
   renderPackageList();
   restoreInventoryView(view);
 }
@@ -130,6 +129,7 @@ function packageSymbol(p) {
 
 function row(p) {
   const id = esc(key(p));
+  const kind = actionKind(p);
   const note = listNote(p);
   const version = p.availableVersion;
   const identity = duplicateNames.has(p.name) ? esc(p.tap) + ' · ' : '';
@@ -147,7 +147,7 @@ function row(p) {
     </button></td>
     <td class="installed"><span title="${esc(p.version)}">${esc(p.version)}</span></td>
     <td class="available"><span class="${version ? 'offer' : ''}" title="${esc(displayedVersion(p))}">${version ? esc(version) : `<span class="current">${esc(p.version)}</span><span class="dash">—</span>`}</span></td>
-    <td class="action">${packageAction(p)}</td>
+    <td class="action" data-action="${kind}">${packageAction(p, kind)}</td>
   </tr>`;
 }
 let duplicateNames = new Set();
@@ -201,16 +201,10 @@ function sameVisiblePackages(items) {
   return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
 }
 function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
-  if (
-    !sortedPackages ||
-    sortedPackages.sort !== state.sort ||
-    sortedPackages.direction !== state.direction
-  ) {
-    sortedPackages = {
-      sort: state.sort,
-      direction: state.direction,
-      items: sortPackages(state.sort, state.direction)
-    };
+  const column = state.sort === 'availableVersion' && compactVersions.matches ? 'displayedVersion' : state.sort;
+  const order = column + ':' + state.direction;
+  if (sortedPackages?.order !== order) {
+    sortedPackages = { order, items: sortPackages(column, state.direction) };
   }
   const query = state.query.trim().toLowerCase();
   const scope = effectiveScope();
@@ -246,11 +240,11 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === state.filter)));
 }
 function sortBy(col, trigger) {
-  const focus = captureInventoryFocus(trigger);
+  const view = captureInventoryView(1, { followSelection: true, trigger });
   state.direction = state.sort === col && state.direction === 'asc' ? 'desc' : 'asc';
   state.sort = col;
   render();
-  restoreInventoryFocus(focus);
+  restoreInventoryView(view);
 }
 function refreshNoteCount() {
   const count = allPackages.filter(p => packageNotes.has(key(p)) || formerNotes(p).length).length;

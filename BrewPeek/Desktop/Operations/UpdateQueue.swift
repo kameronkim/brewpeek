@@ -62,21 +62,3 @@ struct UpdateQueue {
     pending.isEmpty || (!needsRefresh && action == "prepare" && keys == pending)
   }
 }
-
-extension DesktopApp {
-  func changeQueue(_ request: Record, adding: Bool) {
-    guard let key = request["key"] as? String, !key.isEmpty else { return }
-    let owner = request["owner"] as? String
-    let updating = operation.phase == .running && operation.requestID == owner &&
-      operation.updateQuit?.isReopening == false
-    let reviewing = owner == nil && !operation.hasRequest && !updateQueue.pending.isEmpty
-    if adding {
-      let mayAdd = updating && operation.updateQuit?.reopenBeforeQuit == nil
-        || reviewing && !busy && inventoryRefreshState == "idle"
-      if mayAdd { updateQueue.enqueue(key) }
-    } else if updating || reviewing {
-      updateQueue.remove(key)
-    }
-    sendUpdate(["kind": "queueChanged", "queue": updateQueue.record])
-  }
-}

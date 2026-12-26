@@ -13,6 +13,35 @@ final class UpdateQueueTests: XCTestCase {
       "casks": rows.filter { $0["id"]!.hasPrefix("cask:") }, "updateCheck": ["status":"succeeded"]]
   }
 
+  @MainActor private func queuedUpdate(_ ids: [String], refreshed: Record?) -> DesktopApp {
+    let app = DesktopApp()
+    let operation = app.operation
+    operation.reconcileQueue(with: snapshot([selected] + ids))
+    XCTAssertNotNil(operation.beginPreparation(requestID: "active"))
+    XCTAssertTrue(operation.beginExecution("active", plan: ["packages": [["id": selected]]],
+      update: UpdateQuit(closedApps: [])))
+    for id in ids {
+      app.handleUpdate(["action": "enqueueUpdate", "owner": "active", "key": id])
+    }
+
+    var result: Record = ["kind": "result"]
+    result["snapshot"] = refreshed
+    XCTAssertNotNil(operation.complete(result, requestID: "active"))
+    return app
+  }
+
+  @MainActor func testFreshCollectionReconcilesQueueDuringWebRecovery() {
+    let app = queuedUpdate([other, cask], refreshed: nil)
+    XCTAssertTrue(app.operation.queue.needsRefresh)
+
+    app.webRecovery.beginRecovery()
+    app.webRecovery.isLoading = true
+    app.finishRefresh(.success(snapshot([cask])))
+
+    XCTAssertFalse(app.operation.queue.needsRefresh)
+    XCTAssertEqual(app.operation.queue.pending, [cask])
+  }
+
   func testUnapprovedIDsSurviveUntilReviewedAndStarted() {
     var queue = UpdateQueue()
     queue.observe(snapshot([selected, other, cask]))
@@ -36,17 +65,22 @@ final class UpdateQueueTests: XCTestCase {
     XCTAssertNotNil(ordinary.operation.beginPreparation(requestID: "preview"))
     XCTAssertEqual(ordinary.applicationShouldTerminate(.shared), .terminateNow)
 
-    let app = DesktopApp()
-    app.updateQueue.observe(snapshot([selected, other]))
-    app.updateQueue.started([["id": selected]])
-    app.updateQueue.enqueue(other)
-    app.updateQueue.finished(snapshot: snapshot([other]))
+    let app = queuedUpdate([other], refreshed: snapshot([other]))
+    guard case .confirmQueueDiscard = TerminationDecision.resolve(operation: app.operation) else {
+      return XCTFail("Closing an idle queue requires confirmation")
+    }
     XCTAssertNotNil(app.operation.beginPreparation(requestID: "review"))
+    XCTAssertFalse(app.operation.discardQueueForQuit())
+    app.operation.reconcileQueue(with: snapshot([]))
 
     XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateCancel)
     app.operation.cancel(requestID: "review", allowDismissal: false)
     XCTAssertFalse(app.windowShouldClose(NSWindow()))
-    XCTAssertEqual(app.updateQueue.pending, [other])
+    XCTAssertEqual(app.operation.queue.pending, [other])
+
+    XCTAssertFalse(app.operation.finishPreparation("review"))
+    XCTAssertTrue(app.operation.discardQueueForQuit())
+    XCTAssertFalse(app.operation.hasQueuedUpdates)
   }
 
   func testReconcileRequiresFreshUpdatesAndNeverFollowsShortNames() {

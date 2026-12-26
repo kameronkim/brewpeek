@@ -93,15 +93,16 @@ function refreshPackageDetail() {
 
 function refreshDetailActions(p) {
   if (!p) return;
-  inspector.dataset.action = actionKind(p);
-  const disabled = (packageActionsUnavailable() || queuedUpdates.size) ? ' disabled' : '';
+  const kind = actionKind(p);
+  inspector.dataset.action = kind;
+  const disabled = packageChangesBlocked() ? ' disabled' : '';
   const id = esc(key(p));
   const uninstall = p.type === 'cask' || p.direct === true
     ? `<button class="subtle-btn uninstall-btn" data-uninstall="${id}"${disabled}>Uninstall</button>` : '';
   const versions = hasMultipleInstalledVersions(p)
     ? `<button class="subtle-btn" data-version-cleanup="${id}"${disabled}>Manage versions</button>` : '';
   inspector.querySelector('.detail-actions').innerHTML =
-    uninstall + versions + packageAction(p, true);
+    uninstall + versions + packageAction(p, kind, true);
 }
 
 function openPackage(id) {

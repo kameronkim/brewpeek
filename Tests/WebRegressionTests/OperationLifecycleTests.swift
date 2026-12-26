@@ -16,6 +16,17 @@ import XCTest
     return (app, page)
   }
 
+  private func replay(_ app: DesktopApp, checking check: String) throws -> WebTestPage {
+    let (_, restored) = try screen()
+    let events = app.webRecovery.replayEvents(plan: nil, requestID: nil)
+    try restored.run("restoreUpdateState(events);" + check, arguments: ["events": events])
+    return restored
+  }
+
+  private let canDiscardTask = """
+    $('confirm').open && !$('start').hidden && !$('start').disabled && $('start').textContent === 'Discard task'
+    """
+
   private func cleanupScreen() throws -> (DesktopApp, WebTestPage, RemovalTask) {
     let directory = try makeWebTestDirectory()
     let (app, page) = try screen(output: directory.appendingPathComponent("inventory.json"))
@@ -37,15 +48,13 @@ import XCTest
     XCTAssertTrue(app.beginPackageExecution(record: ["packages":[["id":"formula:a","name":"a"]]], requestID: id))
     XCTAssertTrue(app.finishPackageOperation(["kind":"error","message":"Execution failed"], requestID: id))
     let check = """
-      assert(!$('confirm').open && !updateBusy(), 'No preparation prompt');
+      assert(!$('confirm').open && !$('refresh').disabled, 'No preparation prompt');
       assert($('operation').textContent.includes('Execution failed') && !$('operation').querySelector('button'),
         'The failure is visible without Retry');
       return true;
       """
     try page.run(check)
-    let (_, restored) = try screen()
-    let events = app.webRecovery.replayEvents(plan: nil, requestID: nil)
-    try restored.run("restoreUpdateState(events);" + check, arguments: ["events": events])
+    let restored = try replay(app, checking: check)
     XCTAssertTrue(restored.messages.values.isEmpty)
   }
 
@@ -154,9 +163,7 @@ import XCTest
       return true;
       """
     try page.run(check)
-    let (_, restored) = try screen()
-    let events = app.webRecovery.replayEvents(plan: nil, requestID: nil)
-    try restored.run("restoreUpdateState(events);" + check, arguments: ["events": events])
+    let restored = try replay(app, checking: check)
     try restored.run("$('retry-cleanup').click(); return true;")
     XCTAssertEqual(try restored.nextMessage("prepareCleanup")["recoveryID"] as? String, task.id)
     recovered["recoveryID"] = "other"
@@ -188,15 +195,13 @@ import XCTest
     let (app, page) = try screen()
     try page.run("checkChanges(['formula:a']); return true;")
     try page.wait { page.messages.values.count == 1 }
-    app.auxiliaryBusy = true
-    app.inventoryRefreshState = "refreshing"
+    var finish: InventoryRefreshCoordinator.Completion?
+    app.inventoryRefresh.refresh(collect: { finish = $0 }) { _ in app.sendRefreshState() }
     app.sendRefreshState()
     try page.run("$('cancel').click(); assert(updateMode==='cancelling','Awaiting response'); return true;")
     try page.wait { page.messages.values.count == 2 }
     for message in page.messages.values { app.handleUpdate(message) }
-    app.auxiliaryBusy = false
-    app.inventoryRefreshState = "failed"
-    app.sendRefreshState()
+    try XCTUnwrap(finish)(.failure(InventoryError(message: "Fixture")))
     XCTAssertFalse(app.operation.hasRequest)
     try page.run("""
       assert(!currentRequest.id && !updateBusy() && !$('confirm').open,'Rejected request released');
@@ -225,7 +230,7 @@ import XCTest
     XCTAssertEqual(page.messages.values.count, 3, "Cancelling still blocks Update all")
     XCTAssertNil(app.webRecovery.lastResult)
     XCTAssertFalse(app.operation.finishPreparation(id))
-    try page.run("assert(updateMode==='ready' && !$('update-all').disabled,'Ready after acknowledgement'); return true;")
+    try page.run("assert(!$('update-all').disabled,'Ready after acknowledgement'); return true;")
   }
 
   func testClosingResultsWhileDiscardIsPendingPreservesTheConfirmation() throws {
@@ -236,7 +241,7 @@ import XCTest
     XCTAssertNil(app.webRecovery.lastResult)
     XCTAssertTrue(app.operation.hasPlan)
     try page.run("""
-      assert(!previousResult && $('confirm').open && updateMode==='confirming','Discard confirmation survived');
+      assert(!$('dismiss') && \(canDiscardTask),'Discard confirmation survived');
       $('cancel').click(); return true;
       """)
     app.handleUpdate(try page.nextMessage("cancel"))
@@ -256,7 +261,7 @@ import XCTest
     app.handleUpdate(try page.nextMessage("prepareDiscardCleanup"))
     XCTAssertFalse(app.validateMenuItem(refresh))
     try page.run("""
-      assert($('confirm').open && updateMode==='confirming' && currentRequest.kind==='cleanup-discard','Native confirmation');
+      assert(\(canDiscardTask),'Native confirmation');
       $('start').click(); return true;
       """)
     var stale = try page.nextMessage("discardCleanup")
@@ -265,7 +270,7 @@ import XCTest
     XCTAssertTrue(app.operation.hasPlan)
     XCTAssertEqual(try RemovalTaskStore.load(at: app.output)?.id, task.id)
     try page.run("""
-      assert(updateMode==='confirming' && $('confirm').open,'Rejected approval restores the plan');
+      assert(\(canDiscardTask),'Rejected approval restores the plan');
       $('start').click(); return true;
       """)
     let retry = try page.nextMessage("discardCleanup")
@@ -275,7 +280,7 @@ import XCTest
     try page.wait { !app.operation.hasRequest }
     XCTAssertNil(try RemovalTaskStore.load(at: app.output))
     XCTAssertTrue(app.validateMenuItem(refresh))
-    try page.run("assert(!$('confirm').open && !updateBusy() && !$('discard-cleanup'),'Review ended'); return true;")
+    try page.run("assert(!$('confirm').open && !$('refresh').disabled && !$('discard-cleanup'),'Review ended'); return true;")
   }
 
   func testDiscardRetrySurvivesClosingTheCardAndRequiresNewConsent() throws {
@@ -295,7 +300,7 @@ import XCTest
     try RemovalTaskStore.save(task, at: app.output)
     try page.run("$('retry-plan').click(); return true;")
     app.handleUpdate(try page.nextMessage("prepareDiscardCleanup"))
-    try page.run("assert(updateMode==='confirming' && $('confirm').open,'New confirmation'); $('start').click(); return true;")
+    try page.run("assert(\(canDiscardTask),'New confirmation'); $('start').click(); return true;")
     XCTAssertEqual(try RemovalTaskStore.load(at: app.output)?.id, task.id)
     let retry = try page.nextMessage("discardCleanup")
     XCTAssertNotEqual(first["token"] as? String, retry["token"] as? String)
@@ -311,8 +316,7 @@ import XCTest
     let (app, page) = try screen()
     let result: Record = ["kind":"result", "verified":true, "packages":[]]
     app.sendUpdate(result)
-    app.auxiliaryBusy = true
-    app.inventoryRefreshState = "refreshing"
+    app.inventoryRefresh.refresh(collect: { _ in }) { _ in XCTFail("Still collecting") }
     app.sendRefreshState()
     try page.run("$('dismiss').click(); return true;")
     let dismissal = try page.nextMessage("dismissResults")

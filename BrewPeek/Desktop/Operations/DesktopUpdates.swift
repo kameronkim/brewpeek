@@ -5,7 +5,7 @@ extension DesktopApp {
   func sendUpdate(_ event: Record) {
     var event = event
     if let kind = event["kind"] as? String, kind == "started" || kind == "result" {
-      event["queue"] = updateQueue.record
+      event["queue"] = operation.queue.record
     }
     // Recovered results can arrive without a request ID, even for the same saved task.
     if event["kind"] as? String == "result" {
@@ -100,6 +100,16 @@ extension DesktopApp {
     }
   }
 
+  func finishUpdate(
+    _ result: Record, requestID: String,
+    open: (Record, @escaping (String?) -> Void) -> Void = QuitCaskApp.open,
+    quit: @escaping () -> Void = { NSApp.terminate(nil) }
+  ) {
+    operation.finishUpdate(result, requestID: requestID, open: open) { completed, shouldQuit in
+      if self.finishPackageOperation(completed, requestID: requestID), shouldQuit { quit() }
+    }
+  }
+
   /// Only processes that actually exited before the upgrade can be offered again.
   private func beginPreparedUpdate(_ plan: UpgradePlan, requestID: String) -> Set<QuitCaskApp>? {
     let active = matchingRunningApps(for: plan.packages)
@@ -186,48 +196,5 @@ extension DesktopApp {
     }.map { name, instances in
       instances.count == 1 ? name : "\(name) (\(instances.count))"
     }.sorted()
-  }
-
-  private func permitClose() -> Bool {
-    if let update = operation.updateQuit, let id = operation.requestID {
-      if !updateQueue.pending.isEmpty {
-        sendUpdate(["kind": "closeBlocked", "message": "Remove queued updates before scheduling quit. Queued packages still need your approval."])
-      } else if update.isReopening {
-        sendUpdate(["kind": "closeBlocked", "message": "Waiting for the updated apps to reopen."])
-      } else {
-        sendUpdate(update.prompt(requestID: id, preferences: preferences))
-      }
-      return false
-    }
-    if !updateQueue.pending.isEmpty && !operation.hasRequest {
-      let alert = NSAlert()
-      alert.messageText = NSLocalizedString("Quit and clear queued updates?", comment: "")
-      alert.informativeText = NSLocalizedString("Queued updates will not run.", comment: "")
-      alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-      alert.addButton(withTitle: NSLocalizedString("Quit BrewPeek", comment: ""))
-      guard alert.runModal() == .alertSecondButtonReturn else { return false }
-      // Closing the last window can also send applicationShouldTerminate.
-      updateQueue.discardPending()
-      return true
-    }
-    if operation.phase == .discarding {
-      sendUpdate(["kind": "closeBlocked", "message": "Wait for BrewPeek to finish discarding the saved cleanup task."])
-      return false
-    }
-
-    // A queued review owns the selection even before its plan arrives.
-    guard operation.isExecuting || operation.hasPlan || !updateQueue.pending.isEmpty else { return true }
-    sendUpdate([
-      "kind": "closeBlocked",
-      "message": operation.isExecuting
-        ? "Keep BrewPeek open until Homebrew finishes. Closing now could interrupt the package operation."
-        : "Wait for the current operation to finish or cancel the package confirmation before closing BrewPeek.",
-    ])
-    return false
-  }
-
-  func windowShouldClose(_ sender: NSWindow) -> Bool { permitClose() }
-  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    permitClose() ? .terminateNow : .terminateCancel
   }
 }

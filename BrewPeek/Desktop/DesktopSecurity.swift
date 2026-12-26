@@ -28,7 +28,7 @@ extension DesktopApp {
 
   func runPendingSecurityScan() {
     guard !terminating, !installingAppUpdate, !operation.phase.isMutatingHomebrew,
-      inventoryRefreshState != "refreshing" else { return }
+      inventoryRefresh.state != .refreshing else { return }
     security.startPending()
   }
 

@@ -242,10 +242,10 @@ final class SecurityBackgroundTests: XCTestCase {
     try f.wait { f.scans == 1 }
     let old = try XCTUnwrap(f.app.security.generation)
     f.app.security.pause()
-    f.app.inventoryRefreshState = "refreshing"
+    var finish: InventoryRefreshCoordinator.Completion?
+    f.app.inventoryRefresh.refresh(collect: { finish = $0 }) { _ in f.app.finishSecurityForRefresh(succeeded: false) }
     try f.remove("cancellable")
-    f.app.inventoryRefreshState = "failed"
-    f.app.finishSecurityForRefresh(succeeded: false)
+    try XCTUnwrap(finish)(.failure(InventoryError(message: "Fixture")))
     XCTAssertFalse(f.app.security.complete(["status":"failed"], owner: old))
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 2)
@@ -266,8 +266,9 @@ final class SecurityBackgroundTests: XCTestCase {
     f.app.security.observe(displayed, brew: f.brew)
     f.app.security.pause()
     XCTAssertEqual(f.scans, 0)
-    f.app.inventoryRefreshState = "failed"
-    f.app.finishSecurityForRefresh(succeeded: false)
+    f.app.inventoryRefresh.refresh(collect: { _ in throw InventoryError(message: "Fixture") }) { _ in
+      f.app.finishSecurityForRefresh(succeeded: false)
+    }
     f.app.startSecurityRefresh(displayed)
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 1)
@@ -286,11 +287,11 @@ final class SecurityBackgroundTests: XCTestCase {
     f.app.security.reset()
     f.snapshot["securityRevision"] = f.snapshot["snapshotID"]
     try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
-    f.app.inventoryRefreshState = "refreshing"
+    var finish: InventoryRefreshCoordinator.Completion?
+    f.app.inventoryRefresh.refresh(collect: { finish = $0 }) { _ in f.app.finishSecurityForRefresh(succeeded: false) }
     f.start()
     XCTAssertNil(f.app.security.inventory)
-    f.app.inventoryRefreshState = "failed"
-    f.app.finishSecurityForRefresh(succeeded: false)
+    try XCTUnwrap(finish)(.failure(InventoryError(message: "Fixture")))
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 2, "Resume a cached pending scan deferred during startup")
     XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")

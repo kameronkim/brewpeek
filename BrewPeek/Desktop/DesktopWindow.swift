@@ -103,6 +103,6 @@ extension DesktopApp {
   func windowWillClose(_ notification: Notification) {
     saveWindowFrame()
     pageReady = false
-    reportLoadID = nil
+    inventoryRefresh.invalidateLoad()
   }
 }

@@ -11,8 +11,7 @@ extension DesktopApp {
 
   /// Call after the operation-specific checks, immediately before mutation.
   func beginPackageExecution(record: Record, requestID: String, update: UpdateQuit? = nil) -> Bool {
-    guard operation.beginExecution(requestID, update: update) else { return false }
-    if update != nil { updateQueue.started(record["packages"] as? [Record] ?? []) }
+    guard operation.beginExecution(requestID, plan: record, update: update) else { return false }
     security.suspendForOperation()
     sendUpdate(["kind": "started", "plan": record, "requestID": requestID])
     return true
@@ -58,21 +57,8 @@ extension DesktopApp {
   /// Complete only the operation that still owns the native state, on the main queue.
   @discardableResult
   func finishPackageOperation(_ event: Record, requestID: String) -> Bool {
-    let wasRunning = operation.phase == .running
-    guard operation.complete(requestID) else { return false }
-    var completed = event
-    // After execution starts, even a thrown error belongs to results on screen and on replay.
-    if wasRunning, event["kind"] as? String == "error" {
-      completed["kind"] = "result"
-      completed["executionError"] = completed.removeValue(forKey: "message") ?? "Homebrew could not complete the operation."
-      completed["packages"] = [Record]()
-      if webRecovery.operationKind == "cleanup", let id = webRecovery.cleanupID {
-        completed["recoveryID"] = id
-        completed["pendingCleanup"] = true
-      }
-    }
-    if wasRunning { updateQueue.finished(snapshot: completed["snapshot"] as? Record) }
-    completed["requestID"] = requestID
+    let cleanupID = webRecovery.operationKind == "cleanup" ? webRecovery.cleanupID : nil
+    guard let completed = operation.complete(event, requestID: requestID, cleanupID: cleanupID) else { return false }
     sendUpdate(completed)
     security.finishOperation(hasFreshSnapshot: completed["snapshot"] is Record)
     return true

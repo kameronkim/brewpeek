@@ -13,31 +13,28 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   let loadingTitle = NSTextField(
     labelWithString: NSLocalizedString("Loading Homebrew information…", comment: ""))
   var hasDisplayedData = false
-  var inventoryRefreshState = "idle"
-  var collectingInventory: Inventory?
+  let inventoryRefresh = InventoryRefreshCoordinator()
   private(set) lazy var security = SecurityScanCoordinator(output: output) { [weak self] report, id, sequence in
     self?.deliverSecurityReport(report, snapshotID: id, sequence: sequence)
   }
 
-  var updateQueue = UpdateQueue() {
-    didSet {
-      if oldValue.pending.isEmpty != updateQueue.pending.isEmpty { syncAppUpdateControls() }
-    }
-  }
-
   var terminating = false
-  // Inventory refresh, recovery inspection and app removal have separate lifetimes.
+  // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
     output: output,
     availabilityChanged: { [weak self] in self?.syncAppUpdateControls() },
     sendUpdate: { [weak self] event in
-      if event["kind"] as? String == "checking" { self?.reportLoadID = nil }
+      if event["kind"] as? String == "checking" { self?.inventoryRefresh.invalidateLoad() }
       self?.sendUpdate(event)
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var busy: Bool { installingAppUpdate || auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
+  var backgroundWorkInProgress: Bool { auxiliaryBusy || inventoryRefresh.state == .refreshing }
+  var busy: Bool { installingAppUpdate || backgroundWorkInProgress || webRecovery.isRestoring || operation.phase != .idle }
+  var canStartStandaloneTask: Bool { !busy && !operation.hasRequest }
+  var canUseCurrentInventory: Bool { !busy && inventoryRefresh.state == .idle }
+  var canRemoveApp: Bool { canStartStandaloneTask && !appUpdates.checking && !operation.hasQueuedUpdates }
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
@@ -63,7 +60,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
   weak var notesBridge: PackageNotesBridge?
   var relaunchView: Record?
-  var reportLoadID: UUID?
   var pageReady = false
   var page: URL { Bundle.main.resourceURL!.appendingPathComponent("index.html") }
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -161,16 +157,12 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
-    if menuItem.action == #selector(removeApp), appUpdates.checking || !updateQueue.pending.isEmpty { return false }
-    if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
-      return !busy && !operation.hasRequest
-    }
+    if menuItem.action == #selector(removeApp) { return canRemoveApp }
+    if menuItem.action == #selector(refresh) { return canStartStandaloneTask }
     return true
   }
   @objc func removeApp() {
-    guard !appUpdates.checking, updateQueue.pending.isEmpty, let bundleID = Bundle.main.bundleIdentifier,
-      !busy, !operation.hasRequest
-    else { return }
+    guard canRemoveApp, let bundleID = Bundle.main.bundleIdentifier else { return }
     auxiliaryBusy = true
     refreshButton.isEnabled = false
     let app = Bundle.main.bundleURL
@@ -233,34 +225,25 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
     decisionHandler(.cancel)
   }
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    reportLoadID = nil
+
+  private func handleNavigationFailure(_ error: Error) {
+    inventoryRefresh.invalidateLoad()
     pageReady = false
     hasDisplayedData = false
     showLoadingFailure()
     showError(error.localizedDescription)
   }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    handleNavigationFailure(error)
+  }
+
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
-    if (error as NSError).code != NSURLErrorCancelled {
-      reportLoadID = nil
-      pageReady = false
-      hasDisplayedData = false
-      showLoadingFailure()
-      showError(error.localizedDescription)
-    }
-  }
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) {
-    saveWindowFrame()
-    terminating = true
-    security.reset()
-    reportLoadID = nil
-    collectingInventory?.cancel()
-    security.waitForCommands()
-    operation.control?.cancelAndWait()
+    guard (error as NSError).code != NSURLErrorCancelled else { return }
+    handleNavigationFailure(error)
   }
 }
 @main

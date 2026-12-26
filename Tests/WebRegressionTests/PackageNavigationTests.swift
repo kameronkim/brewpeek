@@ -10,7 +10,7 @@ final class PackageNavigationTests: XCTestCase {
     app.web = page.web
     app.web.isHidden = true
     app.pageReady = true
-    app.inventoryRefreshState = "refreshing"
+    app.inventoryRefresh.refresh(collect: { _ in }) { _ in XCTFail("Still collecting") }
     XCTAssertTrue(window.makeFirstResponder(nil))
 
     try InventoryStore.save([
@@ -40,6 +40,70 @@ final class PackageNavigationTests: XCTestCase {
     };
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
+
+  func testFocusedRowOwnsKeyboardActionsAfterRefresh() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const formulae = ['aaa','bbb'].map(name => ({id:'formula:'+name, name, type:'formula', direct:true, version:'1'}));
+      const data = {formulae,casks:[],taps:[],environment:{}};
+      setInventory(data);
+      setRefreshState('idle');
+      const row = () => document.querySelector('[data-key="formula:bbb"]');
+      row().querySelector('.inspect').focus();
+      setInventory(data);
+      assert(document.activeElement===row().querySelector('.inspect') && selectedPackageID==='formula:bbb',
+        'Details keeps its package and action after refresh');
+      row().querySelector('.package-button').focus();
+      selectPackageRow(document.querySelector('.package-row'));
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+      assert(inspector.open && inspector.dataset.key==='formula:bbb','Enter follows the focused package');
+      inspector.close();
+      await waitFor(()=>!popupScroll);
+      row().querySelector('.inspect').focus();
+      setInventory({...data,formulae:formulae.slice(0,1)});
+      assert(!document.activeElement.closest('.package-row'),'Removed action never transfers to another package');
+      return true;
+      """)
+    XCTAssertTrue(page.messages.values.isEmpty)
+  }
+
+  func testRemovedCursorAndOffscreenShortcutsStayOnTheVisiblePage() throws {
+    let page = try WebTestPage(width: 480, height: 490)
+    try page.run(setup + """
+      $('updates-filter').click();
+      const target=document.querySelector('[data-key="formula:app48"]');
+      selectPackageRow(target);
+      target.scrollIntoView({block:'center'});
+      const top=target.getBoundingClientRect().top;
+      setInventory({...snapshot,formulae:packages.filter(p=>p.id!==packages[48].id)});
+      const cursor=()=>document.querySelector('.package-row.selected').getBoundingClientRect();
+      assert(Math.abs(cursor().top-top)<2,'Removed cursor stays at the same reading position');
+      scrollTo(0,0);
+      press('Enter');
+      assert(!$('confirm').open && cursor().top<innerHeight,'First Enter only restores a visible cursor');
+      document.querySelector('.selected .package-button').focus({preventScroll:true});
+      scrollTo(0,document.body.scrollHeight);
+      press(' ');
+      assert(!inspector.open && cursor().top>0,'Space never opens a hidden package');
+      const visible=selected();
+      press(' ');
+      assert(inspector.open && inspector.dataset.key===visible,'Second Space opens the visible package');
+      inspector.close();
+      await waitFor(()=>!popupScroll);
+      currentRequest={id:'active',kind:'update',keys:[packages[2].id]};
+      beginProgress({packages:[packages[2]]});
+      scrollTo(0,0);
+      press('Enter');
+      assert(cursor().top<innerHeight,'Queue action also requires a visible cursor');
+      receiveUpdate({kind:'queueChanged',queue:{revision:1,keys:[selected()]}});
+      assert(document.querySelector('.selected [data-dequeue]'),'Selected package is queued');
+      scrollTo(0,document.body.scrollHeight);
+      press('Enter');
+      assert(cursor().top>0,'Dequeue also requires a visible cursor');
+      return true;
+      """)
+    XCTAssertTrue(page.messages.values.isEmpty)
+  }
 
   func testTabSwitchesViewsAndRestoresListCursorWithoutTrappingControls() throws {
     let page = try WebTestPage(width: 480, height: 490)
@@ -87,6 +151,42 @@ final class PackageNavigationTests: XCTestCase {
     XCTAssertTrue(page.messages.values.isEmpty)
   }
 
+  func testSortFollowsTheVisibleCursorAcrossViews() throws {
+    let page = try WebTestPage(width: 480, height: 490)
+    try page.run(setup + """
+      const center = id => {
+        const row = document.querySelector('[data-key="' + id + '"]');
+        selectPackageRow(row);
+        row.scrollIntoView({block:'center'});
+        return row.getBoundingClientRect().top;
+      };
+      const check = (id, top) => {
+        const row = document.querySelector('.package-row.selected');
+        assert(selected()===id && Math.abs(row.getBoundingClientRect().top-top)<2,
+          'Sort keeps '+id+' at its reading position');
+      };
+      $('direction').click();
+      assert(scrollY===0 && selected()==='formula:app88','Reversing the first page keeps the new first row');
+      $('direction').click();
+      $('library-filter').click();
+      $('direction').click();
+      $('updates-filter').click();
+      assert(scrollY===0 && selected()==='formula:app88','Returning to a reordered tab starts at the top');
+      $('direction').click();
+      const updatesTop = center('formula:app60');
+      $('library-filter').click();
+      const libraryTop = center('formula:app30');
+      $('direction').click();
+      check('formula:app30', libraryTop);
+      assert(document.activeElement===$('direction'),'Keep the sort control focused');
+      $('updates-filter').click();
+      check('formula:app60', updatesTop);
+      document.querySelector('[data-sort="name"]').click();
+      check('formula:app60', updatesTop);
+      return true;
+      """)
+  }
+
   func testSearchAndRemovingTheLastUpdateKeepAUsableKeyboardCursor() throws {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
@@ -99,8 +199,12 @@ final class PackageNavigationTests: XCTestCase {
       press('PageDown');
       const id = selected(), top = scrollY;
       $('updates-filter').click();
+      openPackage(selected());
       setInventory({...snapshot, formulae:packages.map(p=>({...p,availableVersion:null}))});
       assert(state.filter==='all' && selected()===id && Math.abs(scrollY-top)<2,'Last offer returns to saved Library position');
+      inspector.close();
+      await waitFor(()=>!popupScroll);
+      assert(selected()===id && Math.abs(scrollY-top)<2,'Closing details keeps the restored Library position');
       assert(!press('Enter',{metaKey:true}) && !$('confirm').open,'Bulk shortcut ignores empty updates');
       setInventory(snapshot);
       assert(state.filter==='all','Refresh never pulls the reader away from Library');
@@ -145,6 +249,30 @@ final class PackageNavigationTests: XCTestCase {
       assert(document.activeElement===button,'A clicked update returns focus to its button');
       return true;
       """)
+  }
+
+  func testRefreshBlocksRowActionsButKeepsSpaceForDetails() throws {
+    let page = try WebTestPage()
+    try page.run(setup + """
+      $('updates-filter').click();
+      for (const queued of [false, true]) {
+        if (queued) receiveUpdate({kind:'result',packages:[],verified:true,queue:{revision:1,keys:[packages[2].id]}});
+        setRefreshState('refreshing');
+        $('packages').focus({preventScroll:true});
+        const action = document.querySelector('.selected .action button');
+        assert(queued ? action.matches('[data-enqueue][aria-disabled="true"]') : action.matches('[data-update]:disabled'),
+          'Refresh blocks the selected action');
+        press('Enter');
+        assert(!inspector.open && !$('confirm').open,'Disabled actions do not open a dialog');
+        press(' ');
+        assert(inspector.open && inspector.dataset.key===selected(),'Space still opens the selected package');
+        inspector.close();
+        await waitFor(()=>!popupScroll);
+        setRefreshState('idle');
+      }
+      return true;
+      """)
+    XCTAssertTrue(page.messages.values.isEmpty)
   }
 
   func testPageSizeTracksViewportAndEnterOnlyPreparesTheSelectedIdentity() throws {

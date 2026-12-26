@@ -4,7 +4,7 @@ extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
     if action == "enqueueUpdate" || action == "dequeueUpdate" {
-      changeQueue(request, adding: action == "enqueueUpdate")
+      operation.changeQueue(request, adding: action == "enqueueUpdate", canReview: canUseCurrentInventory)
       return
     }
     if action == "installAppUpdate" {
@@ -22,7 +22,7 @@ extension DesktopApp {
       return
     }
     if action == "scheduleQuit" || action == "cancelScheduledQuit" {
-      setUpdateQuit(action: action, request: request)
+      operation.setUpdateQuit(action: action, request: request, preferences: preferences)
       return
     }
     if action == "reopenUpdatedApp" {
@@ -39,7 +39,7 @@ extension DesktopApp {
     guard let id = request["requestID"] as? String, !id.isEmpty else { return }
     // A duplicate message must not interrupt the worker that already owns this ID.
     guard operation.requestID != id else { return }
-    guard !busy, operation.control == nil, inventoryRefreshState == "idle",
+    guard canUseCurrentInventory, operation.control == nil,
       acceptRequest(action, request, id: id)
     else {
       var event: Record = ["kind": "rejected", "requestID": id]
@@ -59,7 +59,7 @@ extension DesktopApp {
       return acceptApproval(action, request, plan: plan, id: id)
     }
 
-    guard updateQueue.allows(action, keys: request["keys"] as? [String]) else { return false }
+    guard operation.queue.allows(action, keys: request["keys"] as? [String]) else { return false }
     switch action {
     case "prepare", "prepareUninstall", "prepareVersions":
       guard let keys = request["keys"] as? [String], !keys.isEmpty,

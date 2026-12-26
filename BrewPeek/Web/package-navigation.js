@@ -1,47 +1,20 @@
-// Keep one cursor per view. Package IDs include type and Tap, unlike display names.
-const readingPositions = new Map();
-let selectedPackageID = null;
-
-function resetListPosition() {
-  readingPositions.clear();
-  selectedPackageID = null;
-  scrollTo(0, 0);
-}
-
-function selectPackageRow(row) {
-  const previous = document.querySelector('.package-row.selected');
-  if (previous !== row) {
-    previous?.classList.remove('selected');
-    previous?.querySelector('.package-button').removeAttribute('aria-current');
-  }
-  selectedPackageID = row?.dataset.key ?? null;
-  if (row) {
-    row.classList.add('selected');
-    row.querySelector('.package-button').setAttribute('aria-current', 'true');
-  }
-}
-
-function syncListSelection() {
-  const rows = $('package-list').querySelectorAll('.package-row');
-  const index = visiblePackages.findIndex(p => key(p) === selectedPackageID);
-  selectPackageRow(rows[Math.max(0, index)]);
-}
-
 function switchPackageView(next) {
   closeScopeMenu();
-  cancelRelaunchPosition();
+  cancelPendingPosition();
   if (next === 'security') {
     if (state.filter === 'security') next = securityReturnTab;
     else securityReturnTab = state.filter;
   }
   if (next !== state.filter) {
-    const { y, anchors } = captureInventoryView(3);
-    readingPositions.set(state.filter, { y, anchors, selectedPackageID });
+    if (!waitingForSecurityRows()) {
+      const view = captureInventoryView(3, { followSelection: true });
+      readingPositions.set(state.filter, readingPosition(view));
+    }
     state.filter = next;
     const saved = readingPositions.get(next);
     selectedPackageID = saved?.selectedPackageID ?? null;
     render();
-    restoreInventoryView({ x: 0, y: saved?.y ?? 0, anchors: saved?.anchors ?? [] });
+    restoreInventoryView({ x: 0, y: 0, anchors: [], ...saved });
   }
   $('packages').focus({ preventScroll: true });
 }
@@ -60,9 +33,7 @@ function moveSelection(direction, page) {
   const table = document.querySelector('.package-table');
   if (!table) return;
   const rows = table.tBodies[0].rows;
-  const top = table.tHead.getBoundingClientRect().bottom;
-  const summary = $('operation-summary');
-  const bottom = summary.hidden ? innerHeight : summary.getBoundingClientRect().top;
+  const { top, bottom } = listViewport();
   const current = table.querySelector('.selected');
   if (!current) return;
   const rect = current.getBoundingClientRect();
@@ -83,6 +54,11 @@ function moveSelection(direction, page) {
   if (bounds.top < top) scrollBy(0, bounds.top - top);
   else if (bounds.bottom > bottom) scrollBy(0, bounds.bottom - bottom);
 }
+
+$('package-list').addEventListener('focusin', event => {
+  const row = event.target.closest('.package-row');
+  if (row) selectPackageRow(row);
+});
 
 document.addEventListener('keydown', event => {
   if (!brewData || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
@@ -119,19 +95,35 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (pendingSearch) applySearch();
+  const focusedRow = source.closest?.('.package-row');
+  if (focusedRow?.isConnected && focusedRow.dataset.key !== selectedPackageID) selectPackageRow(focusedRow);
   if (!selectedPackageID) return;
   if (moving) {
     event.preventDefault();
+    cancelPendingPosition();
     $('packages').focus({ preventScroll: true });
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));
   } else if (event.key === ' ' || event.key === 'Enter') {
     event.preventDefault();
     if (event.repeat) return;
-    const action = document.querySelector('.package-row.selected .action button');
-    if (event.key === 'Enter' && runningUpdates.has(selectedPackageID)) $('operation-view')?.click();
-    else if (event.key === 'Enter' && action && !action.disabled) {
-      if (action.hasAttribute('data-update')) reviewUpdates(action, $('packages'));
-      else action.click();
-    } else openPackage(selectedPackageID);
+    const row = document.querySelector('.package-row.selected');
+    const bounds = listViewport();
+    if (!row || !rowInView(row.getBoundingClientRect(), bounds)) {
+      $('packages').focus({ preventScroll: true });
+      selectVisibleRow(bounds);
+      return;
+    }
+    if (event.key === ' ') {
+      openPackage(selectedPackageID);
+      return;
+    }
+    if (runningUpdates.has(selectedPackageID)) {
+      $('operation-view')?.click();
+      return;
+    }
+
+    const action = row.querySelector('.action button:enabled:not([aria-disabled="true"])');
+    if (action?.hasAttribute('data-update')) reviewUpdates(action, $('packages'));
+    else action?.click();
   }
 });

@@ -104,6 +104,25 @@ final class InventoryFilterTests: XCTestCase {
       """)
   }
 
+  func testCompactVersionOrderKeepsTheFirstPage() throws {
+    let page = try WebTestPage(width: 800, height: 490)
+    try page.run("""
+      const formulae = Array.from({length:90}, (_,i) => ({
+        id:'formula:p'+i, type:'formula', name:'p'+i, direct:true, version:String(90-i)
+      }));
+      setInventory({formulae,casks:[],taps:[],environment:{}});
+      document.querySelector('[data-sort="availableVersion"]').click();
+      assert(scrollY===0 && selectedPackageID==='formula:p0','Wide order starts at p0');
+      return true;
+      """)
+    page.resize(width: 480, height: 490)
+    try page.run("""
+      await waitFor(()=>document.querySelector('.package-row').dataset.key==='formula:p89');
+      assert(scrollY===0 && selectedPackageID==='formula:p89','Compact order starts at p89');
+      return true;
+      """)
+  }
+
   func testLargeSearchCoalescesInputAndKeepsRowsWhenMatchesStayTheSame() throws {
     let page = try WebTestPage()
     try page.run("""

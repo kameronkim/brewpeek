@@ -96,7 +96,8 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
   if (!Number.isSafeInteger(deliverySequence) || deliverySequence <= lastSecurityDeliverySequence) return;
   // Do not reset for setInventory: revisiting a snapshot must not revive queued calls.
   lastSecurityDeliverySequence = deliverySequence;
-  const view = captureInventoryView();
+  // Outside Security review a label change cannot remove the anchor row.
+  const view = state.filter === 'security' ? captureInventoryView() : captureInventoryView(1);
   const previousFilter = state.filter;
   const wasWaiting = waitingForSecurityRows();
   brewData.securityCheck = report;

@@ -7,6 +7,9 @@ const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
   if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
+function syncAppInstallAvailability() {
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
+}
 function setReleaseLink(link, version, current) {
   link.textContent = version ? version + (current ? '' : ' available') : '';
   if (version && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(version)) {
@@ -27,7 +30,7 @@ window.setAppUpdateVersion = function (version, offerID, enabled, installing = f
   appInstallButton.hidden = !version || !offerID;
   appInstallButton.dataset.offerId = offerID || '';
   nativeAppInstallEnabled = Boolean(enabled);
-  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
+  syncAppInstallAvailability();
   appInstallButton.textContent = installing ? 'Updating…' : 'Update';
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;
@@ -44,6 +47,8 @@ function captureInventoryFocus(element = document.activeElement) {
     key: row?.dataset.key,
     inDetail: row === inspector,
     update: element.hasAttribute('data-update'),
+    queue: element.matches('[data-enqueue], [data-dequeue]'),
+    details: element.matches('.inspect'),
     uninstall: element.hasAttribute('data-uninstall'),
     versions: element.hasAttribute('data-version-cleanup'),
     reveal: element.dataset.reveal,
@@ -69,6 +74,10 @@ function restoreInventoryFocus(focus) {
       element = detail && [...detail.querySelectorAll('[data-reveal]')].find(
         button => button.dataset.reveal === focus.reveal && button.textContent === focus.path
       );
+    } else if (focus.queue) {
+      element = (focus.inDetail ? detail : row)?.querySelector('[data-enqueue], [data-dequeue]');
+    } else if (focus.details) {
+      element = row?.querySelector('.inspect');
     } else if (focus.versions) {
       element = detail?.querySelector('[data-version-cleanup]:not(:disabled)');
     } else if (focus.uninstall) {
@@ -86,100 +95,7 @@ function restoreInventoryFocus(focus) {
   element.focus({ preventScroll: true });
   if (focus.selection && element.matches('.note-editor')) element.setSelectionRange(...focus.selection);
 }
-function captureInventoryView(maxAnchors = Infinity) {
-  const view = { filter: state.filter, x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus() };
-  if (view.y <= 0) return view;
-  const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
-  const summary = $('operation-summary');
-  const top = document.querySelector('.package-table thead')?.getBoundingClientRect().bottom || toolbarBottom;
-  const bottom = summary.hidden ? innerHeight : summary.getBoundingClientRect().top;
-  const rows = [...document.querySelectorAll('.package-row')];
-  const visible = (row) => {
-    const rect = row.getBoundingClientRect();
-    return rect.bottom > top && rect.top < bottom;
-  };
-  const focused = document.activeElement?.closest('.package-row');
-  const index = focused && visible(focused) ? rows.indexOf(focused) : rows.findIndex(visible);
-  if (index < 0) return view;
-  // Prefer following rows, then work backwards if the anchor is near the end.
-  const anchors = rows.slice(index, index + maxAnchors);
-  for (let i = index - 1; i >= 0 && anchors.length < maxAnchors; i--) anchors.push(rows[i]);
-  view.anchors = anchors.map(row => ({ key: row.dataset.key, top: row.getBoundingClientRect().top }));
-  return view;
-}
-window.captureRelaunchView = async function () {
-  while (pendingNoteWrites.size) await Promise.allSettled(pendingNoteWrites);
-  const drafts = currentNoteDrafts();
-  const { x, y, anchors } = captureInventoryView(3);
-  const { query, filter, type, scope, category, sort, direction } = state;
-  return { query, filter, type, scope, category, sort, direction, drafts, selectedPackageID: selectedPackageID || '',
-    expanded: inspector.open ? [inspector.dataset.key] : [], securityReturnTab, x, y, anchors };
-};
 
-function applyRelaunchView(saved) {
-  const tabs = ['all', 'updates', 'notes'];
-  if (tabs.includes(saved.securityReturnTab)) securityReturnTab = saved.securityReturnTab;
-  if ([...tabs, 'security'].includes(saved.filter)) state.filter = saved.filter;
-  // 0.6.x stored Formula and Cask as separate Library tabs.
-  const type = saved.type ?? saved.filter;
-  if (['formula', 'cask'].includes(type)) state.type = type;
-  if (typeof saved.selectedPackageID === 'string') selectedPackageID = saved.selectedPackageID;
-  if (['all', 'direct', 'leaf', 'dependency'].includes(saved.scope)) state.scope = saved.scope;
-  if (['name', 'version', 'status', 'availableVersion'].includes(saved.sort)) state.sort = saved.sort;
-  if (['asc', 'desc'].includes(saved.direction)) state.direction = saved.direction;
-  if (typeof saved.category === 'string') state.category = saved.category;
-  if (typeof saved.query === 'string') $('search').value = state.query = saved.query;
-  const view = { x: Number(saved.x) || 0, y: Number(saved.y) || 0,
-    anchors: Array.isArray(saved.anchors) ? saved.anchors.filter(a => Number.isFinite(a?.top)) : [] };
-  if (view.anchors.length) pendingRelaunchPosition = {view, filter: state.filter};
-  return view;
-}
-
-// A filtered list can initially be empty while its notes or security report load.
-let pendingRelaunchPosition = null;
-function cancelRelaunchPosition() {
-  pendingRelaunchPosition = null;
-}
-const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-document.addEventListener('keydown', event => {
-  if (pendingRelaunchPosition && scrollKeys.has(event.key) && !event.isComposing &&
-      !event.target.closest?.('input, textarea, select, [contenteditable]')) cancelRelaunchPosition();
-}, true);
-for (const event of ['wheel', 'pointerdown', 'input']) {
-  document.addEventListener(event, cancelRelaunchPosition, {capture: true, passive: true});
-}
-window.addEventListener('scroll', () => {
-  if (pendingRelaunchPosition && scrollY !== pendingRelaunchPosition.y) cancelRelaunchPosition();
-});
-
-function restoreInventoryView(view) {
-  if (pendingRelaunchPosition) {
-    const pending = pendingRelaunchPosition;
-    const waiting = ((state.query.trim() || state.filter === 'notes') && !notesReady && !notesLoadFailed) ||
-      waitingForSecurityRows();
-    if (pending.filter !== state.filter) cancelRelaunchPosition();
-    else if (!waiting) {
-      view = pending.view;
-      cancelRelaunchPosition();
-    }
-  }
-  // The last update or finding may have disappeared during a refresh.
-  if (view.filter && view.filter !== state.filter) {
-    const saved = readingPositions.get(state.filter);
-    selectedPackageID = saved?.selectedPackageID ?? null;
-    syncListSelection();
-    view = { ...view, y: saved?.y ?? 0, anchors: saved?.anchors ?? [] };
-  }
-  let y = view.y;
-  if (view.anchors.length) {
-    const rows = new Map([...document.querySelectorAll('.package-row')].map(r => [r.dataset.key, r]));
-    const anchor = view.anchors.find(a => rows.has(a.key));
-    if (anchor) y = scrollY + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
-  }
-  scrollTo(view.x, y);
-  if (pendingRelaunchPosition) pendingRelaunchPosition.y = scrollY;
-  restoreInventoryFocus(view.focus);
-}
 function refreshInventoryStatus() {
   const updated = brewData.environment?.updated;
   const suffix =

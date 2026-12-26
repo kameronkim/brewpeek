@@ -27,34 +27,32 @@ struct UpdateQuit {
   }
 }
 
-extension DesktopApp {
-  func setUpdateQuit(action: String, request: Record) {
-    guard let id = request["requestID"] as? String, id == operation.requestID,
-      var update = operation.updateQuit else { return }
+extension PackageOperationCoordinator {
+  func setUpdateQuit(action: String, request: Record, preferences: UserDefaults) {
+    guard let id = request["requestID"] as? String, id == requestID, let update = updateQuit else { return }
     if action == "cancelScheduledQuit" {
-      update.reopenBeforeQuit = nil
+      setReopenBeforeQuit(nil)
     } else {
-      guard updateQueue.pending.isEmpty, !update.isReopening, let reopen = request["reopen"] as? Bool else { return }
-      update.reopenBeforeQuit = !update.closedApps.isEmpty && reopen
+      guard !hasQueuedUpdates, !update.isReopening, let reopen = request["reopen"] as? Bool else { return }
+      setReopenBeforeQuit(!update.closedApps.isEmpty && reopen)
       if !update.closedApps.isEmpty { preferences.set(reopen, forKey: UpdateQuit.preferenceKey) }
     }
-    operation.setReopenBeforeQuit(update.reopenBeforeQuit)
-    sendUpdate(["kind": "quitScheduled", "requestID": id, "scheduled": update.reopenBeforeQuit != nil])
+    sendUpdate(["kind": "quitScheduled", "requestID": id, "scheduled": updateQuit?.reopenBeforeQuit != nil])
   }
 
   func finishUpdate(
-    _ result: Record, requestID: String,
-    open: (Record, @escaping (String?) -> Void) -> Void = QuitCaskApp.open,
-    quit: @escaping () -> Void = { NSApp.terminate(nil) }
+    _ result: Record, requestID id: String,
+    open: (Record, @escaping (String?) -> Void) -> Void,
+    complete: @escaping (_ result: Record, _ shouldQuit: Bool) -> Void
   ) {
-    guard operation.requestID == requestID, operation.updateQuit?.isReopening != true else { return }
-    guard let update = operation.updateQuit, let reopen = update.reopenBeforeQuit,
+    guard requestID == id, updateQuit?.isReopening != true else { return }
+    guard let update = updateQuit, let reopen = update.reopenBeforeQuit,
       UpdateQuit.canQuit(after: result) else {
-      finishPackageOperation(result, requestID: requestID)
+      complete(result, false)
       return
     }
     guard reopen else {
-      if finishPackageOperation(result, requestID: requestID) { quit() }
+      complete(result, true)
       return
     }
 
@@ -63,19 +61,20 @@ extension DesktopApp {
     var messages = targets.count == update.closedApps.count ? [] : ["Some updated apps could not be located."]
     var remaining = Set(targets.keys)
     var retryTargets = targets
-    operation.beginReopening()
+    beginReopening()
+
     func finishReopening() {
       var completed = result
       completed["reopenApps"] = retryTargets
       if !messages.isEmpty { completed["reopenWarning"] = messages.sorted().joined(separator: " ") }
-      let shouldQuit = messages.isEmpty && operation.updateQuit?.reopenBeforeQuit == true
-      if finishPackageOperation(completed, requestID: requestID), shouldQuit { quit() }
+      complete(completed, messages.isEmpty && updateQuit?.reopenBeforeQuit == true)
     }
+
     guard !targets.isEmpty else { finishReopening(); return }
-    sendUpdate(["kind": "reopeningForQuit", "requestID": requestID])
+    sendUpdate(["kind": "reopeningForQuit", "requestID": id])
     for (token, target) in targets {
       open(target) { error in
-        guard self.operation.requestID == requestID, remaining.remove(token) != nil else { return }
+        guard self.requestID == id, remaining.remove(token) != nil else { return }
         if let error {
           let name = target["name"] as? String ?? "App"
           messages.append("\(name) could not be reopened. \(error)")

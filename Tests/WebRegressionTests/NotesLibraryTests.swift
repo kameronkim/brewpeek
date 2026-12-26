@@ -52,6 +52,15 @@ final class NotesLibraryTests: XCTestCase {
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))
     _ = try store.save(id: "formula:demo", text: "Saved")
     let page = try WebTestPage(notesDirectory: directory)
+
+    let deleteSavedNote = """
+      showPackageNotes();
+      notesList.querySelector('[data-action="ask"]').click();
+      notesList.querySelector('[data-action="delete"]').click();
+      await waitFor(() => !deletingNote);
+      return true;
+      """
+
     try page.run("""
       const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
@@ -61,11 +70,7 @@ final class NotesLibraryTests: XCTestCase {
       const editor = document.querySelector('.note-editor');
       editor.value = 'Unsaved';
       editor.dispatchEvent(new Event('input', {bubbles:true}));
-      showPackageNotes();
-      notesList.querySelector('[data-action="ask"]').click();
-      notesList.querySelector('[data-action="delete"]').click();
-      await waitFor(() => !deletingNote);
-      return true;
+      \(deleteSavedNote)
       """)
     XCTAssertTrue(try store.read().isEmpty)
     try page.run("""
@@ -81,11 +86,7 @@ final class NotesLibraryTests: XCTestCase {
     try page.run("""
       document.querySelector('[data-note-action="edit"]').click();
       assert(document.querySelector('.note-editor').value === 'Unsaved', 'Reopen the saved note without editing');
-      showPackageNotes();
-      notesList.querySelector('[data-action="ask"]').click();
-      notesList.querySelector('[data-action="delete"]').click();
-      await waitFor(() => !deletingNote);
-      return true;
+      \(deleteSavedNote)
       """)
     try page.run("""
       $('notes-done').click();

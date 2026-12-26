@@ -110,10 +110,12 @@ function patchPackageNote(id) {
 function refreshPackageNotes(changedID) {
   renderNotesLibrary();
   if (!brewData) return;
-  const view = captureInventoryView();
-  if (!changedID || pendingSearch || state.filter === 'notes') render();
-  else if (state.query.trim()) applySearch(changedID);
-  else patchPackageNote(changedID);
+  const rebuild = !changedID || pendingSearch || state.filter === 'notes';
+  const patchOnly = !rebuild && !state.query.trim();
+  const view = patchOnly ? captureInventoryView(1) : captureInventoryView();
+  if (patchOnly) patchPackageNote(changedID);
+  else if (rebuild) render();
+  else applySearch(changedID);
   if (changedID && state.filter !== 'notes') refreshNoteCount();
   refreshPackageDetail();
   restoreInventoryView(view);

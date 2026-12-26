@@ -204,7 +204,9 @@ final class Inventory {
       "updateCheck": updates.state, "sizeCache": sizes.cache,
     ]
   }
-  func generate(output: URL) throws {
+
+  @discardableResult
+  func generate(output: URL) throws -> Record {
     try HomebrewOperationLock.withLock(
       at: output,
       openError: NSLocalizedString("Cannot write to the data folder.", comment: ""),
@@ -215,6 +217,7 @@ final class Inventory {
         notesFile: output.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try checkCancellation()
       try InventoryStore.save(snapshot, to: output)
+      return snapshot
     }
   }
 }

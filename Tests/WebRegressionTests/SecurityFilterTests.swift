@@ -57,8 +57,27 @@ final class SecurityFilterTests: XCTestCase {
         assert(!target() && $('package-list').textContent.includes('Checking formulae'),
           'A trust change immediately invalidates findings on the same snapshot');
         setSecurityCheck(check(rows),'new',4);
+        checkPosition();
+        setSecurityCheck({status:'checking'},'new',5);
+        $('library-filter').dispatchEvent(new Event('pointerdown',{bubbles:true}));
+        $('library-filter').click();
+        $('direction').click();
+        const libraryID = selectedPackageID;
+        setSecurityCheck(check(rows),'new',6);
+        assert(state.filter==='all' && selectedPackageID===libraryID && scrollY===0,
+          'Late security results respect Library navigation');
+        $('security-filter').click();
+        checkPosition();
+        scrollTo(0,0);
+        selectPackageRow(document.querySelector('.package-row'));
+        setSecurityCheck({status:'checking'},'new',7);
+        $('library-filter').click();
+        $('direction').click();
+        setSecurityCheck(check(rows),'new',8);
+        $('security-filter').click();
+        assert(scrollY===0 && selectedPackageID===rows[0].id,'A reordered security list starts at the top');
         setInventory(inventory('last',rows));
-        setSecurityCheck(check(rows,'failed'),'last',5);
+        setSecurityCheck(check(rows,'failed'),'last',9);
         assert($('security-filter').hidden && !document.querySelector('.security-label'),'Failed checks clear previous findings');
         return true;
         """)
