@@ -20,6 +20,7 @@ package struct MenuBar {
       try Data().write(to: enabledFile, options: .atomic)
     } else if enabled {
       try FileManager.default.removeItem(at: enabledFile)
+      try? FileManager.default.removeItem(at: requestURL)
       try? FileManager.default.removeItem(at: directory.appendingPathComponent("menu-updates.json"))
     }
     notify()

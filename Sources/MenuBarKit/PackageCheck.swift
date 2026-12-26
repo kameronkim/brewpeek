@@ -31,7 +31,11 @@ package struct PackageCheck: Codable, Equatable {
     self.snapshotID = snapshotID
   }
 
-  package func nextCheck(now: Date) -> Date {
+  package func nextCheck(now: Date, deferredUntil: Date? = nil) -> Date {
+    // A deferred manual check can be due well before the regular six-hour interval.
+    if let deferredUntil {
+      return deferredUntil.timeIntervalSince(now) > Self.deferBusy ? now : max(now, deferredUntil)
+    }
     guard let date = failedAt ?? checkedAt, date <= now else { return now }
     return max(now, date.addingTimeInterval(failedAt == nil ? Self.interval : Self.retry))
   }

@@ -78,8 +78,11 @@ final class MenuBarTests: XCTestCase {
     let now = Date()
     var check = PackageCheck(checkedAt: now, count: 1)
     XCTAssertEqual(check.nextCheck(now: now), now.addingTimeInterval(6 * 3600))
+    let deferred = now.addingTimeInterval(5 * 60)
+    XCTAssertEqual(check.nextCheck(now: now, deferredUntil: deferred), deferred)
     let wake = now.addingTimeInterval(20 * 3600)
     XCTAssertEqual(check.nextCheck(now: wake), wake)
+    XCTAssertEqual(check.nextCheck(now: wake, deferredUntil: deferred), wake)
     check.failedAt = now
     XCTAssertEqual(check.nextCheck(now: now), now.addingTimeInterval(30 * 60))
     let workspace = try CoreWorkspace()
@@ -90,6 +93,10 @@ final class MenuBarTests: XCTestCase {
     XCTAssertFalse(menu.consumeRequest())
     try menu.requestCheck()
     XCTAssertFalse(menu.consumeRequest(now: wake))
+    try menu.requestCheck()
+    try menu.setEnabled(false)
+    try menu.setEnabled(true)
+    XCTAssertFalse(menu.consumeRequest())
   }
 
   @MainActor func testMenuBarIsOptInAndWindowCloseIsDistinctFromQuit() throws {

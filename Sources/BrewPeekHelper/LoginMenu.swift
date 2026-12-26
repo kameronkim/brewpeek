@@ -37,7 +37,7 @@ final class LoginMenu: NSObject {
     keep.isEnabled = false
     let worker = request.process(in: bundle)
     worker.terminationHandler = { [weak self] task in
-      DispatchQueue.main.async { self?.finish(task.terminationStatus) }
+      DispatchQueue.main.async { self?.finish(task.terminationReason == .exit ? task.terminationStatus : 1) }
     }
     do { try worker.run() }
     catch { finish(1) }

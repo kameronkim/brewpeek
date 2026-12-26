@@ -33,7 +33,7 @@ package enum MenuCommand: String {
 extension MenuBar {
   /// The notification is only a wake-up. A foreground check also requires a fresh local request.
   package static let requested = Notification.Name("com.kameronkim.brewpeek.menu.check")
-  private var requestURL: URL { directory.appendingPathComponent("menu-check-request") }
+  var requestURL: URL { directory.appendingPathComponent("menu-check-request") }
 
   package func requestCheck() throws {
     guard enabled else { return }

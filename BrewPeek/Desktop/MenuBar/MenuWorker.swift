@@ -37,22 +37,27 @@ enum MenuWorker {
 
   private static func check(_ bundle: MenuBundle) -> Int32 {
     let menu = MenuBar()
+    let parent = getppid()
+    guard parent > 1, let brew = try? Inventory.locateBrew() else { return 1 }
+    let inventory = Inventory(brew: brew)
+    // A login item can disappear without getting a chance to send the worker SIGTERM.
+    signal(SIGTERM, SIG_IGN)
+    let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+    let exit = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .global())
+    stop.setEventHandler { inventory.cancel() }
+    exit.setEventHandler { inventory.cancel() }
+    stop.resume()
+    exit.resume()
+    defer { stop.cancel(); exit.cancel() }
     do {
-      let inventory = Inventory(brew: try Inventory.locateBrew())
-      signal(SIGTERM, SIG_IGN)
-      let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-      stop.setEventHandler { inventory.cancel() }
-      stop.resume()
-      defer { stop.cancel() }
       let result = try inventory.checkForMenu(at: menu.directory.appendingPathComponent("inventory.json")) {
-        bundle.runningApp == nil
+        getppid() == parent && menu.canLaunch && bundle.runningApp == nil
       }
       return result == nil ? MenuCommand.deferred : 0
     } catch is HomebrewOperationLock.Failure {
       return MenuCommand.deferred
     } catch {
-      menu.markFailed()
-      return 1
+      return inventory.isCancelled ? MenuCommand.deferred : 1
     }
   }
 }

@@ -57,6 +57,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func menuWillOpen(_ menu: NSMenu) {
+    guard files.canLaunch else { NSApp.terminate(nil); return }
     menuOpen = true
     login.refresh()
     updateMenu()
@@ -78,6 +79,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     default: title = String(format: NSLocalizedString("%ld updates available", comment: ""), count)
     }
     if monitor.checking { summary.title = NSLocalizedString("Checking for updates…", comment: "") }
+    else if monitor.postponed { summary.title = NSLocalizedString("Check postponed", comment: "") }
     else if result.failedAt != nil { summary.title = NSLocalizedString("Update check failed", comment: "") }
     else if result.count == nil { summary.title = NSLocalizedString("Not checked yet", comment: "") }
     else { summary.title = title }

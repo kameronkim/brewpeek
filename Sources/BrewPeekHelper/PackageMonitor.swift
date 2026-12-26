@@ -12,6 +12,7 @@ final class PackageMonitor: NSObject {
   private var stopping = false
   var didChange: (() -> Void)?
   var checking: Bool { worker != nil || waitingForApp }
+  var postponed: Bool { retryAfter != nil }
   private(set) var result = PackageCheck()
 
   init(files: MenuBar, bundle: MenuBundle) {
@@ -38,11 +39,8 @@ final class PackageMonitor: NSObject {
 
   @objc private func reschedule() {
     guard !stopping, !checking else { return }
-    let now = Date()
-    var due = result.nextCheck(now: now)
-    if let retryAfter, retryAfter.timeIntervalSince(now) <= PackageCheck.deferBusy {
-      due = max(due, retryAfter)
-    }
+    guard files.canLaunch else { NSApp.terminate(nil); return }
+    let due = result.nextCheck(now: Date(), deferredUntil: retryAfter)
     schedule(at: due) { $0.check() }
   }
 
@@ -57,7 +55,8 @@ final class PackageMonitor: NSObject {
   }
 
   func check() {
-    guard !checking, !stopping, files.enabled else { return }
+    guard !checking, !stopping else { return }
+    guard files.canLaunch else { NSApp.terminate(nil); return }
     timer?.invalidate()
     retryAfter = nil
     do {
@@ -86,9 +85,9 @@ final class PackageMonitor: NSObject {
     guard worker === task else { return }
     worker = nil
     if stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
-    if task.terminationStatus == MenuCommand.deferred {
+    if task.terminationReason == .exit && task.terminationStatus == MenuCommand.deferred {
       retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-    } else if task.terminationStatus != 0 {
+    } else if task.terminationStatus != 0, files.read() == result {
       retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
       files.markFailed()
     }
@@ -96,6 +95,7 @@ final class PackageMonitor: NSObject {
   }
 
   func stop() -> NSApplication.TerminateReply {
+    guard !stopping else { return .terminateLater }
     stopping = true
     timer?.invalidate()
     guard let worker, worker.isRunning else { return .terminateNow }
