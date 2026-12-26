@@ -26,9 +26,8 @@ enum InventoryStore {
   /// Never advance the full inventory's timestamp or security revision for an outdated-only check.
   static func applyMenuUpdates(_ updates: Inventory.Updates, to url: URL) throws -> (snapshot: Record, changed: Bool)? {
     try withWriteLock(at: url) {
-      guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-      var snapshot = try load(url)
-      guard let fingerprint = updates.fingerprint, fingerprint == snapshot["installationFingerprint"] as? String,
+      guard let fingerprint = updates.fingerprint, var snapshot = try? load(url),
+        fingerprint == snapshot["installationFingerprint"] as? String,
         var formulae = snapshot["formulae"] as? [Record], var casks = snapshot["casks"] as? [Record]
       else { return nil }
       var changed = false

@@ -71,9 +71,11 @@ extension Inventory {
           menu.markFailed()
           return menu.read()
         }
-        if foreground, let applied = try InventoryStore.applyMenuUpdates(updates, to: output) {
+        // A bare Cask token may refer to more than one tap. Both processes must use
+        // the same installed identities when the fingerprint still matches.
+        if let applied = try InventoryStore.applyMenuUpdates(updates, to: output) {
           menu.publish(applied.snapshot, checkedAt: Date())
-          return applied.changed ? menu.read() : nil
+          return foreground && !applied.changed ? nil : menu.read()
         }
         let versions = signature.map {
           PackageCheck.Versions(fingerprint: $0,

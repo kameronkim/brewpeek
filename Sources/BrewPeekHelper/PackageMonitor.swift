@@ -66,8 +66,8 @@ final class PackageMonitor: NSObject {
         try files.requestCheck()
       } else {
         let process = MenuCommand.check.process(in: bundle)
-        process.terminationHandler = { [weak self] task in
-          DispatchQueue.main.async { self?.finished(task) }
+        process.terminationHandler = { [weak self, result] task in
+          DispatchQueue.main.async { self?.finished(task, startingWith: result) }
         }
         try process.run()
         worker = process
@@ -81,13 +81,13 @@ final class PackageMonitor: NSObject {
     }
   }
 
-  private func finished(_ task: Process) {
+  private func finished(_ task: Process, startingWith initial: PackageCheck) {
     guard worker === task else { return }
     worker = nil
     if stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
     if task.terminationReason == .exit && task.terminationStatus == MenuCommand.deferred {
       retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-    } else if task.terminationStatus != 0, files.read() == result {
+    } else if task.terminationStatus != 0, files.read() == initial {
       retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
       files.markFailed()
     }
