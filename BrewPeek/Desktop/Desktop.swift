@@ -6,11 +6,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 {
   var window: NSWindow!
   var web: WKWebView!
-  let refreshButton = NSButton(
+  private(set) lazy var refreshButton = NSButton(
     title: NSLocalizedString("Refresh", comment: ""), target: nil, action: nil)
-  let loading = NSStackView()
-  let loadingSpinner = NSProgressIndicator()
-  let loadingTitle = NSTextField(
+  private(set) lazy var loading = NSStackView()
+  private(set) lazy var loadingSpinner = NSProgressIndicator()
+  private(set) lazy var loadingTitle = NSTextField(
     labelWithString: NSLocalizedString("Loading Homebrew information…", comment: ""))
   var hasDisplayedData = false
   let inventoryRefresh = InventoryRefreshCoordinator()
@@ -67,6 +67,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     NSApp.setActivationPolicy(.regular)
     installMenu()
     configureMainWindow()
+    showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
     refreshInventory(reusingRecent: true)
     checkAppVersion(manual: false)
