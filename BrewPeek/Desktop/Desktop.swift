@@ -61,7 +61,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   weak var notesBridge: PackageNotesBridge?
   var relaunchView: Record?
   var pageReady = false
-  var page: URL { Bundle.main.resourceURL!.appendingPathComponent("index.html") }
+  var page: URL { Bundle.main.resourceURL!.appendingPathComponent("Web/index.html") }
   func applicationDidFinishLaunching(_ notification: Notification) {
     relaunchView = takeRelaunchView(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     NSApp.setActivationPolicy(.regular)
