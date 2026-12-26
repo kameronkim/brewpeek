@@ -44,7 +44,7 @@ extension MenuBar {
 
   package func consumeRequest(now: Date = Date()) -> Bool {
     guard let timestamp = try? requestURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-      (try? FileManager.default.removeItem(at: requestURL)) != nil else { return false }
+      unlink(requestURL.path) == 0 else { return false }
     return enabled && (0..<15).contains(now.timeIntervalSince(timestamp))
   }
 }

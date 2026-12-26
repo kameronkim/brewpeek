@@ -35,8 +35,26 @@ final class MenuBarTests: XCTestCase {
       ready.fulfill()
     }
     wait(for: [ready], timeout: 3)
+    try app.menuBar.setEnabled(true)
+    XCTAssertFalse(app.menuBar.canLaunch, "An idempotent setting must not replace a locked opt-in file")
     app.finishAppUpdate(offerAction: .keep)
     XCTAssertTrue(app.menuBar.canLaunch)
+  }
+
+  func testInvalidMenuFilesAreNeverTreatedAsPermissionOrRemovedRecursively() throws {
+    let workspace = try CoreWorkspace()
+    let menu = MenuBar(directory: workspace.root)
+    let fm = FileManager.default
+    try fm.createSymbolicLink(at: workspace.url("menu-bar-enabled"), withDestinationURL: workspace.root)
+    XCTAssertFalse(menu.enabled)
+    XCTAssertFalse(menu.canLaunch)
+    try fm.removeItem(at: workspace.url("menu-bar-enabled"))
+    try menu.setEnabled(true)
+    let unexpected = workspace.url("menu-check-request")
+    try fm.createDirectory(at: unexpected, withIntermediateDirectories: false)
+    XCTAssertFalse(menu.consumeRequest())
+    try menu.setEnabled(false)
+    XCTAssertTrue(fm.fileExists(atPath: unexpected.path))
   }
 
   func testLoginRequiresApprovalAndFailedUnregisterKeepsTheMenuEnabled() throws {

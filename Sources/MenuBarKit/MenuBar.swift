@@ -12,16 +12,21 @@ package struct MenuBar {
   package init(directory: URL = Self.directory) { self.directory = directory }
 
   var enabledFile: URL { directory.appendingPathComponent("menu-bar-enabled") }
-  package var enabled: Bool { FileManager.default.fileExists(atPath: enabledFile.path) }
+  package var enabled: Bool {
+    var info = stat()
+    return lstat(enabledFile.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+  }
 
   package func setEnabled(_ value: Bool) throws {
     if value {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try Data().write(to: enabledFile, options: .atomic)
+      if !enabled { try Data().write(to: enabledFile, options: .atomic) }
     } else if enabled {
-      try FileManager.default.removeItem(at: enabledFile)
-      try? FileManager.default.removeItem(at: requestURL)
-      try? FileManager.default.removeItem(at: directory.appendingPathComponent("menu-updates.json"))
+      guard unlink(enabledFile.path) == 0 || errno == ENOENT else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
+      unlink(requestURL.path)
+      unlink(directory.appendingPathComponent("menu-updates.json").path)
     }
     notify()
   }

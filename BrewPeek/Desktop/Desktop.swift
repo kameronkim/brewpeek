@@ -37,7 +37,9 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var backgroundWorkInProgress: Bool { auxiliaryBusy || menuCheck != nil || inventoryRefresh.state == .refreshing }
+  var backgroundWorkInProgress: Bool {
+    auxiliaryBusy || menuLifetime.stopping || menuCheck != nil || inventoryRefresh.state == .refreshing
+  }
   var busy: Bool { installingAppUpdate || backgroundWorkInProgress || webRecovery.isRestoring || operation.phase != .idle }
   var canStartStandaloneTask: Bool { !busy && !operation.hasRequest }
   var canUseCurrentInventory: Bool { !busy && inventoryRefresh.state == .idle }
@@ -171,7 +173,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if menuItem.action == #selector(toggleMenuBar) {
       menuItem.state = menuBar.enabled ? .on : .off
-      return !installingAppUpdate && !auxiliaryBusy
+      return (menuBar.enabled || menuLifetime.bundle != nil) && !installingAppUpdate && !auxiliaryBusy
     }
     if menuItem.action == #selector(toggleLogin) {
       let status = loginItem.status()

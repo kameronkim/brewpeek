@@ -87,7 +87,16 @@ extension DesktopApp {
     do {
       if menuBar.enabled {
         try loginItem.disableMenu(menuBar)
-        menuLifetime.stop()
+        // A quick re-enable must wait for the old instance to exit before opening its replacement.
+        guard !menuLifetime.stopping else { return }
+        menuLifetime.suspend { [weak self] stopped in
+          guard let self, !self.terminating else { return }
+          self.syncAppUpdateControls()
+          self.reloadTerminatedWebContentIfReady()
+          if self.menuBar.enabled { self.startMenuBarIfEnabled() }
+          else if !stopped { self.showError(self.helperStopError) }
+        }
+        syncAppUpdateControls()
       } else {
         try menuBar.setEnabled(true)
         startMenuBarIfEnabled()
