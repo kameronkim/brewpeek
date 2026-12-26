@@ -21,6 +21,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
   var terminating = false
   var closingLastWindow = false
+  var openUpdatesOnLoad = false
+  var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
   // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
@@ -32,7 +34,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var backgroundWorkInProgress: Bool { auxiliaryBusy || inventoryRefresh.state == .refreshing }
+  var backgroundWorkInProgress: Bool { auxiliaryBusy || menuCheck != nil || inventoryRefresh.state == .refreshing }
   var busy: Bool { installingAppUpdate || backgroundWorkInProgress || webRecovery.isRestoring || operation.phase != .idle }
   var canStartStandaloneTask: Bool { !busy && !operation.hasRequest }
   var canUseCurrentInventory: Bool { !busy && inventoryRefresh.state == .idle }
@@ -70,6 +72,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
     refreshInventory(reusingRecent: true)
+    observeMenuBar()
     startMenuBarIfEnabled()
     checkAppVersion(manual: false)
   }
@@ -259,6 +262,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 @main
 struct DesktopMain {
   static func main() {
+    if CommandLine.arguments.dropFirst().first == MenuCommand.flag { exit(MenuWorker.run()) }
     let app = NSApplication.shared
     let delegate = DesktopApp()
     app.delegate = delegate

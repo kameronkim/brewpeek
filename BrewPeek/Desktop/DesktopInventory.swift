@@ -62,7 +62,7 @@ extension DesktopApp {
     guard pageReady else { return }
     web.callAsyncJavaScript(
       "window.setRefreshState(state)",
-      arguments: ["state": inventoryRefresh.state.rawValue], in: nil, in: .page
+      arguments: ["state": menuCheck == nil ? inventoryRefresh.state.rawValue : "refreshing"], in: nil, in: .page
     ) { _ in }
   }
 
@@ -104,6 +104,12 @@ extension DesktopApp {
             }
             self.hasDisplayedData = true
             self.restoreWebOperationState()
+            if self.openUpdatesOnLoad && self.inventoryRefresh.state != .refreshing {
+              self.openUpdatesOnLoad = false
+              if !self.operation.hasRequest {
+                self.web.evaluateJavaScript("window.showPackageUpdates()", completionHandler: nil)
+              }
+            }
             self.restorePendingRemoval()
             self.startSecurityRefresh(snapshot)
           }

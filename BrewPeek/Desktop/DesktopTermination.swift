@@ -68,6 +68,7 @@ extension DesktopApp {
   func applicationWillTerminate(_ notification: Notification) {
     saveWindowFrame()
     terminating = true
+    menuCheck?.cancel()
     if !closingLastWindow { stopMenuBar() }
     security.reset()
     inventoryRefresh.cancel()

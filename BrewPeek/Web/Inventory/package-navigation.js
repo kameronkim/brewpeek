@@ -19,6 +19,10 @@ function switchPackageView(next) {
   $('packages').focus({ preventScroll: true });
 }
 
+window.showPackageUpdates = function () {
+  if (!$('updates-filter').hidden && !document.querySelector('dialog[open]')) switchPackageView('updates');
+};
+
 document.querySelectorAll('[data-filter]').forEach(button => {
   button.onclick = () => switchPackageView(button.dataset.filter);
 });

@@ -67,3 +67,11 @@
 "Check Again" = "다시 확인";
 "Keep in Menu Bar" = "메뉴 막대에 유지";
 "Open BrewPeek" = "BrewPeek 열기";
+"Check for Package Updates" = "패키지 업데이트 확인";
+"No updates available" = "사용 가능한 업데이트 없음";
+"1 update available" = "업데이트 1개";
+"%ld updates available" = "업데이트 %ld개";
+"Checking for updates…" = "업데이트 확인 중…";
+"Update check failed" = "업데이트 확인 실패";
+"Not checked yet" = "아직 확인하지 않음";
+"Last checked %@" = "마지막 확인 %@";
