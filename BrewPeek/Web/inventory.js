@@ -149,12 +149,6 @@ function packageSymbol(p) {
     <title>${cask ? 'Cask' : 'Formula'}</title>${shape}</svg>`;
 }
 
-function packageAction(p, inDetail = false) {
-  if (!p.availableVersion) return inDetail ? '' : '<button class="subtle-btn inspect">Details</button>';
-  return `<button class="update-btn row-update update" data-update="${esc(key(p))}"
-    aria-label="Update ${esc(p.name)}"${packageActionsUnavailable() ? ' disabled' : ''}>Update</button>`;
-}
-
 function row(p) {
   const id = esc(key(p));
   const note = listNote(p);
@@ -382,7 +376,7 @@ $('packages').addEventListener('click', (event) => {
   if (!tr) return;
   openPackage(tr.dataset.key);
 });
-window.setInventory = function (data, { preserveView = true, relaunchView, cached = false } = {}) {
+window.setInventory = function (data, { preserveView = true, relaunchView, cached = false, queue } = {}) {
   allPackages = [...data.formulae, ...data.casks];
   duplicateNames = new Set();
   const seenNames = new Set();
@@ -425,6 +419,7 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
     state.category = 'all';
     category.value = 'all';
   }
+  receiveQueue(queue);
   render();
   refreshPackageDetail();
   refreshInventoryStatus();

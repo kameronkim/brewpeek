@@ -27,7 +27,7 @@ window.setAppUpdateVersion = function (version, offerID, enabled, installing = f
   appInstallButton.hidden = !version || !offerID;
   appInstallButton.dataset.offerId = offerID || '';
   nativeAppInstallEnabled = Boolean(enabled);
-  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
   appInstallButton.textContent = installing ? 'Updating…' : 'Update';
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;

@@ -16,6 +16,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
   var security = SecurityScanState()
+  var updateQueue = UpdateQueue() {
+    didSet {
+      if oldValue.pending.isEmpty != updateQueue.pending.isEmpty { syncAppUpdateControls() }
+    }
+  }
   // Workers wait for cancelled commands before mutating Homebrew. UI delivery never holds this group.
   let securityCommands = DispatchGroup()
   var securityDeliverySequence = 0
@@ -155,14 +160,15 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
-    if menuItem.action == #selector(removeApp), appUpdates.checking { return false }
+    if menuItem.action == #selector(removeApp), appUpdates.checking || !updateQueue.pending.isEmpty { return false }
     if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
       return !busy && !operation.hasRequest
     }
     return true
   }
   @objc func removeApp() {
-    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasRequest
+    guard !appUpdates.checking, updateQueue.pending.isEmpty, let bundleID = Bundle.main.bundleIdentifier,
+      !busy, !operation.hasRequest
     else { return }
     auxiliaryBusy = true
     refreshButton.isEnabled = false

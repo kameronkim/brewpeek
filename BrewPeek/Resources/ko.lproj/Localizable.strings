@@ -7,6 +7,8 @@
 "Loading Homebrew information…" = "Homebrew 정보를 불러오는 중입니다…";
 "Remove BrewPeek…" = "BrewPeek 제거…";
 "Quit BrewPeek" = "BrewPeek 종료";
+"Quit and clear queued updates?" = "대기 중인 업데이트를 지우고 종료할까요?";
+"Queued updates will not run." = "대기 목록에 추가한 패키지는 업데이트되지 않습니다.";
 "Edit" = "편집";
 "Undo" = "실행 취소";
 "Cut" = "오려두기";

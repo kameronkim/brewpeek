@@ -93,7 +93,7 @@ document.addEventListener('keydown', event => {
   if (event.metaKey) {
     if (navigating && event.key === 'Enter' && !event.shiftKey && !bulk.hidden) {
       event.preventDefault();
-      if (!event.repeat) bulk.click();
+      if (!event.repeat) reviewUpdates(bulk, $('packages'));
     }
     return;
   }
@@ -128,7 +128,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     if (event.repeat) return;
     const action = document.querySelector('.package-row.selected .action button');
-    if (event.key === 'Enter' && action && !action.disabled) action.click();
-    else openPackage(selectedPackageID);
+    if (event.key === 'Enter' && runningUpdates.has(selectedPackageID)) $('operation-view')?.click();
+    else if (event.key === 'Enter' && action && !action.disabled) {
+      if (action.hasAttribute('data-update')) reviewUpdates(action, $('packages'));
+      else action.click();
+    } else openPackage(selectedPackageID);
   }
 });

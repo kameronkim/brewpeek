@@ -40,6 +40,8 @@ function clearProgressData() {
   activitySizes = [];
   activityBytes = 0;
   activityDirty = false;
+  quitScheduled = false;
+  runningUpdates.clear();
   progressPackages = [];
   progressStates = {};
   processedPackages = 0;
@@ -52,6 +54,7 @@ function beginProgress(plan) {
     ? plan.packages.map(p => ({ ...p, name: p.name + ' ' + p.version }))
     : plan.packages;
   setUpdateMode('running');
+  updateRunningPackages(progressPackages);
   const config = operationConfig[currentRequest.kind];
   $('operation').innerHTML =
     `<section class="operation" data-operation="${currentRequest.kind}"><p id="operation-copy"${config.progressCopy ? '' : ' hidden'}>${config.progressCopy || ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;

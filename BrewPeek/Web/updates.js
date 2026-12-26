@@ -66,13 +66,14 @@ function syncPackageActions() {
 const packageActionsUnavailable = () => installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
 function syncActionAvailability() {
   const unavailable = packageActionsUnavailable();
-  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
-  bulk.disabled = unavailable;
+  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
+  bulk.disabled = unavailable || queuedUpdates.size > 0;
   $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
   for (const button of document.querySelectorAll(
     '[data-update], [data-uninstall], [data-version-cleanup], #retry-cleanup, #discard-cleanup'
-  )) button.disabled = unavailable;
+  )) button.disabled = unavailable || queuedUpdates.size > 0;
   for (const button of document.querySelectorAll('[data-reopen], #retry-plan')) button.disabled = unavailable;
+  syncQueueActions();
 }
 function setUpdateMode(mode) {
   if (updateMode === 'discarding' && mode !== 'discarding' && $('notice').dataset.kind === 'exit') {
@@ -117,7 +118,11 @@ function renderOperationSummary(phase, title, running) {
     lockBackground();
     $('operation-panel').showModal();
   };
-  actions.append(view);
+  const review = document.createElement('button');
+  review.id = 'queue-review';
+  review.className = 'subtle-btn';
+  review.onclick = reviewQueuedUpdates;
+  actions.append(review, view);
   if (!running) {
     const dismiss = document.createElement('button');
     dismiss.className = 'subtle-btn';
@@ -128,6 +133,7 @@ function renderOperationSummary(phase, title, running) {
   summary.replaceChildren(heading, actions);
   summary.hidden = false;
   $('operation-heading').textContent = phase;
+  syncQueueActions();
   updateOperationSummaryHeight();
 }
 function submitOperation(request, message, { kind, keys, recoveryID } = currentRequest) {
@@ -148,6 +154,8 @@ function finishRequest() {
 }
 function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
   if (packageActionsUnavailable() || !keys.length) return;
+  if (queuedUpdates.size && (operation !== 'update' || trigger !== $('queue-review') &&
+      trigger !== $('retry-plan'))) return;
   if (inspector.open) inspector.close();
   if ($('operation-panel').open) $('operation-panel').close();
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
@@ -228,19 +236,32 @@ $('start').onclick = () => {
   submitOperation({ action: operationConfig[currentRequest.kind].start, token, versions },
     currentRequest.kind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
 };
-$('packages').addEventListener(
-  'click',
-  (event) => {
-    const row = event.target.closest('.package-row');
-    if (row) selectPackageRow(row);
-    const button = event.target.closest('[data-update], [data-uninstall], [data-version-cleanup]');
-    if (!button) return;
+function reviewUpdates(button, origin = button) {
+  if (button.disabled) return;
+  const keys = button === bulk
+    ? allPackages.filter(p => p.availableVersion).map(key)
+    : [button.dataset.update];
+  checkChanges(keys, origin);
+}
+
+$('packages').addEventListener('click', event => {
+  const row = event.target.closest('.package-row');
+  if (row) selectPackageRow(row);
+  if (event.target.closest('[data-enqueue], [data-dequeue]')) {
     event.stopImmediatePropagation();
-    checkChanges([button.dataset.versionCleanup || button.dataset.uninstall || button.dataset.update], button, button.hasAttribute('data-version-cleanup') ? 'version-cleanup' : button.hasAttribute('data-uninstall') ? 'uninstall' : 'update');
-  },
-  true
-);
-bulk.onclick = () => checkChanges(allPackages.filter((p) => p.availableVersion).map(key), bulk);
+    queueAction(event);
+    return;
+  }
+  const button = event.target.closest('[data-update], [data-uninstall], [data-version-cleanup]');
+  if (!button) return;
+  event.stopImmediatePropagation();
+  const { versionCleanup, uninstall } = button.dataset;
+  if (versionCleanup) checkChanges([versionCleanup], button, 'version-cleanup');
+  else if (uninstall) checkChanges([uninstall], button, 'uninstall');
+  else reviewUpdates(button);
+}, true);
+bulk.onclick = () => reviewUpdates(bulk);
+
 function clearSavedCleanup() {
   if (!previousResult?.recoveryID) return;
   delete previousResult.recoveryID;
@@ -261,9 +282,15 @@ function receiveCleanupRecovery(event) {
   }
 }
 window.receiveUpdate = function (event) {
+  if (event.kind === 'queueChanged') {
+    receiveQueue(event.queue);
+    syncActionAvailability();
+    return;
+  }
   if (['cancelled', 'rejected'].includes(event.kind) && !event.requestID) return;
   if (event.requestID && event.requestID !== currentRequest.id) return;
   if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
+  receiveQueue(event.queue);
   switch (event.kind) {
     case 'recoveryChecking':
     case 'recoveryEmpty':
@@ -310,11 +337,15 @@ window.receiveUpdate = function (event) {
       break;
     case 'progress':
       progressPackages = event.packages;
+      updateRunningPackages(progressPackages);
       progressStates = event.states;
       paintProgress(event.processed);
       break;
     case 'activity': {
-      if (event.packages) progressPackages = event.packages;
+      if (event.packages) {
+        progressPackages = event.packages;
+        updateRunningPackages(progressPackages);
+      }
       if (event.states) progressStates = event.states;
       appendActivity(event.line);
       paintActivity();
@@ -388,6 +419,8 @@ window.receiveUpdate = function (event) {
       break;
     }
     case 'quitScheduled':
+      quitScheduled = event.scheduled;
+      syncQueueActions();
       if ($('quit-status')) $('quit-status').hidden = !event.scheduled;
       break;
     case 'reopeningForQuit':

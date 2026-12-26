@@ -3,6 +3,10 @@ import Foundation
 extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
+    if action == "enqueueUpdate" || action == "dequeueUpdate" {
+      changeQueue(request, adding: action == "enqueueUpdate")
+      return
+    }
     if action == "installAppUpdate" {
       if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
       return
@@ -55,6 +59,7 @@ extension DesktopApp {
       return acceptApproval(action, request, plan: plan, id: id)
     }
 
+    guard updateQueue.allows(action, keys: request["keys"] as? [String]) else { return false }
     switch action {
     case "prepare", "prepareUninstall", "prepareVersions":
       guard let keys = request["keys"] as? [String], !keys.isEmpty,

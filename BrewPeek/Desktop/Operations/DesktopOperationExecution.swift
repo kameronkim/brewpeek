@@ -12,6 +12,7 @@ extension DesktopApp {
   /// Call after the operation-specific checks, immediately before mutation.
   func beginPackageExecution(record: Record, requestID: String, update: UpdateQuit? = nil) -> Bool {
     guard operation.beginExecution(requestID, update: update) else { return false }
+    if update != nil { updateQueue.started(record["packages"] as? [Record] ?? []) }
     suspendSecurityForOperation()
     sendUpdate(["kind": "started", "plan": record, "requestID": requestID])
     return true
@@ -70,6 +71,7 @@ extension DesktopApp {
         completed["pendingCleanup"] = true
       }
     }
+    if wasRunning { updateQueue.finished(snapshot: completed["snapshot"] as? Record) }
     completed["requestID"] = requestID
     sendUpdate(completed)
     finishInterruptedSecurity(hasFreshSnapshot: completed["snapshot"] is Record)

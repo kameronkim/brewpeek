@@ -34,7 +34,7 @@ extension DesktopApp {
     if action == "cancelScheduledQuit" {
       update.reopenBeforeQuit = nil
     } else {
-      guard !update.isReopening, let reopen = request["reopen"] as? Bool else { return }
+      guard updateQueue.pending.isEmpty, !update.isReopening, let reopen = request["reopen"] as? Bool else { return }
       update.reopenBeforeQuit = !update.closedApps.isEmpty && reopen
       if !update.closedApps.isEmpty { preferences.set(reopen, forKey: UpdateQuit.preferenceKey) }
     }

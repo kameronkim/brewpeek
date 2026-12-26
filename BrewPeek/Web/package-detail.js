@@ -89,7 +89,8 @@ function refreshPackageDetail() {
 
 function refreshDetailActions(p) {
   if (!p) return;
-  const disabled = packageActionsUnavailable() ? ' disabled' : '';
+  inspector.dataset.action = actionKind(p);
+  const disabled = (packageActionsUnavailable() || queuedUpdates.size) ? ' disabled' : '';
   const id = esc(key(p));
   const uninstall = p.type === 'cask' || p.direct === true
     ? `<button class="subtle-btn uninstall-btn" data-uninstall="${id}"${disabled}>Uninstall</button>` : '';

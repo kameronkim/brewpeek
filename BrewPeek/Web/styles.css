@@ -45,7 +45,7 @@ svg { flex: none; width: 17px; height: 17px; }
   padding-inline: var(--inset);
 }
 header, .mast, .brand, .overview, #overview, .filter-line, .segments, .filters,
-.searchbox, #update-all, .dialog-heading, .detail-actions {
+.searchbox, #update-all, .dialog-heading, .detail-actions, .queue-item {
   display: flex;
   align-items: center;
 }
@@ -167,7 +167,7 @@ kbd { padding: 1px 5px; font: 11px var(--mono); border: 1px solid var(--border);
 .package-button { display: flex; align-items: center; gap: 13px; width: 100%; text-align: left; }
 .package-button:focus-visible { outline-offset: 0; }
 .package-symbol { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.selected .package-symbol, .offer, .row-update { color: var(--accent); }
+.selected .package-symbol, .offer, .row-update, .working { color: var(--accent); }
 .package-copy { min-width: 0; }
 .package-title { display: flex; gap: 8px; align-items: center; }
 .package-name { color: var(--text); font: 550 14px var(--mono); }
@@ -230,13 +230,18 @@ dd, #taps-list { overflow-wrap: anywhere; }
 .operation-summary-count { font: 11px var(--mono); color: var(--secondary); }
 #operation-panel { width: min(760px, calc(100vw - 32px)); }
 #operation-heading { font-size: 15px; letter-spacing: .035em; }
-#operation-summary #operation-view, #operation-summary #dismiss {
+#operation-summary #operation-view, #operation-summary #dismiss, #queue-review:disabled {
   background: none;
   border: none;
   padding-inline: 2px;
   color: var(--accent);
   opacity: 1;
 }
+#queue-list { margin-top: 18px; }
+#queue-list h3 { font-size: 14px; }
+.queue-item { justify-content: space-between; padding: 7px 0; gap: 15px; }
+.queue-item span { overflow-wrap: anywhere; }
+.queued { font: 12px var(--mono); }
 @media (max-width: 960px) {
   .filter-line { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
   .filters { order: 3; flex-basis: 100%; }
@@ -254,6 +259,8 @@ dd, #taps-list { overflow-wrap: anywhere; }
   .package-symbol { width: 18px; height: 18px; }
   .package-table th, .package-table td { padding-inline: 8px; }
   .package-table th:last-child { width: 90px; }
+  .working, .queued { font-size: 11px; }
+  .working i { margin-right: 5px; }
   .searchbox { height: 34px; }
   .deprecated-label, .security-label { font-size: 0; }
   .deprecated-label::before, .security-label::before { content: '◆'; font-size: 9px; }

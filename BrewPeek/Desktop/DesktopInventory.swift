@@ -90,14 +90,17 @@ extension DesktopApp {
             return
           }
           self.observeSecuritySnapshot(snapshot)
+          if self.inventoryRefreshState == "idle" && !self.webRecovery.isRecovering {
+            self.updateQueue.observe(snapshot)
+          }
           self.web.isHidden = false
           self.web.callAsyncJavaScript(
             """
-            window.setInventory(snapshot, { relaunchView, cached: refreshState !== 'idle' });
+            window.setInventory(snapshot, { relaunchView, queue, cached: refreshState !== 'idle' });
             window.setRefreshState(refreshState);
             return true;
             """,
-            arguments: ["snapshot": snapshot, "refreshState": self.inventoryRefreshState,
+            arguments: ["snapshot": snapshot, "queue": self.updateQueue.record, "refreshState": self.inventoryRefreshState,
               "relaunchView": self.relaunchView as Any? ?? NSNull()], in: nil,
             in: .page
           ) { [weak self] result in

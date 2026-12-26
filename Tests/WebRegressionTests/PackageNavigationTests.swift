@@ -112,6 +112,41 @@ final class PackageNavigationTests: XCTestCase {
     XCTAssertEqual(page.messages.values.count, 1)
   }
 
+  func testCancellingKeyboardUpdatesReturnsToTheListAndClicksReturnToTheButton() throws {
+    let page = try WebTestPage()
+    try page.run(setup + """
+      $('updates-filter').click();
+      press('ArrowDown');
+      const preview = () => receiveUpdate({kind:'plan', requestID:currentRequest.id, plan:{
+        token:'preview', selectedCount:1, packages:[{...packages[2],reason:'Selected'}]
+      }});
+      press('Enter');
+      preview();
+      $('cancel').click();
+      await waitFor(()=>!popupScroll);
+      assert(document.activeElement===$('packages') && selected()==='formula:app2' && press('ArrowUp') && selected()==='formula:app0',
+        'Cancel returns to the selected row and accepts an arrow immediately');
+
+      press('Enter',{metaKey:true});
+      const requestID = currentRequest.id;
+      const dialog = $('confirm');
+      assert(requestID && dialog.open && updateMode==='checking','Bulk preview in progress');
+      if (dialog.dispatchEvent(new Event('cancel',{cancelable:true}))) dialog.close();
+      await waitFor(()=>!popupScroll);
+      receiveUpdate({kind:'cancelled', requestID});
+      assert(document.activeElement===$('packages') && press('ArrowDown') && selected()==='formula:app2',
+        'Escape during bulk preparation resumes list navigation');
+
+      const button = document.querySelector('.package-row.selected [data-update]');
+      button.click();
+      preview();
+      $('cancel').click();
+      await waitFor(()=>!popupScroll);
+      assert(document.activeElement===button,'A clicked update returns focus to its button');
+      return true;
+      """)
+  }
+
   func testPageSizeTracksViewportAndEnterOnlyPreparesTheSelectedIdentity() throws {
     let page = try WebTestPage()
     try page.run(setup + """
