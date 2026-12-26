@@ -19,9 +19,6 @@ let securityReturnTab = 'all';
 let allPackages = [];
 let packagesByID = new Map();
 let usedByFormulaIDs = new Map();
-let securityFindings = new Map();
-let securityReviewCount = 0;
-let lastSecurityDeliverySequence = 0;
 let packageSearch = new Map();
 let sortedPackages = null;
 const $ = (id) => document.getElementById(id);
@@ -95,48 +92,30 @@ function matches(p, query, scope) {
   );
 }
 const packageCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-function compare(a, b) {
-  const get = (p) => (state.sort === 'status' ? status(p) : (p[state.sort] ?? ''));
-  const v = packageCollator.compare(String(get(a)), String(get(b)));
-  return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
+const compactVersions = matchMedia('(max-width: 640px)');
+const displayedVersion = p => p.availableVersion || p.version;
+
+function sortPackages(sort, direction) {
+  const value = sort === 'status' ? status
+    : sort === 'availableVersion' && compactVersions.matches ? displayedVersion
+    : p => p[sort] ?? '';
+  return [...allPackages].sort((a, b) => {
+    const result = packageCollator.compare(String(value(a)), String(value(b)));
+    return (direction === 'asc' ? result : -result) || a.name.localeCompare(b.name);
+  });
 }
-// Security findings come only from Homebrew's Formula scanner, independently of update availability.
-const formulaIdentity = name => name.replace(/^homebrew\/core\//, '');
-function hasMultipleInstalledVersions(p) {
-  return p.type === 'formula' && new Set(p.installedVersions || []).size > 1;
+
+function syncVersionColumn() {
+  $('sort').querySelector('[value="availableVersion"]').textContent = compactVersions.matches ? 'Version' : 'Available';
+  if (!brewData || state.sort !== 'availableVersion') return;
+  const view = captureInventoryView();
+  sortedPackages = null;
+  renderPackageList();
+  restoreInventoryView(view);
 }
-function securityFor(p) {
-  return p.type === 'formula' ? securityFindings.get(formulaIdentity(key(p).slice(8))) : null;
-}
-function needsSecurityReview(p) {
-  return Boolean(securityFor(p)?.vulnerabilities?.length);
-}
-function updateSecurityFindings(check) {
-  const findings = ['succeeded', 'incomplete'].includes(check?.status) ? check.report?.findings || [] : [];
-  securityFindings = new Map(findings.map(f => [formulaIdentity(f.formula), f]));
-  securityReviewCount = allPackages.filter(needsSecurityReview).length;
-  if (!securityReviewCount && state.filter === 'security' && check?.status !== 'checking') state.filter = securityReturnTab;
-}
-function securityDetail(p) {
-  if (p.type !== 'formula') return '';
-  const check = brewData.securityCheck;
-  if (!check) return '';
-  const report = check.report;
-  const finding = securityFor(p);
-  if (!finding?.vulnerabilities?.length) return '';
-  const id = formulaIdentity(key(p).slice(8));
-  const includes = names => (names || []).some(name => formulaIdentity(name) === id);
-  const notes = [];
-  if (report && hasMultipleInstalledVersions(p)) notes.push('Multiple versions are installed. This report does not confirm that every installed version was scanned.');
-  if (includes(report?.outdated_without_sbom)) notes.push('Installed source unknown: no SBOM for this old version. Findings may reflect the current Formula recipe.');
-  let content = notes.map(esc).join('<br>');
-  content += `${content ? '<br><br>' : ''}Reported version: ${esc(finding.version)}`;
-  for (const item of finding.vulnerabilities) {
-    const url = 'https://osv.dev/vulnerability/' + encodeURIComponent(item.id);
-    content += `<div class="security-entry"><strong><a href="${esc(url)}">${esc(item.id)}</a> · <span data-severity="${esc(item.severity)}">${esc(item.severity)}</span></strong></div>`;
-  }
-  return field('SECURITY · HOMEBREW', content, 'security');
-}
+compactVersions.addEventListener('change', syncVersionColumn);
+syncVersionColumn();
+
 function packageDescription(p) {
   return p.type === 'cask' ? [p.displayName, p.description].filter(Boolean).join(' · ') : p.description;
 }
@@ -167,11 +146,10 @@ function row(p) {
       </span>
     </button></td>
     <td class="installed"><span title="${esc(p.version)}">${esc(p.version)}</span></td>
-    <td class="available"><span class="${version ? 'offer' : ''}" title="${esc(version || p.version)}">${version ? esc(version) : `<span class="current">${esc(p.version)}</span><span class="dash">—</span>`}</span></td>
+    <td class="available"><span class="${version ? 'offer' : ''}" title="${esc(displayedVersion(p))}">${version ? esc(version) : `<span class="current">${esc(p.version)}</span><span class="dash">—</span>`}</span></td>
     <td class="action">${packageAction(p)}</td>
   </tr>`;
 }
-const securityBadge = '<span class="security-label" title="Security review">SECURITY REVIEW</span>';
 let duplicateNames = new Set();
 
 function countLabel(count, total) {
@@ -194,12 +172,6 @@ function packageTable(items) {
   </table>`;
 }
 
-function refreshSecurityFilter() {
-  const button = $('security-filter');
-  const count = securityReviewCount;
-  button.hidden = count === 0 && state.filter !== 'security';
-  button.textContent = count ? `Security review · ${count}` : 'Security review';
-}
 function refreshInventoryControls() {
   refreshSecurityFilter();
   syncPackageActions();
@@ -237,7 +209,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
     sortedPackages = {
       sort: state.sort,
       direction: state.direction,
-      items: [...allPackages].sort(compare)
+      items: sortPackages(state.sort, state.direction)
     };
   }
   const query = state.query.trim().toLowerCase();
@@ -258,7 +230,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
-  const checking = state.filter === 'security' && brewData.securityCheck?.status === 'checking';
+  const checking = waitingForSecurityRows();
   $('package-list').innerHTML = checking
     ? '<p class="empty" role="status">Checking formulae…</p>'
     : allMatchCount
@@ -376,7 +348,12 @@ $('packages').addEventListener('click', (event) => {
   if (!tr) return;
   openPackage(tr.dataset.key);
 });
-window.setInventory = function (data, { preserveView = true, relaunchView, cached = false, queue } = {}) {
+window.setInventory = function (data, {
+  preserveView = true, retainSecurity = true, relaunchView, cached = false, queue
+} = {}) {
+  const sameInstallation = brewData?.environment?.prefix === data.environment.prefix;
+  const previousPackages = retainSecurity && !cached && sameInstallation &&
+    brewData?.snapshotID && data.snapshotID && data.snapshotID !== brewData.snapshotID ? packagesByID : null;
   allPackages = [...data.formulae, ...data.casks];
   duplicateNames = new Set();
   const seenNames = new Set();
@@ -393,7 +370,7 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
   packagesByID = new Map(allPackages.map(p => [key(p), p]));
   syncPlanRetry();
   usedByFormulaIDs = indexUsedByFormulae(data.formulae);
-  updateSecurityFindings(data.securityCheck);
+  updateSecurityFindings(data.securityCheck, previousPackages);
   // Snapshot replacement also invalidates cached metadata and package order.
   packageSearch = new Map(
     allPackages.map((p) => [
@@ -429,40 +406,4 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
     if (id) openPackage(id);
   }
   renderNotesLibrary();
-};
-
-// Patch security content in place unless the selected filter's membership changes.
-function patchSecurityRows() {
-  for (const row of document.querySelectorAll('.package-row')) {
-    const p = packagesByID.get(row.dataset.key);
-    if (!p || p.type !== 'formula') continue;
-    const title = row.querySelector('.package-title');
-    const label = title.querySelector('.security-label');
-    if (!needsSecurityReview(p)) label?.remove();
-    else if (!label) title.insertAdjacentHTML('beforeend', securityBadge);
-  }
-}
-window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
-  if (brewData?.snapshotID !== snapshotID) return;
-  if (!Number.isSafeInteger(deliverySequence) || deliverySequence <= lastSecurityDeliverySequence) return;
-  // Do not reset for setInventory: revisiting a snapshot must not revive queued calls.
-  lastSecurityDeliverySequence = deliverySequence;
-  const view = captureInventoryView();
-  const previousFilter = state.filter;
-  const wasChecking = brewData.securityCheck?.status === 'checking';
-  brewData.securityCheck = report;
-  updateSecurityFindings(report);
-  let needsRender = state.filter !== previousFilter;
-  if (state.filter === 'security') {
-    const query = state.query.trim().toLowerCase();
-    needsRender ||= wasChecking || report?.status === 'checking' ||
-      !sameVisiblePackages(sortedPackages.items.filter(p => matches(p, query, 'all')));
-  }
-  if (needsRender) render();
-  else {
-    patchSecurityRows();
-    refreshSecurityFilter();
-  }
-  patchSecurityDetail();
-  restoreInventoryView(view);
 };

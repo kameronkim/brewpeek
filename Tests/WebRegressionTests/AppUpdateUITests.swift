@@ -64,7 +64,7 @@ final class AppUpdateUITests: XCTestCase {
     for width in [480, 768, 1100] {
       let page = try WebTestPage(width: CGFloat(width))
       let positions = try XCTUnwrap(try page.run("""
-        const tops = () => ['.brand', 'h1', '#overview', '.toolbar'].map(
+        const tops = () => ['.brand', '#overview', '#search'].map(
           selector => document.querySelector(selector).getBoundingClientRect().top);
         const states = [
           [null], ['0.6.1'], ['0.6.1', '13', true],
@@ -130,9 +130,7 @@ final class AppUpdateUITests: XCTestCase {
     XCTAssertTrue(app.operation.beginExecution("confirmed"))
     try verifyBlocked(true)
     XCTAssertTrue(app.operation.complete("confirmed"))
-    app.security.inventory = Inventory(brew: "/usr/bin/false")
     try verifyBlocked(false)
-    app.security.inventory = nil
     app.openingApps.insert("cask:demo")
     try verifyBlocked(true)
     app.openingApps.removeAll()

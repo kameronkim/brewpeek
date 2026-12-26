@@ -6,7 +6,7 @@ extension DesktopApp {
     guard !busy, !operation.hasRequest
     else { return }
     if appUpdates.retryOnRefresh { checkAppVersion(manual: false) }
-    security.pauseForRefresh()
+    security.pause()
     reportLoadID = nil
     recoveryChecked = false
     auxiliaryBusy = true
@@ -32,7 +32,7 @@ extension DesktopApp {
     }
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        self.securityCommands.wait()
+        self.security.waitForCommands()
         try inventory.generate(output: destination)
         DispatchQueue.main.async {
           self.finishRefresh()
@@ -89,7 +89,7 @@ extension DesktopApp {
             if self.inventoryRefreshState != "refreshing" { self.showLoadingFailure() }
             return
           }
-          self.observeSecuritySnapshot(snapshot)
+          self.security.observe(snapshot)
           if self.inventoryRefreshState == "idle" && !self.webRecovery.isRecovering {
             self.updateQueue.observe(snapshot)
           }

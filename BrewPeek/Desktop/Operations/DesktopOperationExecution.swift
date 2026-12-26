@@ -5,7 +5,7 @@ extension DesktopApp {
   func authorizeMutation(_ start: () -> Bool) -> Bool {
     dispatchPrecondition(condition: .notOnQueue(.main))
     guard DispatchQueue.main.sync(execute: start) else { return false }
-    securityCommands.wait()
+    security.waitForCommands()
     return true
   }
 
@@ -13,7 +13,7 @@ extension DesktopApp {
   func beginPackageExecution(record: Record, requestID: String, update: UpdateQuit? = nil) -> Bool {
     guard operation.beginExecution(requestID, update: update) else { return false }
     if update != nil { updateQueue.started(record["packages"] as? [Record] ?? []) }
-    suspendSecurityForOperation()
+    security.suspendForOperation()
     sendUpdate(["kind": "started", "plan": record, "requestID": requestID])
     return true
   }
@@ -74,7 +74,7 @@ extension DesktopApp {
     if wasRunning { updateQueue.finished(snapshot: completed["snapshot"] as? Record) }
     completed["requestID"] = requestID
     sendUpdate(completed)
-    finishInterruptedSecurity(hasFreshSnapshot: completed["snapshot"] is Record)
+    security.finishOperation(hasFreshSnapshot: completed["snapshot"] is Record)
     return true
   }
 }

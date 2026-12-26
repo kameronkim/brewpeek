@@ -68,6 +68,42 @@ final class InventoryFilterTests: XCTestCase {
       """)
   }
 
+  func testVersionSortUsesTheVisibleColumnAcrossWindowSizes() throws {
+    let page = try WebTestPage(width: 510)
+    try page.run("""
+      const pkg = (name,version,availableVersion) => ({
+        id:'formula:'+name, name, version, availableVersion, type:'formula', direct:true
+      });
+      setInventory({formulae:[pkg('a','10.0'),pkg('b','2.0'),pkg('c','1.0','4.0')],casks:[],taps:[],environment:{}});
+      $('library-filter').click();
+      window.versionHeader = () => document.querySelector('[data-sort="availableVersion"]');
+      window.shown = () => [...document.querySelectorAll('.available')].map(cell=>cell.innerText.trim()).join(',');
+      versionHeader().click();
+      assert(shown()==='2.0,4.0,10.0','Sort the mixed Version column numerically, got '+shown());
+      $('direction').click();
+      assert(shown()==='10.0,4.0,2.0','Descending mixed versions');
+      versionHeader().click();
+      return true;
+      """)
+    // WebKit can reserve a scrollbar gutter inside the window width.
+    page.resize(width: 720)
+    try page.run("""
+      await waitFor(()=>document.querySelector('.installed').offsetWidth>0 && shown()==='—,—,4.0');
+      assert($('sort').selectedOptions[0].textContent==='Available' &&
+        document.activeElement===versionHeader(), 'Wide Available keeps its own sort and focus');
+      return true;
+      """)
+    page.resize(width: 640)
+    try page.run("""
+      await waitFor(()=>document.querySelector('.installed').offsetWidth===0 && shown()==='2.0,4.0,10.0');
+      assert($('sort').selectedOptions[0].textContent==='Version','The menu matches the narrow column');
+      $('sort').value='version';
+      $('sort').dispatchEvent(new Event('change'));
+      assert(shown()==='4.0,2.0,10.0','The Installed option still sorts by installed values');
+      return true;
+      """)
+  }
+
   func testLargeSearchCoalescesInputAndKeepsRowsWhenMatchesStayTheSame() throws {
     let page = try WebTestPage()
     try page.run("""

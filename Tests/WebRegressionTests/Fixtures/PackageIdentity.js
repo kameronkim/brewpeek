@@ -1,4 +1,3 @@
-window.assert=(ok,message)=>{if(!ok)throw Error(message)};
 inventoryRefreshState='idle';
 const original=JSON.stringify(fixtures);
 const expected={

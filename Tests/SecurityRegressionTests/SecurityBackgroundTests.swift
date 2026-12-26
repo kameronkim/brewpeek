@@ -61,12 +61,8 @@ final class SecurityBackgroundTests: XCTestCase {
     let f = try BackgroundSecurityFixture()
     try f.workspace.write("stubborn", "")
     f.start()
-    let ready = f.workspace.root.appendingPathComponent("ready")
-    func pid() -> Int32? {
-      (try? String(contentsOf: ready, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-    }
-    try f.wait { pid() != nil }
-    let child = try XCTUnwrap(pid())
+    try f.wait { f.scanPID != nil }
+    let child = try XCTUnwrap(f.scanPID)
     let scan = try XCTUnwrap(f.app.security.inventory)
     _ = f.app.operation.beginPreparation(requestID:"mutation-test")
     let stopped = expectation(description: "Mutation worker can proceed after scanner exit")
@@ -149,7 +145,7 @@ final class SecurityBackgroundTests: XCTestCase {
     let saved = try f.saved()
     XCTAssertEqual((saved["securityCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertNil(saved["securityRevision"])
-    f.app.cancelSecurityRefresh()
+    f.app.security.reset()
     f.snapshot = InventoryStore.displaySnapshot(saved)
     f.start()
     XCTAssertNil(f.app.security.generation)
@@ -194,7 +190,7 @@ final class SecurityBackgroundTests: XCTestCase {
     var fresh = f.snapshot
     fresh["snapshotID"] = UUID().uuidString; fresh["securityCheck"] = ["scope":"formulae","status":"unsupported"]
     try SecurityFixture.saveSnapshot(fresh,to:f.workspace.inventory)
-    f.app.observeSecuritySnapshot(fresh)
+    f.app.security.observe(fresh)
     XCTAssertTrue(f.app.finishPackageOperation(["kind":"result","snapshot":fresh],requestID:"fresh-result"))
     try NativeTestWait.remains {
       f.app.security.latest == nil && f.app.security.generation == nil
@@ -211,12 +207,14 @@ final class SecurityBackgroundTests: XCTestCase {
       try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
       try f.workspace.write("stubborn", "")
       f.start()
-      try f.wait { FileManager.default.fileExists(atPath: f.workspace.root.appendingPathComponent("ready").path) }
+      try f.wait { f.scanPID != nil }
+      let child = try XCTUnwrap(f.scanPID)
+      XCTAssertFalse(f.app.homebrewBlocksAppUpdate)
       let previous = try XCTUnwrap(f.app.security.generation)
       let scan = try XCTUnwrap(f.app.security.inventory)
       var started = false
       f.app.prepareForAppUpdate {
-        XCTAssertEqual(f.app.securityCommands.wait(timeout: .now()), .success)
+        XCTAssertEqual(kill(child, 0), -1, "The scan process must exit before app installation")
         started = true
       }
       XCTAssertTrue(f.app.busy)
@@ -238,12 +236,12 @@ final class SecurityBackgroundTests: XCTestCase {
     let f = try BackgroundSecurityFixture()
     let revision = UUID().uuidString
     let id = try InventoryStore.beginSecurityRecheck(revision: revision, at: f.workspace.inventory)
-    let displayed = f.app.invalidateSecurityForTrustChange(revision: revision)
+    let displayed = f.app.security.invalidateForTrustChange(revision: revision)
     try f.workspace.write("cancellable", "")
     f.app.refreshSecurityAfterTrustChange(displayed, storedID: id, revision: revision, brew: f.brew)
     try f.wait { f.scans == 1 }
     let old = try XCTUnwrap(f.app.security.generation)
-    f.app.security.pauseForRefresh()
+    f.app.security.pause()
     f.app.inventoryRefreshState = "refreshing"
     try f.remove("cancellable")
     f.app.inventoryRefreshState = "failed"
@@ -253,7 +251,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual(f.scans, 2)
     XCTAssertEqual((try f.saved()["securityCheck"] as? Record)?["status"] as? String, "succeeded")
     XCTAssertNil(try f.saved()["securityRevision"])
-    f.app.security.pauseForRefresh()
+    f.app.security.pause()
     f.app.finishSecurityForRefresh(succeeded: false)
     XCTAssertNil(f.app.security.inventory, "A completed scan needs no retry")
   }
@@ -265,8 +263,8 @@ final class SecurityBackgroundTests: XCTestCase {
     first["securityRevision"] = first["snapshotID"]
     try SecurityFixture.saveSnapshot(first, to: f.workspace.inventory)
     let displayed = InventoryStore.displaySnapshot(first)
-    f.app.observeSecuritySnapshot(displayed, brew: f.brew)
-    f.app.security.pauseForRefresh()
+    f.app.security.observe(displayed, brew: f.brew)
+    f.app.security.pause()
     XCTAssertEqual(f.scans, 0)
     f.app.inventoryRefreshState = "failed"
     f.app.finishSecurityForRefresh(succeeded: false)
@@ -285,7 +283,7 @@ final class SecurityBackgroundTests: XCTestCase {
     XCTAssertEqual(f.app.security.generation,owner)
     XCTAssertEqual(f.app.security.context?.id,f.snapshot["snapshotID"] as? String)
     try f.wait { f.app.security.latest != nil && f.app.security.generation == nil }
-    f.app.cancelSecurityRefresh()
+    f.app.security.reset()
     f.snapshot["securityRevision"] = f.snapshot["snapshotID"]
     try SecurityFixture.saveSnapshot(f.snapshot, to: f.workspace.inventory)
     f.app.inventoryRefreshState = "refreshing"

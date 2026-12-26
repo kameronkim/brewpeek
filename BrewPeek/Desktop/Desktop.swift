@@ -15,15 +15,16 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var hasDisplayedData = false
   var inventoryRefreshState = "idle"
   var collectingInventory: Inventory?
-  var security = SecurityScanState()
+  private(set) lazy var security = SecurityScanCoordinator(output: output) { [weak self] report, id, sequence in
+    self?.deliverSecurityReport(report, snapshotID: id, sequence: sequence)
+  }
+
   var updateQueue = UpdateQueue() {
     didSet {
       if oldValue.pending.isEmpty != updateQueue.pending.isEmpty { syncAppUpdateControls() }
     }
   }
-  // Workers wait for cancelled commands before mutating Homebrew. UI delivery never holds this group.
-  let securityCommands = DispatchGroup()
-  var securityDeliverySequence = 0
+
   var terminating = false
   // Inventory refresh, recovery inspection and app removal have separate lifetimes.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
@@ -255,10 +256,10 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   func applicationWillTerminate(_ notification: Notification) {
     saveWindowFrame()
     terminating = true
-    security.reset(context: security.context)
+    security.reset()
     reportLoadID = nil
     collectingInventory?.cancel()
-    securityCommands.wait()
+    security.waitForCommands()
     operation.control?.cancelAndWait()
   }
 }

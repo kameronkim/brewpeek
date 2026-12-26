@@ -19,7 +19,7 @@ extension DesktopApp {
         event["executionError"] = previous["executionError"]
       }
     }
-    if let snapshot = event["snapshot"] as? Record { observeSecuritySnapshot(snapshot) }
+    if let snapshot = event["snapshot"] as? Record { security.observe(snapshot) }
     webRecovery.remember(event)
     if webRecovery.isRecovering {
       reloadTerminatedWebContentIfReady()

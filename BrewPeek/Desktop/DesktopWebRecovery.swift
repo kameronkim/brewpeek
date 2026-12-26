@@ -41,7 +41,7 @@ extension DesktopApp {
       } else {
         self.webRecovery.finishRecovery(retainingErrorFor: self.operation.requestID)
         self.restorePendingRemoval()
-        self.restoreSecurityReport()
+        self.security.replay()
       }
     }
   }

@@ -380,7 +380,7 @@ window.receiveUpdate = function (event) {
       previousResult = result;
       if (event.recovered) receiveCleanupRecovery(result);
       if (!event.recovered || !currentRequest.id) finishRequest();
-      if (snapshot) window.setInventory(snapshot, { preserveView: false });
+      if (snapshot) window.setInventory(snapshot, { preserveView: false, retainSecurity: false });
       paintResult(result);
       restoreInventoryView(view);
       syncActionAvailability();

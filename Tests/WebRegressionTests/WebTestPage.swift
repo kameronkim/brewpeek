@@ -95,8 +95,8 @@ final class WebTestPage {
     try wait { result != nil }
     return try XCTUnwrap(result).get()
   }
-  @discardableResult func fixture(_ name: String) throws -> Any {
+  func fixture(_ name: String) throws {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "Fixtures"))
-    return try run(String(contentsOf: url, encoding: .utf8))
+    try run(String(contentsOf: url, encoding: .utf8))
   }
 }

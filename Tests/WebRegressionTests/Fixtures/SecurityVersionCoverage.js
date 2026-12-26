@@ -1,5 +1,4 @@
 return (() => {
-  const assert=(ok,message)=>{if(!ok)throw Error(message)};
   const pkg=versions=>({id:'formula:demo',name:'demo',type:'formula',direct:true,version:versions.join(', '),installedVersions:versions,description:'fixture',category:'Other',paths:[],dependencies:[],usedBy:[],apps:[]});
   const vulnerability={id:'CVE-fixture',severity:'HIGH',summary:'fixture only',aliases:[],fixed_versions:[]};
   for(const versions of [['1.0'],['1.0','2.0']]) for(const status of ['succeeded','incomplete','failed']) for(const found of [false,true]) {
@@ -21,5 +20,5 @@ return (() => {
   assert(!hasMultipleInstalledVersions(pkg(['1.0','1.0'])),'Duplicate version is not multiple coverage');
   assert(!hasMultipleInstalledVersions({...pkg(['1.0','2.0']),type:'cask'}),'Cask does not receive Formula coverage');
   assert(!hasMultipleInstalledVersions({type:'formula'}),'Missing installed versions');
-  return 'PASS WebKit 12 version/finding/status combinations: visible scope notes, unchanged Reported version and no inferred per-version safety';
+  return true;
 })()

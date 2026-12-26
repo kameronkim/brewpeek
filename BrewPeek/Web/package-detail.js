@@ -1,3 +1,7 @@
+function hasMultipleInstalledVersions(p) {
+  return p.type === 'formula' && new Set(p.installedVersions || []).size > 1;
+}
+
 function field(label, content, name) {
   const marker = name ? ` data-field="${esc(name)}"` : '';
   return `<div class="detail-field"${marker}><dt>${label}</dt><dd>${content}</dd></div>`;
@@ -109,17 +113,6 @@ function openPackage(id) {
   inspector.showModal();
   refreshPackageDetail();
   fieldsPanel.scrollTop = 0;
-}
-
-function patchSecurityDetail() {
-  if (!inspector.open) return;
-  const pkg = packagesByID.get(inspector.dataset.key);
-  const fields = fieldsPanel.querySelector('dl');
-  if (!pkg || !fields) return;
-  const previous = fields.querySelector('[data-field="security"]');
-  const content = securityDetail(pkg);
-  if (previous) previous.outerHTML = content;
-  else if (content) fields.querySelector('[data-field="origin"]').insertAdjacentHTML('beforebegin', content);
 }
 
 inspector.addEventListener('close', () => {

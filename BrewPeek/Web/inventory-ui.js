@@ -156,7 +156,7 @@ function restoreInventoryView(view) {
   if (pendingRelaunchPosition) {
     const pending = pendingRelaunchPosition;
     const waiting = ((state.query.trim() || state.filter === 'notes') && !notesReady && !notesLoadFailed) ||
-      (state.filter === 'security' && brewData.securityCheck?.status === 'checking');
+      waitingForSecurityRows();
     if (pending.filter !== state.filter) cancelRelaunchPosition();
     else if (!waiting) {
       view = pending.view;
