@@ -22,6 +22,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var terminating = false
   var closingLastWindow = false
   var openUpdatesOnLoad = false
+  var menuInventoryChanged = false
   var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
   lazy var loginItem = LoginItem.system(MenuBundle(app: Bundle.main.bundleURL))
   lazy var menuLifetime = MenuLifetime(files: menuBar)

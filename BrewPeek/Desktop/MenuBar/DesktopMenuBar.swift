@@ -7,16 +7,32 @@ extension DesktopApp {
   func observeMenuBar() {
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(checkFromMenu),
       name: MenuBar.requested, object: menuBar.directory.path)
-    DistributedNotificationCenter.default().addObserver(self, selector: #selector(openUpdatesFromMenu),
-      name: MenuBar.openUpdates, object: menuBar.directory.path)
+    DistributedNotificationCenter.default().addObserver(self, selector: #selector(openFromMenu),
+      name: MenuBar.opened, object: menuBar.directory.path)
   }
 
-  @objc private func openUpdatesFromMenu() {
+  @objc private func openFromMenu() {
     guard menuBar.enabled, !terminating, !installingAppUpdate, !operation.hasRequest else { return }
-    if hasDisplayedData && canUseCurrentInventory {
+    openUpdatesOnLoad = (menuBar.read().count ?? 0) > 0
+    refreshChangedInstallation()
+    showRequestedUpdates()
+  }
+
+  func applicationDidBecomeActive(_ notification: Notification) {
+    refreshChangedInstallation()
+  }
+
+  // A new local installation needs fresh package identities. Collect them only in the visible app.
+  private func refreshChangedInstallation() {
+    guard menuInventoryChanged, !terminating, canStartStandaloneTask, !operation.hasQueuedUpdates else { return }
+    refreshInventory(reusingRecent: true)
+  }
+
+  func showRequestedUpdates() {
+    guard openUpdatesOnLoad, hasDisplayedData, menuCheck == nil, inventoryRefresh.state != .refreshing else { return }
+    openUpdatesOnLoad = false
+    if !operation.hasRequest && !terminating && !installingAppUpdate {
       web.evaluateJavaScript("window.showPackageUpdates()", completionHandler: nil)
-    } else if !hasDisplayedData || inventoryRefresh.state == .refreshing {
-      openUpdatesOnLoad = true
     }
   }
 
@@ -24,7 +40,7 @@ extension DesktopApp {
     let menu = menuBar
     guard menu.consumeRequest() else { return }
     guard canStartStandaloneTask, !operation.hasQueuedUpdates, !terminating,
-      security.inventory == nil, inventoryRefresh.state == .idle else {
+      security.inventory == nil, !webRecovery.isRecovering else {
       menu.notify()
       return
     }
@@ -33,22 +49,27 @@ extension DesktopApp {
     menuCheck = inventory
     sendRefreshState()
     DispatchQueue.global(qos: .utility).async { [output] in
-      let applied: Bool
+      let check: PackageCheck?
       do {
-        let result = try inventory.checkForMenu(at: output, foreground: true)
-        applied = result?.snapshotID != nil && result?.failedAt == nil
+        check = try inventory.checkForMenu(at: output, foreground: true)
       } catch is HomebrewOperationLock.Failure {
-        applied = false
+        check = nil
       } catch {
         if !inventory.isCancelled { menu.markFailed() }
-        applied = false
+        check = nil
       }
       DispatchQueue.main.async {
         guard !self.terminating, self.menuCheck === inventory else { return }
         self.menuCheck = nil
         self.sendRefreshState()
-        if applied { self.loadReport() }
         menu.notify()
+        if let check, check.failedAt == nil { self.menuInventoryChanged = check.snapshotID == nil }
+        if self.webRecovery.isRecovering { self.reloadTerminatedWebContentIfReady() }
+        else if self.menuInventoryChanged && (NSApp.isActive || self.openUpdatesOnLoad) {
+          self.refreshChangedInstallation()
+        } else if check?.snapshotID != nil && check?.failedAt == nil {
+          self.loadReport()
+        } else { self.showRequestedUpdates() }
       }
     }
   }

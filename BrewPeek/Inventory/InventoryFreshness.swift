@@ -5,11 +5,16 @@ enum InventoryFreshness {
   static let lifetime: TimeInterval = 15 * 60
 
   static func canReuse(_ snapshot: Record, brew: String, now: Date = Date(), verifiedMenuFingerprint: String? = nil) -> Bool {
+    guard let security = snapshot["securityCheck"] as? Record,
+      let status = security["status"] as? String, status != "failed" else { return false }
+    return hasRecentMetadata(snapshot, brew: brew, now: now, verifiedMenuFingerprint: verifiedMenuFingerprint)
+  }
+
+  static func hasRecentMetadata(_ snapshot: Record, brew: String, now: Date = Date(),
+    verifiedMenuFingerprint: String? = nil) -> Bool {
     guard let id = snapshot["snapshotID"] as? String, !id.isEmpty,
       let updates = snapshot["updateCheck"] as? Record, updates["status"] as? String == "succeeded",
       let timestamp = updates["lastSuccessAt"] as? String,
-      let security = snapshot["securityCheck"] as? Record,
-      let status = security["status"] as? String, status != "failed",
       let signature = snapshot["installationFingerprint"] as? String
     else { return false }
     // Only an independently validated menu check may supply metadata older than 15 minutes.

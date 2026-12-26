@@ -16,6 +16,7 @@ extension DesktopApp {
   }
 
   private func showRefreshProgress() {
+    menuInventoryChanged = false
     recoveryChecked = false
     syncAppUpdateControls()
     refreshButton.isEnabled = false
@@ -104,12 +105,7 @@ extension DesktopApp {
             }
             self.hasDisplayedData = true
             self.restoreWebOperationState()
-            if self.openUpdatesOnLoad && self.inventoryRefresh.state != .refreshing {
-              self.openUpdatesOnLoad = false
-              if !self.operation.hasRequest {
-                self.web.evaluateJavaScript("window.showPackageUpdates()", completionHandler: nil)
-              }
-            }
+            self.showRequestedUpdates()
             self.restorePendingRemoval()
             self.startSecurityRefresh(snapshot)
           }

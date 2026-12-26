@@ -56,8 +56,8 @@ extension Inventory {
       guard canStart(), menu.enabled else { return nil }
       return try HomebrewOperationLock.withLock(at: output) {
         try checkCancellation()
-        if foreground, menu.read().count == nil, let saved = try? InventoryStore.load(output),
-          InventoryFreshness.canReuse(saved, brew: brew) {
+        if foreground, menu.read() == PackageCheck(), let saved = try? InventoryStore.load(output),
+          InventoryFreshness.hasRecentMetadata(saved, brew: brew) {
           // Enabling the menu just after a refresh should not run the same queries again.
           menu.publish(saved)
           return nil
@@ -71,9 +71,9 @@ extension Inventory {
           menu.markFailed()
           return menu.read()
         }
-        if foreground, let snapshot = try InventoryStore.applyMenuUpdates(updates, to: output) {
-          menu.publish(snapshot, checkedAt: Date())
-          return menu.read()
+        if foreground, let applied = try InventoryStore.applyMenuUpdates(updates, to: output) {
+          menu.publish(applied.snapshot, checkedAt: Date())
+          return applied.changed ? menu.read() : nil
         }
         let versions = signature.map {
           PackageCheck.Versions(fingerprint: $0,

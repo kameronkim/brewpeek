@@ -103,11 +103,15 @@ final class MenuCheckTests: XCTestCase {
     let menu = MenuBar(directory: f.workspace.root)
     let first = try f.inventory.generate(output: output)
     let commands = f.workspace.commands
+    try InventoryStore.markSecurityFailed(snapshotID: try XCTUnwrap(first["snapshotID"] as? String), at: output)
     try menu.setEnabled(true)
     XCTAssertNil(try f.inventory.checkForMenu(at: output, foreground: true))
     XCTAssertEqual(menu.read().count, 3)
     XCTAssertEqual(f.workspace.commands, commands)
     _ = try InventoryStore.beginSecurityRecheck(revision: "trust", at: output)
+    let before = try Data(contentsOf: output)
+    XCTAssertNil(try f.inventory.checkForMenu(at: output, foreground: true), "Identical availability needs no UI reload")
+    XCTAssertEqual(try Data(contentsOf: output), before)
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
     let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, foreground: true))
     XCTAssertEqual(check.count, 0)
@@ -121,5 +125,25 @@ final class MenuCheckTests: XCTestCase {
     for key in ["formulae", "casks"] {
       XCTAssertTrue(try XCTUnwrap(saved[key] as? [Record]).allSatisfy { $0["availableVersion"] == nil })
     }
+  }
+
+  func testChangedInstallationWaitsForTheWindowToReconcilePackageIdentities() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let menu = MenuBar(directory: f.workspace.root)
+    try menu.setEnabled(true)
+    let initial = try f.inventory.generate(output: output)
+    let before = f.workspace.commands.count
+    try FileManager.default.createDirectory(at: f.workspace.url("Cellar/alpha/2"), withIntermediateDirectories: true)
+    try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
+    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, foreground: true))
+    XCTAssertNil(check.snapshotID)
+    XCTAssertEqual(check.count, 0)
+    XCTAssertEqual(f.workspace.commands.dropFirst(before), ["update --quiet", "outdated --json=v2"])
+    XCTAssertEqual(try InventoryStore.load(output)["snapshotID"] as? String, initial["snapshotID"] as? String)
+
+    let fresh = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertNotEqual(fresh["snapshotID"] as? String, initial["snapshotID"] as? String)
+    XCTAssertEqual(menu.read().snapshotID, fresh["snapshotID"] as? String)
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "outdated --json=v2" }.count, 2)
   }
 }

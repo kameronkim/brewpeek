@@ -24,27 +24,33 @@ enum InventoryStore {
   }
 
   /// Never advance the full inventory's timestamp or security revision for an outdated-only check.
-  static func applyMenuUpdates(_ updates: Inventory.Updates, to url: URL) throws -> Record? {
+  static func applyMenuUpdates(_ updates: Inventory.Updates, to url: URL) throws -> (snapshot: Record, changed: Bool)? {
     try withWriteLock(at: url) {
       guard FileManager.default.fileExists(atPath: url.path) else { return nil }
       var snapshot = try load(url)
       guard let fingerprint = updates.fingerprint, fingerprint == snapshot["installationFingerprint"] as? String,
         var formulae = snapshot["formulae"] as? [Record], var casks = snapshot["casks"] as? [Record]
       else { return nil }
+      var changed = false
+      func apply(_ version: String?, to package: inout Record) {
+        if version != package["availableVersion"] as? String { changed = true }
+        package["availableVersion"] = version
+      }
       for index in formulae.indices {
         guard let name = formulae[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return nil }
-        formulae[index]["availableVersion"] = updates.formulae[id]
+        apply(updates.formulae[id], to: &formulae[index])
       }
       let names = Dictionary(grouping: casks, by: { $0["name"] as? String })
       for index in casks.indices {
         guard let name = casks[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return nil }
-        casks[index]["availableVersion"] = Inventory.caskVersion(
-          in: updates.casks, for: id, unique: names[id.token]?.count == 1)
+        let version = Inventory.caskVersion(in: updates.casks, for: id, unique: names[id.token]?.count == 1)
+        apply(version, to: &casks[index])
       }
+      guard changed else { return (snapshot, false) }
       snapshot["formulae"] = formulae
       snapshot["casks"] = casks
       try write(snapshot, to: url)
-      return snapshot
+      return (snapshot, true)
     }
   }
 

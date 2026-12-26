@@ -112,9 +112,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func openApp() {
     bundle.open(bundle.app, activate: true) { [weak self] error in
       if let error { NSAlert(error: error).runModal(); return }
-      guard let self, self.hasUpdates else { return }
+      guard let self else { return }
       DistributedNotificationCenter.default().postNotificationName(
-        MenuBar.openUpdates, object: self.files.directory.path, userInfo: nil, deliverImmediately: true)
+        MenuBar.opened, object: self.files.directory.path, userInfo: nil, deliverImmediately: true)
     }
   }
 
