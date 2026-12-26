@@ -21,12 +21,14 @@ package struct PackageCheck: Codable, Equatable {
   package let checkedAt: Date?
   package let count: Int?
   package let versions: Versions?
+  package let snapshotID: String?
   package var failedAt: Date?
 
-  package init(checkedAt: Date? = nil, count: Int? = nil, versions: Versions? = nil) {
+  package init(checkedAt: Date? = nil, count: Int? = nil, versions: Versions? = nil, snapshotID: String? = nil) {
     self.checkedAt = checkedAt
     self.count = count
     self.versions = versions
+    self.snapshotID = snapshotID
   }
 
   package func nextCheck(now: Date) -> Date {

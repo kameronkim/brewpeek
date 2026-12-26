@@ -4,6 +4,38 @@ import XCTest
 @testable import BrewPeek
 
 final class MenuCheckTests: XCTestCase {
+  func testReopenAcrossInventoryAndMetadataDeadlinesDoesNotSlideEitherLifetime() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let menu = MenuBar(directory: f.workspace.root)
+    try menu.setEnabled(true)
+    let first = try XCTUnwrap(f.inventory.checkForMenu(at: output))
+    let earlier = Date().addingTimeInterval(-3600)
+    try menu.save(PackageCheck(checkedAt: earlier, count: first.count, versions: first.versions))
+    let initial = try f.inventory.generate(output: output, reusingRecent: true)
+    let commands = f.workspace.commands
+    let again = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertEqual(again["snapshotID"] as? String, initial["snapshotID"] as? String)
+    XCTAssertEqual(f.workspace.commands, commands)
+    XCTAssertFalse(InventoryFreshness.canReuse(again, brew: f.inventory.brew), "Opting out keeps the original policy")
+
+    var expired = again
+    var state = try XCTUnwrap(again["updateCheck"] as? Record)
+    state["collectedAt"] = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-1000))
+    expired["updateCheck"] = state
+    try InventoryStore.save(expired, to: output)
+    let refreshed = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertNotEqual(refreshed["snapshotID"] as? String, initial["snapshotID"] as? String)
+    XCTAssertEqual((refreshed["securityCheck"] as? Record)?["status"] as? String, "checking")
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 1)
+    let retained = menu.read()
+    XCTAssertEqual(try XCTUnwrap(retained.checkedAt).timeIntervalSince1970, earlier.timeIntervalSince1970, accuracy: 1)
+    XCTAssertEqual(retained.versions?.casks["homebrew/cask/sample"], "2.0,42")
+    try menu.save(PackageCheck(checkedAt: earlier.addingTimeInterval(-6 * 3600), count: retained.count,
+      versions: retained.versions, snapshotID: retained.snapshotID))
+    try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
+  }
+
   func testOnlyLightweightQueriesRunAndLaunchKeepsNormalSecurityAndManualRefresh() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     let menu = MenuBar(directory: f.workspace.root)
@@ -69,13 +101,17 @@ final class MenuCheckTests: XCTestCase {
   func testApplyingAvailabilityPreservesTrustRevisionAndSnapshot() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     let menu = MenuBar(directory: f.workspace.root)
-    try menu.setEnabled(true)
     let first = try f.inventory.generate(output: output)
+    let commands = f.workspace.commands
+    try menu.setEnabled(true)
+    XCTAssertNil(try f.inventory.checkForMenu(at: output, foreground: true))
+    XCTAssertEqual(menu.read().count, 3)
+    XCTAssertEqual(f.workspace.commands, commands)
     _ = try InventoryStore.beginSecurityRecheck(revision: "trust", at: output)
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
-    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output))
-    let updates = try XCTUnwrap(f.inventory.reusableUpdates(check))
-    XCTAssertTrue(try InventoryStore.applyMenuUpdates(updates, to: output))
+    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, foreground: true))
+    XCTAssertEqual(check.count, 0)
+    XCTAssertEqual(check.snapshotID, first["snapshotID"] as? String)
     let saved = try InventoryStore.load(output)
     XCTAssertEqual(saved["snapshotID"] as? String, first["snapshotID"] as? String)
     XCTAssertEqual(saved["securityRevision"] as? String, "trust")

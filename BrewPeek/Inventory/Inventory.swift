@@ -212,6 +212,7 @@ final class Inventory {
     try checkCancellation()
 
     var state = updates.state
+    if reusable != nil { state["collectedAt"] = ISO8601DateFormatter().string(from: Date()) }
     if state["lastSuccessAt"] == nil {
       state["lastSuccessAt"] = (previous?["updateCheck"] as? Record)?["lastSuccessAt"] as? String
     }
@@ -249,8 +250,9 @@ final class Inventory {
       let previous = try? InventoryStore.load(output)
       let check = menu.read()
       let cached = reusingRecent ? reusableUpdates(check) : nil
-      if reusingRecent, check.versions == nil, check.failedAt == nil, let previous,
-        InventoryFreshness.canReuse(previous, brew: brew) {
+      if reusingRecent, check.failedAt == nil, let previous,
+        check.versions == nil || (cached != nil && check.snapshotID == previous["snapshotID"] as? String),
+        InventoryFreshness.canReuse(previous, brew: brew, verifiedMenuFingerprint: cached?.fingerprint) {
         if menu.enabled && check.checkedAt == nil { menu.publish(previous) }
         try checkCancellation()
         return previous

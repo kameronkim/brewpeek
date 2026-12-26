@@ -4,18 +4,31 @@ import MenuBarKit
 
 extension MenuBar {
   /// Package operations update the count without starting a new metadata lifetime.
-  func publish(_ snapshot: Record) {
+  func publish(_ snapshot: Record, checkedAt newCheck: Date? = nil) {
     guard enabled else { return }
     guard let state = snapshot["updateCheck"] as? Record, state["status"] as? String == "succeeded" else {
       markFailed()
       return
     }
-    let checkedAt = (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-    let count = ["formulae", "casks"].reduce(0) { total, key in
-      total + (snapshot[key] as? [Record] ?? []).filter { ($0["availableVersion"] as? String)?.isEmpty == false }.count
+    let checkedAt = newCheck ?? (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+    func available(_ key: String) -> [String: String] {
+      var versions: [String: String] = [:]
+      for row in snapshot[key] as? [Record] ?? [] {
+        guard let version = row["availableVersion"] as? String, !version.isEmpty,
+          let raw = row["id"] as? String, let id = HomebrewPackageName(id: raw) else { continue }
+        versions[id.qualifiedName] = version
+      }
+      return versions
     }
-    do { try save(PackageCheck(checkedAt: checkedAt, count: count)) }
-    catch { NSLog("Could not save the menu bar count: %@", error.localizedDescription) }
+    let formulae = available("formulae")
+    let casks = available("casks")
+    let versions = (snapshot["installationFingerprint"] as? String).map {
+      PackageCheck.Versions(fingerprint: $0, formulae: formulae, casks: casks)
+    }
+    do {
+      try save(PackageCheck(checkedAt: checkedAt, count: formulae.count + casks.count,
+        versions: versions, snapshotID: snapshot["snapshotID"] as? String))
+    } catch { NSLog("Could not save the menu bar count: %@", error.localizedDescription) }
   }
 }
 
@@ -36,22 +49,30 @@ extension Inventory {
   }
 
   /// The only background Homebrew commands are update and outdated.
-  func checkForMenu(at output: URL, canStart: () -> Bool = { true }) throws -> PackageCheck? {
+  func checkForMenu(at output: URL, foreground: Bool = false, canStart: () -> Bool = { true }) throws -> PackageCheck? {
     let menu = MenuBar(directory: output.deletingLastPathComponent())
     guard menu.enabled else { return nil }
     return try HomebrewOperationLock.withLock(at: output, lockName: ".menu-work.lock") {
       guard canStart(), menu.enabled else { return nil }
       return try HomebrewOperationLock.withLock(at: output) {
+        try checkCancellation()
+        if foreground, menu.read().count == nil, let saved = try? InventoryStore.load(output),
+          InventoryFreshness.canReuse(saved, brew: brew) {
+          // Enabling the menu just after a refresh should not run the same queries again.
+          menu.publish(saved)
+          return nil
+        }
         let updates = checkUpdates()
         try checkCancellation()
         guard menu.enabled else { return nil }
-        guard updates.state["status"] as? String == "succeeded" else {
+        let signature = updates.fingerprint
+        guard updates.state["status"] as? String == "succeeded",
+          signature == InventoryFreshness.fingerprint(brew: brew) else {
           menu.markFailed()
           return menu.read()
         }
-        let signature = updates.fingerprint
-        guard signature == InventoryFreshness.fingerprint(brew: brew) else {
-          menu.markFailed()
+        if foreground, let snapshot = try InventoryStore.applyMenuUpdates(updates, to: output) {
+          menu.publish(snapshot, checkedAt: Date())
           return menu.read()
         }
         let versions = signature.map {

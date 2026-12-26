@@ -35,9 +35,8 @@ extension DesktopApp {
     DispatchQueue.global(qos: .utility).async { [output] in
       let applied: Bool
       do {
-        if let result = try inventory.checkForMenu(at: output), let updates = inventory.reusableUpdates(result) {
-          applied = try InventoryStore.applyMenuUpdates(updates, to: output)
-        } else { applied = false }
+        let result = try inventory.checkForMenu(at: output, foreground: true)
+        applied = result?.snapshotID != nil && result?.failedAt == nil
       } catch is HomebrewOperationLock.Failure {
         applied = false
       } catch {

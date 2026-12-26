@@ -24,26 +24,27 @@ enum InventoryStore {
   }
 
   /// Never advance the full inventory's timestamp or security revision for an outdated-only check.
-  static func applyMenuUpdates(_ updates: Inventory.Updates, to url: URL) throws -> Bool {
+  static func applyMenuUpdates(_ updates: Inventory.Updates, to url: URL) throws -> Record? {
     try withWriteLock(at: url) {
+      guard FileManager.default.fileExists(atPath: url.path) else { return nil }
       var snapshot = try load(url)
       guard let fingerprint = updates.fingerprint, fingerprint == snapshot["installationFingerprint"] as? String,
         var formulae = snapshot["formulae"] as? [Record], var casks = snapshot["casks"] as? [Record]
-      else { return false }
+      else { return nil }
       for index in formulae.indices {
-        guard let name = formulae[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return false }
+        guard let name = formulae[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return nil }
         formulae[index]["availableVersion"] = updates.formulae[id]
       }
       let names = Dictionary(grouping: casks, by: { $0["name"] as? String })
       for index in casks.indices {
-        guard let name = casks[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return false }
+        guard let name = casks[index]["id"] as? String, let id = HomebrewPackageName(id: name) else { return nil }
         casks[index]["availableVersion"] = Inventory.caskVersion(
           in: updates.casks, for: id, unique: names[id.token]?.count == 1)
       }
       snapshot["formulae"] = formulae
       snapshot["casks"] = casks
       try write(snapshot, to: url)
-      return true
+      return snapshot
     }
   }
 
