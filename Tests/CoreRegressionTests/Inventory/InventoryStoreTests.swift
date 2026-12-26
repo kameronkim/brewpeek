@@ -27,6 +27,22 @@ final class InventoryStoreTests: XCTestCase {
     XCTAssertEqual(row["formerNoteIDs"] as? [String], ["formula:owner/tools/before"])
   }
 
+  func testUsedByUsesInstalledEdgesAndPreservesUnresolvedLegacyLabels() throws {
+    var data = snapshot
+    data["formulae"] = [
+      ["type": "formula", "name": "lib", "version": "1", "usedBy": ["old"]],
+      ["type": "formula", "name": "app", "version": "1", "dependencies": ["homebrew/core/lib"]],
+      ["type": "formula", "name": "app", "version": "2", "tap": "other/tools",
+       "dependencies": ["lib", "lib"], "formerNoteIDs": ["formula:other/tools/old"]],
+    ]
+    let saved = try InventoryStore.decode(JSONSerialization.data(withJSONObject: data))
+    let rows = try XCTUnwrap(InventoryStore.displaySnapshot(saved)["formulae"] as? [Record])
+    XCTAssertEqual(rows.first?["usedBy"] as? [[String: String]], [
+      ["name": "app", "id": "formula:app"], ["name": "old"],
+      ["name": "other/tools/app", "id": "formula:other/tools/app"],
+    ])
+  }
+
   func testInvalidSnapshotIsRejected() {
     XCTAssertThrowsError(try InventoryStore.decode(Data("{}".utf8)))
   }

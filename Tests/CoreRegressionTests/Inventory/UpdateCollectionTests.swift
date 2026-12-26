@@ -103,7 +103,7 @@ final class UpdateCollectionTests: XCTestCase {
   }
 
   func testHomebrewDecisionsKeepTapIdentitiesRevisionsAndCaskExclusions() throws {
-    let f = try UpdateFixture(), snapshot = try f.inventory.collect()
+    let f = try UpdateFixture(), snapshot = InventoryStore.displaySnapshot(try f.inventory.collect())
     let formulas = try XCTUnwrap(snapshot["formulae"] as? [Record])
     let casks = try XCTUnwrap(snapshot["casks"] as? [Record])
     XCTAssertEqual(formulas.count, 3); XCTAssertEqual(casks.count, 2)
@@ -114,8 +114,8 @@ final class UpdateCollectionTests: XCTestCase {
     let selfUpdating = try XCTUnwrap(casks.first { $0["id"] as? String == "cask:self-updating" })
     XCTAssertEqual(core["leaf"] as? Bool, true)
     XCTAssertEqual(tapped["leaf"] as? Bool, false)
-    XCTAssertEqual(core["usedBy"] as? [String], [])
-    XCTAssertEqual(tapped["usedBy"] as? [String], ["beta"])
+    XCTAssertEqual(core["usedBy"] as? [[String: String]], [])
+    XCTAssertEqual(tapped["usedBy"] as? [[String: String]], [["name": "beta", "id": "formula:beta"]])
     XCTAssertEqual(core["availableVersion"] as? String, "1.0_1")
     XCTAssertEqual(tapped["availableVersion"] as? String, "3.0")
     XCTAssertNil(beta["availableVersion"] as? String)

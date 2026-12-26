@@ -121,23 +121,13 @@ final class Inventory {
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
     let invalidated = Set(invalidatingSizes.compactMap { HomebrewPackageName(id: $0) })
-    let formulaNames = Dictionary(grouping: formulae, by: \.name)
-    let relationships = formulae.map { (formula: $0, dependencies: dependencies($0.raw)) }
-    var reverse: [HomebrewPackageName: Set<String>] = [:]
-    for (item, installedDependencies) in relationships {
-      let label = (formulaNames[item.name]?.count ?? 0) > 1 ? item.fullName : item.name
-      for dep in installedDependencies {
-        reverse[.formula(dep), default: []].insert(label)
-      }
-    }
     var sizeRequests: [InventorySizeRequest] = []
-    var formulas = relationships.map { item, installedDependencies in
+    var formulas = formulae.map { item in
       let id = item.identity.id
       let identity = item.identity
       return formulaRecord(
         item, cellar: cellar, availableVersion: updates.formulae[identity],
-        leaf: leaves.contains(identity), dependencies: installedDependencies,
-        usedBy: reverse[identity] ?? [], noteIDs: formerNotes[id],
+        leaf: leaves.contains(identity), noteIDs: formerNotes[id],
         invalidateSize: invalidated.contains(item.identity), sizeRequests: &sizeRequests)
     }
     // Homebrew reports bare tokens for outdated Casks. Never assign one to two taps.

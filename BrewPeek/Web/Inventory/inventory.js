@@ -18,7 +18,6 @@ const state = {
 let securityReturnTab = 'all';
 let allPackages = [];
 let packagesByID = new Map();
-let usedByFormulaIDs = new Map();
 let packageSearch = new Map();
 let sortedPackages = null;
 const $ = (id) => document.getElementById(id);
@@ -363,7 +362,6 @@ window.setInventory = function (data, {
   brewData = data;
   packagesByID = new Map(allPackages.map(p => [key(p), p]));
   syncPlanRetry();
-  usedByFormulaIDs = indexUsedByFormulae(data.formulae);
   updateSecurityFindings(data.securityCheck, previousPackages);
   // Snapshot replacement also invalidates cached metadata and package order.
   packageSearch = new Map(

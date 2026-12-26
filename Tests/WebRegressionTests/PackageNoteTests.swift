@@ -15,7 +15,7 @@ final class PackageNoteTests: XCTestCase {
     try page.run("""
       const formula = (name, fullName = name) => ({id:'formula:'+fullName,name,type:'formula',version:'1'});
       const jq = formula('jq','vendor/tools/jq'), php = formula('php');
-      const library = {...formula('oniguruma'),usedBy:['jq','php']};
+      const library = {...formula('oniguruma'),usedBy:[{name:'jq',id:jq.id},{name:'php',id:php.id}]};
       const data = {formulae:[library,jq,php],casks:[{id:'cask:php',name:'php',type:'cask',version:'1',apps:[]}],taps:[],environment:{}};
       const row = id => document.querySelector('.package-row[data-key="' + id + '"]');
       const detail = id => {
@@ -37,9 +37,10 @@ final class PackageNoteTests: XCTestCase {
 
       const refresh = (users, parents) => setInventory({...data,formulae:[{...library,usedBy:users},...parents]});
       const other = formula('jq','other/tools/jq');
-      refresh(['other/tools/jq','vendor/tools/jq'], [jq,other]);
+      refresh([{name:'other/tools/jq',id:other.id},{name:'vendor/tools/jq',id:jq.id},{name:'jq'}], [jq,other]);
       assert(entries()[0].textContent.endsWith('Other tap') && entries()[1].textContent.endsWith('배포 <script>'), 'Two taps with the same short name keep distinct notes');
-      refresh(['jq','vendor/tools/jq'], [formula('jq'),jq]);
+      assert(entries()[2].textContent==='jq', 'A legacy label alone cannot identify the note');
+      refresh([{name:'jq',id:'formula:jq'},{name:'vendor/tools/jq',id:jq.id}], [formula('jq'),jq]);
       assert(entries()[0].textContent.endsWith('Old core note'), 'Core full name wins when a tapped formula shares its name');
       const edit = text => {
         detail(jq.id).querySelector('[data-note-action="edit"]').click();

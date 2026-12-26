@@ -39,7 +39,7 @@ extension Inventory {
     }
     return "Other"
   }
-  func dependencies(_ formula: Record) -> [String] {
+  private func dependencies(_ formula: Record) -> [String] {
     let receipts = formula["installed"] as? [Record] ?? []
     return Array(
       Set(
@@ -116,7 +116,7 @@ extension Inventory {
 
   func formulaRecord(
     _ item: InstalledFormulaInfo, cellar: String, availableVersion: String?, leaf: Bool,
-    dependencies installedDependencies: [String], usedBy: Set<String>, noteIDs: [String]?,
+    noteIDs: [String]?,
     invalidateSize: Bool, sizeRequests: inout [InventorySizeRequest]
   ) -> Record {
     let formula = item.raw
@@ -136,8 +136,7 @@ extension Inventory {
       "category": category(name, formula["desc"] as? String ?? ""),
       "leaf": leaf,
       "direct": receipts.contains { $0["installed_on_request"] as? Bool == true },
-      "homepage": formula["homepage"] ?? null, "dependencies": installedDependencies,
-      "usedBy": usedBy.sorted(),
+      "homepage": formula["homepage"] ?? null, "dependencies": dependencies(formula),
       "paths": versions.map { cellar + "/" + name + "/" + $0 },
       "size": null, "apps": [Record](),
     ]
@@ -203,7 +202,7 @@ extension Inventory {
       "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
       "category": category, "leaf": false,
       "direct": Self.directlyRequestedCask(name, caskroom: caskroom), "homepage": cask["homepage"] ?? null,
-      "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](), "usedBy": null,
+      "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](),
       "paths": [caskroom + "/" + name], "size": null,
       "apps": apps, "appExpected": expected,
     ]

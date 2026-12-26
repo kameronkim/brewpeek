@@ -75,7 +75,8 @@ enum InventoryStore {
           "deprecationReason", "replacementFormula", "replacementCask"] {
           if let raw = optional(package, field), !(raw is String) { throw invalid() }
         }
-        for field in ["dependencies", "usedBy", "paths", "installedVersions"] {
+        if package["usedBy"] != nil { package["usedBy"] = try strings(package, "usedBy") }
+        for field in ["dependencies", "paths", "installedVersions"] {
           package[field] = try strings(package, field)
         }
         for field in ["leaf", "direct", "deprecated", "appExpected"] {
@@ -187,8 +188,37 @@ enum InventoryStore {
   /// Internal cache metadata stays native; the web view only receives display data.
   static func displaySnapshot(_ value: Record) -> Record {
     var snapshot = value
+    if let formulae = value["formulae"] as? [Record] {
+      snapshot["formulae"] = formulaeWithDependents(formulae)
+    }
     snapshot.removeValue(forKey: "sizeCache")
     snapshot.removeValue(forKey: "securityRevision")
     return snapshot
+  }
+
+  /// Resolve reverse edges from the same installed receipts as Dependencies.
+  /// A label from a legacy cache alone is never enough to attach a note.
+  private static func formulaeWithDependents(_ formulae: [Record]) -> [Record] {
+    let ids = formulae.map { ($0["id"] as? String).flatMap(HomebrewPackageName.init(id:)) }
+    let names = Dictionary(grouping: ids.compactMap { $0 }, by: \.token)
+    var users: [HomebrewPackageName: [String: String]] = [:]
+    for (formula, id) in zip(formulae, ids) {
+      guard let id else { continue }
+      let label = names[id.token]?.count == 1 ? id.token : id.fullName
+      for dependency in formula["dependencies"] as? [String] ?? [] {
+        users[.formula(dependency), default: [:]][label] = id.id
+      }
+    }
+    return zip(formulae, ids).map { formula, id in
+      var row = formula
+      let known = id.flatMap { users[$0] } ?? [:]
+      let labels = Set(formula["usedBy"] as? [String] ?? []).union(known.keys)
+      row["usedBy"] = labels.sorted().map { name in
+        var entry = ["name": name]
+        entry["id"] = known[name]
+        return entry
+      }
+      return row
+    }
   }
 }

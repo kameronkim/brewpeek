@@ -5,21 +5,10 @@ const notesBridge = window.webkit?.messageHandlers?.packageNotes;
 let notesReady = false;
 let notesLoadFailed = false;
 
-// Used by shows short names when unique and Homebrew full names for collisions.
-function indexUsedByFormulae(formulae) {
-  const ids = new Map();
-  for (const p of formulae) ids.set(p.name, ids.has(p.name) ? null : key(p));
-  for (const p of formulae) {
-    const id = key(p);
-    ids.set(id.slice('formula:'.length), id);
-  }
-  return ids;
-}
-
-function usedByWithNotes(names) {
-  if (!names?.length) return '—';
-  const entries = names.map(name => {
-    const note = packageNotes.get(usedByFormulaIDs.get(name));
+function usedByWithNotes(formulae) {
+  if (!formulae?.length) return '—';
+  const entries = formulae.map(({name, id}) => {
+    const note = packageNotes.get(id);
     const annotation = note
       ? `<span class="used-by-note"><span class="sr-only">My note: </span>${esc(note)}</span>`
       : '';
