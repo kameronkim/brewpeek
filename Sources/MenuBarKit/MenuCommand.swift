@@ -3,6 +3,7 @@ import AppKit
 /// Only the embedded helper can ask the containing executable to run without a window.
 package enum MenuCommand: String {
   case check
+  case loginStatus, loginOn, loginOff, disableMenu
   package static let flag = "--brewpeek-menu"
   package static let deferred: Int32 = 75
 

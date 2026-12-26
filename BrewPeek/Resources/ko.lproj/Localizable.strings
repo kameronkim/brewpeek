@@ -75,3 +75,7 @@
 "Update check failed" = "업데이트 확인 실패";
 "Not checked yet" = "아직 확인하지 않음";
 "Last checked %@" = "마지막 확인 %@";
+"Launch at Login" = "로그인 시 실행";
+"Launch at Login (Approval Required)…" = "로그인 시 실행(승인 필요)…";
+"Requires macOS 13 or later and an available login item." = "macOS 13 이상에서 로그인 항목을 사용할 수 있어야 합니다.";
+"Could not change the menu bar settings." = "메뉴 막대 설정을 변경할 수 없습니다.";

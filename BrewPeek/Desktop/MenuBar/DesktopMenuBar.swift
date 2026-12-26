@@ -70,9 +70,24 @@ extension DesktopApp {
   @objc func toggleMenuBar() {
     guard !installingAppUpdate, !auxiliaryBusy else { return }
     do {
-      try menuBar.setEnabled(!menuBar.enabled)
-      if menuBar.enabled { startMenuBarIfEnabled() }
-      else { stopMenuBar() }
+      if menuBar.enabled {
+        try loginItem.disableMenu(menuBar)
+        stopMenuBar()
+      } else {
+        try menuBar.setEnabled(true)
+        startMenuBarIfEnabled()
+      }
+    } catch { showError(error.localizedDescription) }
+  }
+
+  @objc func toggleLogin() {
+    guard menuBar.enabled, !installingAppUpdate, !auxiliaryBusy else { return }
+    do {
+      let enable = loginItem.status() != .enabled
+      try loginItem.set(enable)
+      if !enable {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startMenuBarIfEnabled() }
+      }
     } catch { showError(error.localizedDescription) }
   }
 

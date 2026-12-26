@@ -75,3 +75,7 @@
 "Update check failed" = "Update check failed";
 "Not checked yet" = "Not checked yet";
 "Last checked %@" = "Last checked %@";
+"Launch at Login" = "Launch at Login";
+"Launch at Login (Approval Required)…" = "Launch at Login (Approval Required)…";
+"Requires macOS 13 or later and an available login item." = "Requires macOS 13 or later and an available login item.";
+"Could not change the menu bar settings." = "Could not change the menu bar settings.";

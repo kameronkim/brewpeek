@@ -7,7 +7,32 @@ enum MenuWorker {
       let command = MenuCommand.request(in: bundle), MenuBar().enabled else { return 1 }
     switch command {
     case .check: return check(bundle)
+    case .loginStatus: return LoginItem.system(bundle).status().rawValue
+    case .loginOn, .loginOff, .disableMenu:
+      let login = LoginItem.system(bundle)
+      do {
+        if command == .disableMenu {
+          try login.disableMenu(MenuBar())
+          return 0
+        }
+        try login.set(command == .loginOn)
+        if command == .loginOff { ensureMenuAfterUnregister(bundle) }
+        return login.status().rawValue
+      } catch { return 1 }
     }
+  }
+
+  // Unregistering a login item can also terminate its running helper, asynchronously.
+  private static func ensureMenuAfterUnregister(_ bundle: MenuBundle) {
+    let deadline = Date().addingTimeInterval(1)
+    while bundle.runningHelper != nil && Date() < deadline {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    guard MenuBar().enabled, bundle.runningHelper == nil else { return }
+    var finished = false
+    bundle.open(bundle.helper, activate: false) { _ in finished = true }
+    let timeout = Date().addingTimeInterval(5)
+    while !finished && Date() < timeout { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
   }
 
   private static func check(_ bundle: MenuBundle) -> Int32 {

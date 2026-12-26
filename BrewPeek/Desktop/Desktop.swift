@@ -23,6 +23,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var closingLastWindow = false
   var openUpdatesOnLoad = false
   var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
+  lazy var loginItem = LoginItem.system(MenuBundle(app: Bundle.main.bundleURL))
   // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
@@ -90,6 +91,9 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     let keep = appMenu.addItem(withTitle: NSLocalizedString("Keep in Menu Bar", comment: ""),
       action: #selector(toggleMenuBar), keyEquivalent: "")
     keep.target = self
+    let login = appMenu.addItem(withTitle: NSLocalizedString("Launch at Login", comment: ""),
+      action: #selector(toggleLogin), keyEquivalent: "")
+    login.target = self
     appMenu.addItem(.separator())
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
@@ -166,6 +170,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     if menuItem.action == #selector(toggleMenuBar) {
       menuItem.state = menuBar.enabled ? .on : .off
       return !installingAppUpdate && !auxiliaryBusy
+    }
+    if menuItem.action == #selector(toggleLogin) {
+      let status = loginItem.status()
+      status.display(in: menuItem)
+      return menuBar.enabled && status != .unavailable && !installingAppUpdate && !auxiliaryBusy
     }
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }

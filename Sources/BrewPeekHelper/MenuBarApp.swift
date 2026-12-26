@@ -7,6 +7,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let bundle: MenuBundle
   private var item: NSStatusItem!
   private lazy var monitor = PackageMonitor(files: files, bundle: bundle)
+  private lazy var login = LoginMenu(bundle: bundle)
   private let summary = NSMenuItem()
   private let detail = NSMenuItem()
   private var checkItem: NSMenuItem!
@@ -46,7 +47,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     _ = action("Open BrewPeek", #selector(openApp))
     checkItem = action("Check for Package Updates", #selector(checkPackages))
     menu.addItem(.separator())
-    action("Keep in Menu Bar", #selector(disable)).state = .on
+    login.install(in: menu)
     menu.addItem(.separator())
     _ = action("Quit BrewPeek", #selector(quit))
     item.menu = menu
@@ -56,6 +57,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func menuWillOpen(_ menu: NSMenu) {
     menuOpen = true
+    login.refresh()
     updateMenu()
   }
 
@@ -106,13 +108,6 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
       DistributedNotificationCenter.default().postNotificationName(
         MenuBar.openUpdates, object: self.files.directory.path, userInfo: nil, deliverImmediately: true)
     }
-  }
-
-  @objc private func disable() {
-    do {
-      try files.setEnabled(false)
-      NSApp.terminate(nil)
-    } catch { NSAlert(error: error).runModal() }
   }
 
   @objc private func quit() {
