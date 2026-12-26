@@ -79,6 +79,7 @@ final class MenuCheckTests: XCTestCase {
     XCTAssertNotNil(failed.failedAt)
     XCTAssertNil(f.inventory.reusableUpdates(failed))
     try menu.setEnabled(false)
+    try JSONEncoder().encode(first).write(to: f.workspace.url("menu-updates.json"))
     try menu.setEnabled(true)
     XCTAssertNil(menu.read().count)
   }

@@ -18,16 +18,16 @@ package struct MenuBar {
   }
 
   package func setEnabled(_ value: Bool) throws {
+    guard value != enabled else { return }
     if value {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      if !enabled { try Data().write(to: enabledFile, options: .atomic) }
-    } else if enabled {
-      guard unlink(enabledFile.path) == 0 || errno == ENOENT else {
-        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-      }
-      unlink(requestURL.path)
-      unlink(directory.appendingPathComponent("menu-updates.json").path)
+    } else if unlink(enabledFile.path) != 0 && errno != ENOENT {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
+    // A late write from the last session must not seed a new opt-in.
+    unlink(requestURL.path)
+    unlink(directory.appendingPathComponent("menu-updates.json").path)
+    if value { try Data().write(to: enabledFile, options: .atomic) }
     notify()
   }
 

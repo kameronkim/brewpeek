@@ -128,10 +128,16 @@ final class MenuBarTests: XCTestCase {
     XCTAssertFalse(app.menuBar.enabled)
     try settings.setEnabled(true)
     XCTAssertTrue(app.menuBar.enabled)
+    let check = Inventory(brew: workspace.url("brew").path)
+    app.menuCheck = check
+    app.menuBarChanged()
+    XCTAssertFalse(check.isCancelled)
     XCTAssertFalse(app.closingLastWindow)
     XCTAssertTrue(app.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
     XCTAssertTrue(app.closingLastWindow)
     try settings.setEnabled(false)
+    app.menuBarChanged()
+    XCTAssertTrue(check.isCancelled)
     XCTAssertFalse(app.menuBar.enabled)
   }
 }

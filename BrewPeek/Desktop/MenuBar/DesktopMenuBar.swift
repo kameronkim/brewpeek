@@ -5,10 +5,17 @@ extension DesktopApp {
   var menuBar: MenuBar { MenuBar(directory: output.deletingLastPathComponent()) }
 
   func observeMenuBar() {
+    DistributedNotificationCenter.default().addObserver(self, selector: #selector(menuBarChanged),
+      name: MenuBar.changed, object: menuBar.directory.path)
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(checkFromMenu),
       name: MenuBar.requested, object: menuBar.directory.path)
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(openFromMenu),
       name: MenuBar.opened, object: menuBar.directory.path)
+  }
+
+  @objc func menuBarChanged() {
+    guard let menuCheck, !menuBar.enabled, !menuCheck.isCancelled else { return }
+    menuCheck.cancel(waitForExit: false)
   }
 
   @objc private func openFromMenu() {
@@ -97,6 +104,7 @@ extension DesktopApp {
     do {
       if menuBar.enabled {
         try loginItem.disableMenu(menuBar)
+        menuBarChanged()
         // A quick re-enable must wait for the old instance to exit before opening its replacement.
         guard !menuLifetime.stopping else { return }
         menuLifetime.suspend { [weak self] stopped in

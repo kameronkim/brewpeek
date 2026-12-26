@@ -37,7 +37,7 @@ extension Inventory {
   /// Let one already in progress finish before entering the usual nonblocking lock.
   func waitForMenuCheck(_ menu: MenuBar) throws {
     guard menu.enabled else { return }
-    let fd = open(menu.directory.appendingPathComponent(".menu-work.lock").path, O_RDONLY | O_CLOEXEC)
+    let fd = open(menu.directory.appendingPathComponent(".menu-work.lock").path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
     guard fd >= 0 else { return }
     defer { close(fd) }
     let deadline = ProcessInfo.processInfo.systemUptime + 190

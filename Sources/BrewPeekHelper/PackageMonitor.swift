@@ -85,11 +85,11 @@ final class PackageMonitor: NSObject {
     guard worker === task else { return }
     worker = nil
     if stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
-    if task.terminationReason == .exit && task.terminationStatus == MenuCommand.deferred {
+    if task.terminationStatus != 0, files.read() == initial {
       retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-    } else if task.terminationStatus != 0, files.read() == initial {
-      retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-      files.markFailed()
+      if task.terminationReason != .exit || task.terminationStatus != MenuCommand.deferred {
+        files.markFailed()
+      }
     }
     readResult()
   }
