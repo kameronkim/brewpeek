@@ -107,10 +107,15 @@ extension DesktopApp {
               self.showError(error.localizedDescription)
             } else {
               self.relaunchView = nil
-              self.hasDisplayedData = true
               self.loadingSpinner.stopAnimation(nil)
               self.loading.isHidden = true
               self.web.isHidden = false
+              // AppKit skips the hidden web view when the window first opens.
+              if !self.hasDisplayedData, let window = self.web.window,
+                window.firstResponder == nil || window.firstResponder === window {
+                window.makeFirstResponder(self.web)
+              }
+              self.hasDisplayedData = true
               self.restoreWebOperationState()
               self.restorePendingRemoval()
               self.startSecurityRefresh(snapshot)

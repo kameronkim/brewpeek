@@ -111,7 +111,9 @@
         </div>
         <span id="results" class="sr-only" role="status"></span>
       </div>
-      <div id="packages" tabindex="-1" role="region" aria-label="Package list">
+      <div id="packages" tabindex="-1" role="region" aria-label="Package list" aria-describedby="list-keys">
+        <span id="list-keys" class="sr-only">Tab switches views. Use arrows or Page Up and Page Down to move,
+          Space for details, Enter for the row action, and Escape to return to search.</span>
         <div id="package-list"></div>
         <dialog id="package-detail" aria-labelledby="package-title">
           <div class="dialog-heading">
