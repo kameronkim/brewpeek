@@ -9,7 +9,7 @@ return (() => {
     const input={formulae:[p],casks:[],taps:[],environment:{},securityCheck:{scope:'formulae',status,complete:report.complete,report}};
     const before=JSON.stringify(input);
     setInventory(input);
-    state.expanded.add('formula:demo');render();
+    if (!inspector.open) openPackage('formula:demo');
     const field=[...document.querySelectorAll('.detail-field')].find(f=>f.querySelector('dt').textContent==='SECURITY · HOMEBREW');
     assert(!!field===visible,'No security field without reported findings, even with multiple versions');
     const detailText=field?.textContent || '';

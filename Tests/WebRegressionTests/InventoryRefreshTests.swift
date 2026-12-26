@@ -15,9 +15,9 @@ final class InventoryRefreshTests: XCTestCase {
       }
       document.querySelector('.package-button').click();
       const buttons = () => [...$('packages').querySelectorAll('[data-update],[data-uninstall],[data-version-cleanup]')];
-      assert(buttons().length===3 && buttons().every(b=>b.disabled), 'New actions respect active operation');
+      assert(buttons().length===4 && buttons().every(b=>b.disabled), 'New actions respect active operation');
       refreshNoteEditor(pkg.id);
-      assert(buttons().length===3 && buttons().every(b=>b.disabled), 'Edited details stay disabled');
+      assert(buttons().length===4 && buttons().every(b=>b.disabled), 'Edited details stay disabled');
       setUpdateMode('ready');
       assert(buttons().every(b=>!b.disabled), 'Reenable after completion');
       return true;
@@ -28,6 +28,7 @@ final class InventoryRefreshTests: XCTestCase {
     let page = try WebTestPage()
     try page.run("""
       const data = {formulae:[], casks:[], taps:[], environment:{}};
+      $('show-environment').click();
       const section = $('environment-taps');
       for (const taps of [[], ['vendor/tools'], []]) {
         setInventory({...data, taps});

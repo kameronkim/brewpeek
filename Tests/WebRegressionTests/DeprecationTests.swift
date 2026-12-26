@@ -1,7 +1,7 @@
 import XCTest
 
 final class DeprecationTests: XCTestCase {
-  func testExpandedRowsShowOnlyReportedReasonsAndReplacements() throws {
+  func testPackageDetailsShowOnlyReportedReasonsAndReplacements() throws {
     let page = try WebTestPage()
     try page.run("""
       const pkg = {name:'lib',type:'formula',version:'1',deprecated:true,deprecationReason:'unsupported'};
@@ -12,9 +12,10 @@ final class DeprecationTests: XCTestCase {
       $('scope-toggle').click();
       document.querySelector('[data-scope="all"]').click();
       function fields(id) {
+        inspector.close();
         const row = document.querySelector('[data-key="'+id+'"]');
         row.querySelector('.package-button').click();
-        return new Map([...row.nextElementSibling.querySelectorAll('dt')].map(dt=>[dt.textContent,dt.nextElementSibling]));
+        return new Map([...inspector.querySelectorAll('dt')].map(dt=>[dt.textContent,dt.nextElementSibling]));
       }
       const lib = fields('formula:lib'), legacy = fields('formula:legacy'), demo = fields('cask:demo');
       assert(lib.get('DEPRECATION').textContent.includes('supported upstream') && !lib.has('REPLACEMENT'),'Reason only');

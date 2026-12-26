@@ -55,7 +55,9 @@ function beginProgress(plan) {
   const config = operationConfig[currentRequest.kind];
   $('operation').innerHTML =
     `<section class="operation" data-operation="${currentRequest.kind}"><p id="operation-copy"${config.progressCopy ? '' : ' hidden'}>${config.progressCopy || ''}</p><div class="progress-track"><div class="progress-fill" id="overall-fill"></div></div><p id="discovered" hidden>Additional related changes detected. The total includes these packages.</p><details id="progress-items"><summary id="progress-count"></summary><div class="bounded-list" id="progress-rows"></div></details><details id="progress-log"><summary>Show activity</summary><pre id="activity-log"></pre></details></section>`;
-  const title = currentRequest.kind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` : config.progressTitle;
+  const title = currentRequest.kind === 'uninstall' ? `Uninstalling ${plan.packages[0].name}` :
+    currentRequest.kind === 'update' && currentRequest.keys.length === 1 && packagesByID.has(currentRequest.keys[0])
+      ? `Updating ${packagesByID.get(currentRequest.keys[0]).name}` : config.progressTitle;
   renderOperationSummary(config.phase, title, true);
   if (currentRequest.kind === 'update') {
     const status = document.createElement('div');
@@ -68,7 +70,6 @@ function beginProgress(plan) {
   $('progress-items').ontoggle = () => paintProgress();
   $('progress-log').ontoggle = paintActivity;
   paintProgress(0);
-  scrollOperationIntoView();
 }
 function setProgressText(element, text) {
   if (element.textContent === text) return false;

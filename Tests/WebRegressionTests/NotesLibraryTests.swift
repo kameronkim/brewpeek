@@ -144,7 +144,14 @@ final class NotesLibraryTests: XCTestCase {
       const restored = new Map((await captureRelaunchView()).drafts);
       assert(restored.size === 2 && restored.get('formula:edited') === 'Unsaved' && restored.get('formula:other') === 'Saved',
         'Only the edited and unrelated drafts survive the refresh and the next relaunch');
-      assert(document.querySelectorAll('.note-editor').length === 2, 'Deleted notes do not return as editors');
+      $('notes-done').click();
+      for (const name of ['early','edited','racing','other']) {
+        const id = 'formula:' + name;
+        openPackage(id);
+        assert(inspector.open && !!inspector.querySelector('.note-editor') === restored.has(id),
+          'Only surviving drafts reopen an editor for ' + name);
+        inspector.close();
+      }
       return true;
       """)
     XCTAssertEqual(try store.read(), ["formula:other": "Saved"])

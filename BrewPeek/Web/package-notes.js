@@ -43,7 +43,6 @@ function restoreNoteDrafts(entries = deferredDrafts, cached) {
       continue;
     }
     noteDrafts.set(id, {text: singleLineNote(text), saving: false});
-    state.expanded.add(id);
   }
 }
 
@@ -58,12 +57,6 @@ function backUpRelaunchDrafts() {
 }
 
 const singleLineNote = text => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
-
-function visibleNoteEditorTop(focus) {
-  if (!focus?.element.matches('.note-editor')) return null;
-  const top = focus.element.getBoundingClientRect().top;
-  return top >= 0 && top < innerHeight ? top : null;
-}
 
 function packageNoteFields(p) {
   const id = key(p), note = packageNotes.get(id), draft = noteDrafts.get(id);
@@ -85,8 +78,7 @@ function packageNoteFields(p) {
   const history = former.map(([oldID, text]) =>
     `<div><small>Saved as ${esc(oldID.slice(oldID.indexOf(':') + 1))}</small><p class="note-value">${esc(text)}</p></div>`
   ).join('');
-  return field('MY NOTE', content + history, 'full') +
-    (note || draft || former.length ? field('DESCRIPTION', esc(packageDescription(p)), true) : '');
+  return field('MY NOTE', content + history);
 }
 
 function formerNotes(p) {
@@ -105,19 +97,13 @@ function confirmationNote(id) {
 }
 
 function patchPackageNote(id) {
-  for (const p of visiblePackages) {
-    const pkgID = key(p);
-    const ownNote = pkgID === id || p.formerNoteIDs?.includes(id);
-    const open = state.expanded.has(pkgID);
-    if (!ownNote && !(open && p.usedBy?.some(name => usedByFormulaIDs.get(name) === id))) continue;
-    const cell = document.getElementById('detail-' + encodeURIComponent(pkgID));
-    if (ownNote) {
-      const description = cell.previousElementSibling.querySelector('.description');
-      const note = listNote(p);
-      description.classList.toggle('personal-note', Boolean(note));
-      description.innerHTML = highlighted(note || packageDescription(p));
-    }
-    if (open) cell.firstElementChild.innerHTML = detail(p);
+  for (const row of document.querySelectorAll('.package-row')) {
+    const p = packagesByID.get(row.dataset.key);
+    if (!p || (row.dataset.key !== id && !p.formerNoteIDs?.includes(id))) continue;
+    const description = row.querySelector('.description');
+    const note = listNote(p);
+    description.classList.toggle('personal-note', Boolean(note));
+    description.innerHTML = highlighted(note || packageDescription(p));
   }
 }
 
@@ -125,9 +111,11 @@ function refreshPackageNotes(changedID) {
   renderNotesLibrary();
   if (!brewData) return;
   const view = captureInventoryView();
-  if (!changedID || pendingSearch) render();
+  if (!changedID || pendingSearch || state.filter === 'notes') render();
   else if (state.query.trim()) applySearch(changedID);
   else patchPackageNote(changedID);
+  if (changedID && state.filter !== 'notes') refreshNoteCount();
+  refreshPackageDetail();
   restoreInventoryView(view);
   for (const element of document.querySelectorAll('[data-confirmation-note]')) {
     const note = packageNotes.get(element.dataset.confirmationNote);
@@ -150,17 +138,15 @@ async function loadPackageNotes() {
 }
 
 function refreshNoteEditor(id) {
-  const cell = document.getElementById('detail-' + encodeURIComponent(id));
-  const pkg = allPackages.find(p => key(p) === id);
-  if (!cell || cell.hidden || !pkg) return;
+  if (!inspector.open || inspector.dataset.key !== id) return;
   const focus = captureInventoryFocus();
-  cell.firstElementChild.innerHTML = detail(pkg);
+  refreshPackageDetail();
   restoreInventoryFocus(focus);
 }
 
 function selectNoteControl(id, action) {
-  const cell = document.getElementById('detail-' + encodeURIComponent(id));
-  cell?.querySelector(`[data-note-action="${action}"]`)?.focus({preventScroll: true});
+  if (inspector.open && inspector.dataset.key === id)
+    inspector.querySelector(`[data-note-action="${action}"]`)?.focus();
 }
 
 async function savePackageNote(id, text, draft) {
@@ -186,7 +172,7 @@ async function savePackageNote(id, text, draft) {
   }
 }
 
-$('packages').addEventListener('keydown', event => {
+inspector.addEventListener('keydown', event => {
   const input = event.target;
   if (input.dataset.noteAction !== 'input' || event.isComposing || event.keyCode === 229) return;
   if (event.key !== 'Enter' && event.key !== 'Escape') return;
@@ -196,7 +182,7 @@ $('packages').addEventListener('keydown', event => {
   input.parentElement.querySelector(`[data-note-action="${action}"]`).click();
 });
 
-$('packages').addEventListener('paste', event => {
+inspector.addEventListener('paste', event => {
   const input = event.target;
   if (input.dataset.noteAction !== 'input' || input.readOnly || !event.clipboardData) return;
   const text = event.clipboardData.getData('text/plain');
@@ -206,17 +192,17 @@ $('packages').addEventListener('paste', event => {
   document.execCommand('insertText', false, line);
 });
 
-$('packages').addEventListener('input', event => {
+inspector.addEventListener('input', event => {
   if (event.target.dataset.noteAction !== 'input') return;
-  const id = event.target.closest('.detail-row').previousElementSibling.dataset.key;
+  const id = inspector.dataset.key;
   noteDrafts.get(id).text = event.target.value;
   backUpRelaunchDrafts();
 });
 
-$('packages').addEventListener('click', async event => {
+inspector.addEventListener('click', async event => {
   const button = event.target.closest('button[data-note-action]');
   if (!button) return;
-  const id = button.closest('.detail-row').previousElementSibling.dataset.key;
+  const id = inspector.dataset.key;
   const action = button.dataset.noteAction;
   const draft = noteDrafts.get(id);
   if (action === 'retry') {
@@ -248,7 +234,7 @@ $('packages').addEventListener('click', async event => {
     draft.saving = false;
   }
   const wasSavingHere = document.activeElement?.dataset.noteAction === 'save' &&
-    document.activeElement.closest('.detail-row')?.previousElementSibling.dataset.key === id;
+    inspector.open && inspector.dataset.key === id;
   refreshPackageNotes(id);
   if (wasSavingHere) selectNoteControl(id, draft.error ? 'input' : 'edit');
 });

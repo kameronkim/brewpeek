@@ -9,14 +9,20 @@ final class InventoryFilterTests: XCTestCase {
       setInventory({snapshotID:'scope',formulae:[pkg('formula','tool',true,true), library],
         casks:[pkg('cask','app',true),pkg('cask','legacy',null)], taps:[],environment:{}});
       const rows = () => [...document.querySelectorAll('.package-row')].map(r => r.dataset.key).join(',');
+      const type = value => {
+        $('package-type').value=value;
+        $('package-type').dispatchEvent(new Event('change'));
+      };
       const tab = value => document.querySelector('[data-filter="' + value + '"]').click();
       const options = () => [...document.querySelectorAll('#scope-menu button:not([hidden])')].map(o=>o.dataset.scope).join(',');
       const choose = value => {
         $('scope-toggle').click();
         document.querySelector('[data-scope="' + value + '"]').click();
       };
+      assert(state.filter === 'updates' && rows() === 'formula:library', 'Open Updates when offers exist');
+      tab('all');
       assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
-        $('scope-toggle').textContent === 'Direct' && rows() === 'formula:tool,cask:app','Initial tab and scope');
+        $('scope-toggle').textContent === 'Direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
       assert(options() === 'all,direct,leaf,dependency','All browsing scopes available');
       const report = findings => ({status:'succeeded',report:{findings}});
       setSecurityCheck(report([{formula:'library',vulnerabilities:[{id:'fixture'}]}]),'scope',1);
@@ -27,18 +33,18 @@ final class InventoryFilterTests: XCTestCase {
         'Last finding removed restores browsing scope');
       tab('updates');
       assert($('scope-picker').hidden && rows()==='formula:library','Review includes dependency updates');
-      tab('cask');
+      tab('all');type('cask');
       assert(!$('scope-picker').hidden && options()==='all,direct' && rows()==='cask:app','Direct casks only');
       choose('all');
       assert(rows()==='cask:app,cask:legacy','All casks include unknown install origins');
-      tab('all');
+      type('all');
       choose('leaf');
-      assert(rows()==='formula:tool' && !document.getElementById('cask'),'Leaf is formula-only');
+      assert(rows()==='formula:tool','Leaf is formula-only');
       choose('dependency');
       assert(rows()==='formula:library','Dependency excludes leaves and casks');
-      tab('cask');
+      type('cask');
       assert($('scope-toggle').textContent==='All' && rows()==='cask:app,cask:legacy','Formula-only scope suspended for Cask');
-      tab('formula');
+      type('formula');
       assert($('scope-toggle').textContent==='Dependency' && rows()==='formula:library','Previous scope restored');
       return true;
       """)
@@ -118,12 +124,13 @@ final class InventoryFilterTests: XCTestCase {
       search('helper');
       assert(!offer(), 'A match outside the category is excluded');
       search(' LiB ');
-      document.querySelector('[data-filter="formula"]').click();
+      $('package-type').value = 'formula';
+      $('package-type').dispatchEvent(new Event('change'));
       offer().focus();
       setInventory({...snapshot,formulae:[tool,library,pkg('formula','lib-two','CLI',false)]});
       assert(offer()?.textContent === 'Show 2 matches in all installs' && document.activeElement === offer(), 'Refresh updates count and preserves focus');
       offer().click();
-      assert(document.querySelector('[data-filter="formula"]').getAttribute('aria-pressed') === 'true' &&
+      assert($('package-type').value === 'formula' &&
         $('scope-toggle').textContent === 'All' && document.activeElement === $('scope-toggle'), 'Broadens scope within the same tab and focuses the control');
       assert($('search').value === ' LiB ' && $('category').value === 'CLI', 'Preserves original search and category');
       assert([...document.querySelectorAll('.package-row')].map(row => row.dataset.key).join(',') === 'formula:lib-one,formula:lib-two', 'Shown rows match the offer');

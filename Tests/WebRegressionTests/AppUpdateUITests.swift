@@ -193,7 +193,8 @@ final class AppUpdateUITests: XCTestCase {
       }));
       const data = {formulae,casks:[],taps:[],environment:{}};
       setInventory(data);
-      document.querySelector('[data-filter="formula"]').click();
+      $('package-type').value = 'formula';
+      $('package-type').dispatchEvent(new Event('change'));
       document.querySelector('[data-scope="all"]').click();
       $('category').value = 'Tools';
       $('category').dispatchEvent(new Event('change'));
@@ -201,7 +202,6 @@ final class AppUpdateUITests: XCTestCase {
       $('search').dispatchEvent(new Event('input'));
       document.querySelector('[data-sort="version"]').click();
       document.querySelector('[data-sort="version"]').click();
-      document.querySelector('.package-button').click();
       const rows = [...document.querySelectorAll('.package-row')];
       rows.at(-1).querySelector('.package-button').focus();
       scrollTo(0, document.body.scrollHeight);
@@ -211,6 +211,7 @@ final class AppUpdateUITests: XCTestCase {
       assert(captureInventoryView().anchors.length === rows.length, 'Refresh keeps all fallback rows');
       document.activeElement.blur();
       scrollTo(0, 900);
+      rows[16].querySelector('.package-button').click();
       return data;
       """)
     func capture() throws {
@@ -228,9 +229,11 @@ final class AppUpdateUITests: XCTestCase {
     try next.run("""
       setInventory(data, {relaunchView:saved});
       assert($('search').value === 'tool' && state.query === 'tool', 'Search');
-      assert(state.filter === 'formula' && state.scope === 'all' && $('category').value === 'Tools', 'Filters');
+      assert(state.type === 'formula' && state.filter === 'all' && state.scope === 'all' && $('category').value === 'Tools', 'Filters');
       assert(state.sort === 'version' && state.direction === 'desc', 'Sort');
-      assert(document.querySelector('.package-button').getAttribute('aria-expanded') === 'true', 'Details');
+      assert(inspector.open && inspector.dataset.key === saved.expanded[0], 'Details reopen on the same package');
+      inspector.close();
+      await waitFor(() => !popupScroll);
       assert(saved.y > 0 && Math.abs(scrollY - saved.y) <= 1, 'Reading position');
       $('search').value = '';
       $('search').dispatchEvent(new Event('input'));
@@ -258,6 +261,8 @@ final class AppUpdateUITests: XCTestCase {
           document.body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
         }
         if (scenario==='scroll') {
+          // An empty filtered list fits in the new compact view, so signal the scroll intent.
+          document.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }));
           scrollTo(0,0);
           await new Promise(resolve=>setTimeout(resolve,80));
         }

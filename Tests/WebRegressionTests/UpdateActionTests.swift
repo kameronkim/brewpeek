@@ -71,7 +71,6 @@ final class UpdateActionTests: XCTestCase {
         version:'3',availableVersion:'4',installedVersions:['1','2','3']};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
       setRefreshState('idle');
-      document.querySelector('.package-button').click();
       for (const operation of ['update','uninstall','version-cleanup']) {
         const versions = operation === 'version-cleanup';
         const row = {...pkg, id:versions ? pkg.id+'@1' : pkg.id, outcome:'attention',
@@ -79,11 +78,13 @@ final class UpdateActionTests: XCTestCase {
         receiveUpdate({kind:'result',operation,verified:true,packages:[row],refreshError:'Refresh failed'});
         assert($('operation').textContent.includes(row.message) && !$('operation').querySelector('.issues button'),
           operation+' keeps the error without a row action');
-        document.querySelector('[data-'+operation+']').click();
+        document.querySelector('.package-button').click();
+        inspector.querySelector('[data-'+operation+']').click();
         assert(updateMode==='checking', 'Start again from inventory');
         receiveUpdate({kind:'error',requestID:currentRequest.id,message:'Check failed'});
         assert($('retry-plan').hidden === (operation !== 'update'), 'Only update preparation can retry here');
         $('cancel').click();
+        await waitFor(()=>!popupScroll);
       }
       return true;
       """)

@@ -3,7 +3,7 @@ let pendingCancelFocus = null;
 function lockBackground() {
   if (popupScroll) return;
   popupReturnFocus ||= captureInventoryFocus();
-  popupScroll = { x: scrollX, y: scrollY, editorTop: visibleNoteEditorTop(popupReturnFocus) };
+  popupScroll = { x: scrollX, y: scrollY };
   document.documentElement.classList.add('modal-open');
   document.body.classList.add('modal-open');
 }
@@ -14,17 +14,11 @@ function unlockBackground() {
   document.documentElement.classList.remove('modal-open');
   document.body.classList.remove('modal-open');
   restoreInventoryFocus(popupReturnFocus);
-  // Background results can shift the editor while focus is inside the dialog.
-  const editor = document.activeElement;
-  if (saved.editorTop != null && editor?.matches('.note-editor')) {
-    saved.y = scrollY + editor.getBoundingClientRect().top - saved.editorTop;
-  }
   scrollTo(saved.x, saved.y);
   if (updateMode === 'cancelling' && popupReturnFocus) {
     pendingCancelFocus = { origin: popupReturnFocus, interim: document.activeElement };
   }
   popupReturnFocus = null;
-  if (operationScrollPending) scrollOperationIntoView();
 }
 function restoreCancelledFocus() {
   if (!pendingCancelFocus) return;
@@ -37,8 +31,8 @@ function restoreCancelledFocus() {
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', unlockBackground);
   dialog.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-    const buttons = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter(
+    if (event.defaultPrevented || event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const buttons = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], summary')].filter(
       (button) => button.getClientRects().length
     );
     if (!buttons.length) return;

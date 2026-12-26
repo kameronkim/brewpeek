@@ -103,11 +103,11 @@ final class SecurityUIDeliveryTests: XCTestCase {
       const button=document.querySelector('[data-key="formula:fixture-20"] .package-button');
       button.focus();button.scrollIntoView({block:'center'});
       await new Promise(resolve=>setTimeout(resolve,60));
-      const before={query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,expanded:[...state.expanded],scroll:window.scrollY};
+      const before={query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,detail:inspector.dataset.key,scroll:window.scrollY};
       const table=document.querySelector('.package-table'), focused=document.activeElement;
       if(!table)throw Error('Missing package table');
       old();
-      return JSON.stringify({status:brewData.securityCheck.status,oldLabel:Boolean(document.querySelector('[data-key="formula:fixture-21"] .security-label')),newLabel:Boolean(document.querySelector('[data-key="formula:fixture-20"] .security-label')),sameTable:table===document.querySelector('.package-table'),sameFocus:focused===document.activeElement,sameState:JSON.stringify(before)===JSON.stringify({query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,expanded:[...state.expanded],scroll:window.scrollY})});
+      return JSON.stringify({status:brewData.securityCheck.status,oldLabel:Boolean(document.querySelector('[data-key="formula:fixture-21"] .security-label')),newLabel:Boolean(document.querySelector('[data-key="formula:fixture-20"] .security-label')),sameTable:table===document.querySelector('.package-table'),sameFocus:focused===document.activeElement,sameState:JSON.stringify(before)===JSON.stringify({query:state.query,category:state.category,filter:state.filter,sort:state.sort,direction:state.direction,detail:inspector.dataset.key,scroll:window.scrollY})});
       """#) as? String
     let data = try XCTUnwrap(result?.data(using: .utf8))
     let r = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? Record)

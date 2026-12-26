@@ -13,9 +13,8 @@ const state = {
   category: 'all',
   sort: 'name',
   direction: 'asc',
-  expanded: new Set()
+  type: 'all'
 };
-let lastBrowseTab = 'all';
 let securityReturnTab = 'all';
 let allPackages = [];
 let packagesByID = new Map();
@@ -72,12 +71,12 @@ function highlighted(value) {
   return result + esc(text.slice(offset));
 }
 function isReviewTab(tab) {
-  return tab === 'updates' || tab === 'security';
+  return tab !== 'all';
 }
 function effectiveScope() {
   // Keep the browsing choice while a tab temporarily cannot apply it.
   if (isReviewTab(state.filter) ||
-      (state.filter === 'cask' && (state.scope === 'leaf' || state.scope === 'dependency'))) return 'all';
+      (state.type === 'cask' && (state.scope === 'leaf' || state.scope === 'dependency'))) return 'all';
   return state.scope;
 }
 function matches(p, query, scope) {
@@ -85,7 +84,9 @@ function matches(p, query, scope) {
     (!query || packageSearch.get(p).includes(query) || packageNotes.get(key(p))?.toLowerCase().includes(query) ||
       formerNotes(p).some(([id, text]) => id.toLowerCase().includes(query) || text.toLowerCase().includes(query))) &&
     (state.category === 'all' || p.category === state.category) &&
-    (state.filter === 'all' || state.filter === p.type ||
+    (state.filter === 'security' || state.type === 'all' || p.type === state.type) &&
+    (state.filter === 'all' ||
+      (state.filter === 'notes' && (packageNotes.has(key(p)) || formerNotes(p).length > 0)) ||
       (state.filter === 'updates' && Boolean(p.availableVersion)) ||
       (state.filter === 'security' && needsSecurityReview(p))) &&
     (scope === 'all' || (scope === 'direct' && p.direct === true) ||
@@ -98,10 +99,6 @@ function compare(a, b) {
   const get = (p) => (state.sort === 'status' ? status(p) : (p[state.sort] ?? ''));
   const v = packageCollator.compare(String(get(a)), String(get(b)));
   return (state.direction === 'asc' ? v : -v) || a.name.localeCompare(b.name);
-}
-function field(label, content, wide = false, name) {
-  const marker = name ? ` data-field="${esc(name)}"` : '';
-  return `<div class="detail-field${wide === 'full' ? ' full' : wide ? ' wide' : ''}"${marker}><dt>${label}</dt><dd>${content}</dd></div>`;
 }
 // Security findings come only from Homebrew's Formula scanner, independently of update availability.
 const formulaIdentity = name => name.replace(/^homebrew\/core\//, '');
@@ -138,94 +135,71 @@ function securityDetail(p) {
     const url = 'https://osv.dev/vulnerability/' + encodeURIComponent(item.id);
     content += `<div class="security-entry"><strong><a href="${esc(url)}">${esc(item.id)}</a> · <span data-severity="${esc(item.severity)}">${esc(item.severity)}</span></strong></div>`;
   }
-  return field('SECURITY · HOMEBREW', content, true, 'security');
-}
-const deprecationReasons = new Map([
-  ['deprecated_upstream', 'Deprecated by the upstream project.'],
-  ['unsupported', 'No longer supported upstream.'],
-  ['unmaintained', 'No longer maintained upstream.'],
-  ['does_not_build', 'The package no longer builds.'],
-  ['no_license', 'No license is available.'],
-  ['repo_archived', 'The upstream repository has been archived.'],
-  ['repo_removed', 'The upstream repository has been removed.'],
-  ['unreachable', 'The upstream project is no longer reliably reachable.'],
-  ['versioned_formula', 'This is a versioned Formula.'],
-  ['checksum_mismatch', 'The upstream source checksum has changed.'],
-  ['discontinued', 'Discontinued by the upstream project.'],
-  ['moved_to_mas', 'Now distributed exclusively through the Mac App Store.'],
-  ['no_longer_available', 'No longer available upstream.'],
-  ['no_longer_meets_criteria', 'No longer meets Homebrew’s Cask criteria.'],
-  ['fails_gatekeeper_check', 'Does not pass the macOS Gatekeeper check.']
-]);
-function deprecationDetail(p) {
-  if (p.deprecated !== true) return '';
-  const replacements = [];
-  if (p.replacementFormula) replacements.push(esc(p.replacementFormula) + ' · Formula');
-  if (p.replacementCask) replacements.push(esc(p.replacementCask) + ' · Cask');
-  const reason = deprecationReasons.get(p.deprecationReason) || p.deprecationReason;
-  return (reason ? field('DEPRECATION', esc(reason), replacements.length ? true : 'full') : '') +
-    (replacements.length ? field('REPLACEMENT', replacements.join('<br>')) : '');
-}
-function finderLink(path, kind, index) {
-  if (!brewData?.snapshotID || !path?.startsWith('/')) return esc(path);
-  return `<button type="button" class="finder-link" data-reveal="${kind}" data-index="${index}" title="Show in Finder" aria-label="Show in Finder: ${esc(path)}">${esc(path)}</button>`;
-}
-function detail(p) {
-  let fields =
-    deprecationDetail(p) + field('CATEGORY', esc(p.category)) +
-    field(
-      'INSTALL ORIGIN',
-      p.direct ? 'Explicitly requested' : 'No direct installation recorded'
-    ) +
-    field('HOMEPAGE', safeLink(p.homepage), true) +
-    field('SOURCE TAP', esc(p.tap)) +
-    field('DEPENDENCIES', list(p.dependencies)) +
-    field('USED BY · INSTALLED FORMULAE', usedByWithNotes(p.usedBy)) +
-    field('DISK USAGE', size(p.size)) +
-    field('INSTALLED PATH', p.paths?.map((path, i) => finderLink(path, 'paths', i)).join('<br>') || '—', true);
-  if (p.type === 'cask') {
-    fields += field(
-      'ACTUAL APP',
-      p.apps.length
-        ? p.apps
-            .map(
-              (a, i) =>
-                `${esc(a.version)}<br>${finderLink(a.path, 'apps', i)}<br>${size(a.kib == null ? null : a.kib * 1024)}`
-            )
-            .join('<br>')
-        : p.appExpected
-          ? 'App bundle not found at the registered location'
-          : 'No app bundle expected',
-      'full'
-    );
-  }
-  // Append delayed findings below the editor so they do not push a draft out of view.
-  fields += packageNoteFields(p) + securityDetail(p);
-  const disabled = packageActionsUnavailable() ? ' disabled' : '';
-  const actions = p.type === 'cask' || p.direct === true
-    ? `<button class="subtle-btn uninstall-btn" data-uninstall="${esc(key(p))}"${disabled}>Uninstall</button>`
-    : '';
-  const versions = hasMultipleInstalledVersions(p)
-    ? `<button class="subtle-btn" data-version-cleanup="${esc(key(p))}"${disabled}>Manage versions</button>` : '';
-  return `<div class="details-grid"><dl style="display:contents">${fields}</dl>${versions || actions ? `<div class="detail-actions">${versions}${actions}</div>` : ''}</div>`;
+  return field('SECURITY · HOMEBREW', content, 'security');
 }
 function packageDescription(p) {
   return p.type === 'cask' ? [p.displayName, p.description].filter(Boolean).join(' · ') : p.description;
 }
-function row(p) {
-  const id = 'detail-' + encodeURIComponent(key(p)),
-    open = state.expanded.has(key(p));
-  const note = listNote(p);
-  return `<tr class="package-row" data-key="${esc(key(p))}"><td><button class="package-button" aria-expanded="${open}" aria-controls="${esc(id)}"><span class="chevron" aria-hidden="true">${open ? '−' : '+'}</span><span class="package-name">${highlighted(p.name)}</span>${p.deprecated === true ? '<span class="deprecated-label">DEPRECATED</span>' : ''}${needsSecurityReview(p) ? '<span class="security-label">SECURITY REVIEW</span>' : ''}<span class="sr-only"> details</span></button><p class="description${note ? ' personal-note' : ''}">${highlighted(note || packageDescription(p))}</p></td><td class="version"><div class="version-content"><span class="installed-value" title="${esc(p.version)}">${esc(p.version)}</span>${p.availableVersion ? `<span class="available-version"><span class="available-value" title="${esc(p.availableVersion)}">Available: ${esc(p.availableVersion)}</span></span><button class="update-btn row-update" data-update="${esc(key(p))}"${packageActionsUnavailable() ? ' disabled' : ''}>Update</button>` : ''}</div></td>${p.type === 'formula' ? `<td><span class="status ${p.leaf ? 'leaf' : ''}">${status(p)}</span>${p.direct ? '<span class="direct-label">DIRECT</span>' : ''}</td>` : ''}</tr><tr class="detail-row" id="${esc(id)}" ${open ? '' : 'hidden'}><td colspan="${p.type === 'formula' ? 3 : 2}">${open ? detail(p) : ''}</td></tr>`;
+function packageSymbol(p) {
+  const cask = p.type === 'cask';
+  const shape = cask
+    ? '<rect x="2" y="3" width="20" height="18" rx="4"/><path d="M2 9h20M6 6h2"/>'
+    : '<path d="m12 1 10 5.5v11L12 23 2 17.5v-11zM2 6.5 12 12l10-5.5M12 12v11M7 4l10 5.25v4"/>';
+  return `<svg class="package-symbol" viewBox="0 0 24 24" role="img" aria-label="${cask ? 'Cask' : 'Formula'}">
+    <title>${cask ? 'Cask' : 'Formula'}</title>${shape}</svg>`;
 }
+
+function packageAction(p, inDetail = false) {
+  if (!p.availableVersion) return inDetail ? '' : '<button class="subtle-btn inspect">Details</button>';
+  return `<button class="update-btn row-update update" data-update="${esc(key(p))}"
+    aria-label="Update ${esc(p.name)}"${packageActionsUnavailable() ? ' disabled' : ''}>Update</button>`;
+}
+
+function row(p) {
+  const id = esc(key(p));
+  const note = listNote(p);
+  const version = p.availableVersion;
+  const identity = duplicateNames.has(p.name) ? esc(p.tap) + ' · ' : '';
+  return `<tr class="package-row" data-key="${id}">
+    <td><button class="package-button" aria-haspopup="dialog" aria-controls="package-detail" tabindex="-1">
+      ${packageSymbol(p)}
+      <span class="package-copy">
+        <span class="package-title">
+          <span class="package-name" title="${esc(p.name)}">${highlighted(p.name)}</span>
+          ${p.deprecated === true ? '<span class="deprecated-label" title="Deprecated">DEPRECATED</span>' : ''}
+          ${needsSecurityReview(p) ? securityBadge : ''}
+        </span>
+        <span class="secondary">${identity}<span class="description${note ? ' personal-note' : ''}">${highlighted(note || packageDescription(p))}</span></span>
+      </span>
+    </button></td>
+    <td class="installed"><span title="${esc(p.version)}">${esc(p.version)}</span></td>
+    <td class="available"><span class="${version ? 'offer' : ''}" title="${esc(version || p.version)}">${version ? esc(version) : `<span class="current">${esc(p.version)}</span><span class="dash">—</span>`}</span></td>
+    <td class="action">${packageAction(p)}</td>
+  </tr>`;
+}
+const securityBadge = '<span class="security-label" title="Security review">SECURITY REVIEW</span>';
+let duplicateNames = new Set();
+
 function countLabel(count, total) {
   return count === total ? `${count} total` : `${count} of ${total}`;
 }
-function section(type, items) {
-  const title = type === 'formula' ? 'Formulae' : 'Casks',
-    total = type === 'formula' ? brewData.formulae.length : brewData.casks.length;
-  return `<section class="section" id="${type}"><table class="package-table ${type}" aria-label="${title}"><colgroup>${(type === 'formula' ? [54, 26, 20] : [54, 46]).map((width) => `<col style="width:${width}%">`).join('')}</colgroup><thead><tr class="section-heading-row"><th colspan="${type === 'formula' ? 3 : 2}"><div class="section-title"><h2>${title}</h2><span class="count">${countLabel(items.length, total)}</span></div></th></tr><tr class="sort-heading-row">${(type === 'formula' ? ['name', 'version', 'status'] : ['name', 'version']).map((col) => `<th scope="col" aria-sort="${state.sort === col ? (state.direction === 'asc' ? 'ascending' : 'descending') : 'none'}"><button data-sort="${col}">${col.toUpperCase()} ${state.sort === col ? (state.direction === 'asc' ? '↑' : '↓') : '↕'}</button></th>`).join('')}</tr></thead><tbody>${items.map(row).join('')}</tbody></table>${items.length ? '' : '<p class="empty">No matching packages.</p>'}</section>`;
+function packageTable(items) {
+  const headings = [
+    ['name', 'Package'], ['version', 'Installed'],
+    ['availableVersion', '<span class="available-heading">Available</span><span class="current">Version</span>']
+  ];
+  const columns = headings.map(([id, label]) => {
+    const active = state.sort === id;
+    const ascending = state.direction === 'asc';
+    const order = active ? (ascending ? 'ascending' : 'descending') : 'none';
+    return `<th scope="col" aria-sort="${order}"><button data-sort="${id}">${label}${active ? (ascending ? ' ↑' : ' ↓') : ''}</button></th>`;
+  });
+  return `<table class="package-table" aria-label="Installed packages">
+    <thead><tr>${columns.join('')}<th scope="col">Action</th></tr></thead>
+    <tbody>${items.map(row).join('')}</tbody>
+  </table>`;
 }
+
 function refreshSecurityFilter() {
   const button = $('security-filter');
   const count = securityReviewCount;
@@ -248,6 +222,12 @@ searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
 function render() {
   pendingSearch = false;
   syncScopePicker();
+  $('package-type').hidden = state.filter === 'security';
+  $('package-type').value = state.type;
+  $('sort').value = state.sort;
+  $('direction').textContent = state.direction === 'asc' ? '↑' : '↓';
+  $('manage-notes').hidden = state.filter !== 'notes';
+  refreshNoteCount();
   renderPackageList();
   refreshInventoryControls();
 }
@@ -271,6 +251,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
   const filtered = sortedPackages.items.filter((p) => matches(p, query, scope));
   if (searchOnly && filtered.length && sameVisiblePackages(filtered)) {
     if (changedNoteID) return patchPackageNote(changedNoteID);
+    if (!selectedPackageID) syncListSelection();
     // Only search highlighting changes when the same rows remain in the same order.
     for (const label of $('packages').querySelectorAll('.package-name, .description')) {
       const text = label.textContent;
@@ -283,19 +264,15 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
-  const visibleTypes =
-    state.filter === 'cask'
-      ? ['cask']
-      : (state.filter === 'formula' || state.filter === 'security' || scope === 'leaf' || scope === 'dependency')
-        ? ['formula']
-        : ['formula', 'cask'];
   const checking = state.filter === 'security' && brewData.securityCheck?.status === 'checking';
-  $('packages').innerHTML = checking
+  $('package-list').innerHTML = checking
     ? '<p class="empty" role="status">Checking formulae…</p>'
     : allMatchCount
     ? `<p class="empty scope-empty">No matching direct installs.
          <button type="button" class="subtle-btn" id="show-all-matches">Show ${allMatchCount} ${allMatchCount === 1 ? 'match' : 'matches'} in all installs</button></p>`
-    : visibleTypes.map((t) => section(t, filtered.filter((p) => p.type === t))).join('');
+    : filtered.length ? packageTable(filtered)
+    : `<p class="empty">${emptyListMessage()}</p>`;
+  syncListSelection();
   $('results').textContent =
     checking ? '' : filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
@@ -309,17 +286,28 @@ function sortBy(col, trigger) {
   render();
   restoreInventoryFocus(focus);
 }
+function refreshNoteCount() {
+  const count = allPackages.filter(p => packageNotes.has(key(p)) || formerNotes(p).length).length;
+  $('notes-filter').innerHTML = `Notes <b>${count}</b>`;
+}
+
+function emptyListMessage() {
+  if (state.filter !== 'notes') return 'No matching packages.';
+  if (notesLoadFailed) return 'Could not load notes. Open Manage notes to retry.';
+  if (!notesReady) return 'Loading notes…';
+  return packageNotes.size ? 'No matching installed packages. Open Manage notes to see all saved notes.' : 'No saved notes.';
+}
+
 function renderOverview() {
   const env = brewData.environment;
-  $('footer-updated').textContent = 'Last updated · ' + env.updated;
   const leafCount = brewData.formulae.filter((p) => p.leaf).length;
   const directCount = brewData.formulae.filter((p) => p.direct).length;
-  $('overview').innerHTML =
-    `<div class="metric metric-main"><span class="metric-label">INSTALLED</span><strong>${allPackages.length}</strong><small>PACKAGES<br>ON THIS MAC</small></div><div class="metric formula-metric"><span class="metric-label">FORMULAE</span><strong>${brewData.formulae.length}</strong></div><div class="metric metric-leaf"><span class="metric-label">LEAVES</span><strong>${leafCount}</strong></div><div class="metric metric-inline"><span class="metric-label">CASKS</span><strong>${brewData.casks.length}</strong></div><div class="metric metric-inline"><span class="metric-label">TAPS</span><strong>${brewData.taps.length}</strong></div>`;
-  $('overview-note').textContent =
-    `${directCount} directly installed formulae · Formula disk usage ${size(env.cellarSize)}`;
-  if (brewData.updateCheck?.status === 'failed')
-    $('overview-note').textContent += ' · Update check unavailable';
+  const fraction = allPackages.length ? brewData.formulae.length / allPackages.length : 0;
+  $('overview').innerHTML = `<span><b>${allPackages.length}</b> Installed</span>
+    <i aria-hidden="true" style="--ratio: ${fraction * 100}%"></i>
+    <span><b>${brewData.formulae.length}</b> Formulae</span><span><b>${brewData.casks.length}</b> Casks</span>`;
+  $('overview-note').innerHTML = `<b>${size(env.cellarSize)}</b> Cellar`;
+  $('library-filter').innerHTML = `Library <b>${allPackages.length}</b>`;
   for (const cat of [...new Set(allPackages.map((p) => p.category))].sort()) {
     const option = document.createElement('option');
     option.value = cat;
@@ -330,10 +318,12 @@ function renderOverview() {
   $('tap-count').textContent = String(brewData.taps.length);
   $('taps-list').innerHTML = brewData.taps.map((t) => `<p>${esc(t)}</p>`).join('');
   $('env').innerHTML = [
+    ['Direct formulae', directCount],
+    ['Leaves', leafCount],
     ['Homebrew Prefix', env.prefix],
     ['Homebrew Version', env.brewVersion],
     ['Architecture', env.architecture],
-    ['macOS', env.macOS + ' (' + env.build + ')'],
+    ['macOS', env.macOS && env.build ? `${env.macOS} (${env.build})` : env.macOS],
     ['Cellar size', size(env.cellarSize)],
     ['Caskroom size', size(env.caskSize)]
   ]
@@ -344,6 +334,7 @@ $('refresh').addEventListener('click', () => {
   if (!updateBusy()) window.webkit.messageHandlers.refreshInventory.postMessage(null);
 });
 $('search').addEventListener('input', (event) => {
+  resetListPosition();
   state.query = event.target.value;
   // Yield on large tables so queued input can share the latest search.
   if (visiblePackages.length >= 250) {
@@ -356,22 +347,21 @@ $('search').addEventListener('input', (event) => {
   }
 });
 $('category').addEventListener('change', (event) => {
+  resetListPosition();
   state.category = event.target.value;
   render();
 });
-document.querySelectorAll('[data-filter]').forEach((b) => {
-  b.addEventListener('click', () => {
-    closeScopeMenu();
-    if (b.dataset.filter === 'security' && state.filter !== 'security') securityReturnTab = state.filter;
-    state.filter = b.dataset.filter === 'security' && state.filter === 'security' ? securityReturnTab : b.dataset.filter;
-    if (!isReviewTab(state.filter)) lastBrowseTab = state.filter;
-    render();
-  });
-});
+$('package-type').onchange = () => {
+  state.type = $('package-type').value;
+  resetListPosition();
+  render();
+};
+$('sort').onchange = () => sortBy($('sort').value, $('sort'));
+$('direction').onclick = () => sortBy(state.sort, $('direction'));
 $('packages').addEventListener('click', (event) => {
   const reveal = event.target.closest('[data-reveal]');
   if (reveal) {
-    const id = reveal.closest('.detail-row').previousElementSibling.dataset.key;
+    const id = inspector.dataset.key;
     window.webkit.messageHandlers.revealPackage.postMessage({
       snapshotID: brewData.snapshotID, id, kind: reveal.dataset.reveal, index: Number(reveal.dataset.index)
     });
@@ -390,23 +380,18 @@ $('packages').addEventListener('click', (event) => {
   }
   const tr = event.target.closest('.package-row');
   if (!tr) return;
-  const k = tr.dataset.key,
-    p = packagesByID.get(k);
-  if (!p) return;
-  const open = !state.expanded.has(k);
-  if (open) state.expanded.add(k);
-  else state.expanded.delete(k);
-  tr.querySelector('button').setAttribute('aria-expanded', String(open));
-  tr.querySelector('.chevron').textContent = open ? '−' : '+';
-  const target = tr.nextElementSibling;
-  target.hidden = !open;
-  if (open) {
-    target.firstElementChild.innerHTML = detail(p);
-  }
+  openPackage(tr.dataset.key);
 });
 window.setInventory = function (data, { preserveView = true, relaunchView, cached = false } = {}) {
   allPackages = [...data.formulae, ...data.casks];
-  const restoring = relaunchView && !brewData;
+  duplicateNames = new Set();
+  const seenNames = new Set();
+  for (const p of allPackages) {
+    if (seenNames.has(p.name)) duplicateNames.add(p.name);
+    seenNames.add(p.name);
+  }
+  const initial = !brewData;
+  const restoring = initial && relaunchView;
   const view = restoring ? applyRelaunchView(relaunchView) :
     preserveView ? captureInventoryView() : null;
   restoreNoteDrafts(restoring ? relaunchView.drafts : undefined, cached);
@@ -425,10 +410,11 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
   sortedPackages = null;
   const updates = $('updates-filter');
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
+  if (initial && !restoring && updateCount) state.filter = 'updates';
   updates.hidden = updateCount === 0;
-  updates.textContent = `Updates ${updateCount}`;
-  if (!updateCount && securityReturnTab === 'updates') securityReturnTab = lastBrowseTab;
-  if (!updateCount && state.filter === 'updates') state.filter = lastBrowseTab;
+  updates.innerHTML = `Updates <b>${updateCount}</b>`;
+  if (!updateCount && securityReturnTab === 'updates') securityReturnTab = 'all';
+  if (!updateCount && state.filter === 'updates') state.filter = 'all';
 
   const category = $('category');
   category.innerHTML = '<option value="all">All categories</option>';
@@ -440,8 +426,13 @@ window.setInventory = function (data, { preserveView = true, relaunchView, cache
     category.value = 'all';
   }
   render();
+  refreshPackageDetail();
   refreshInventoryStatus();
   if (view) restoreInventoryView(view);
+  if (restoring) {
+    const id = relaunchView.expanded?.[0] ?? (relaunchView.expanded ? null : noteDrafts.keys().next().value);
+    if (id) openPackage(id);
+  }
   renderNotesLibrary();
 };
 
@@ -450,23 +441,10 @@ function patchSecurityRows() {
   for (const row of document.querySelectorAll('.package-row')) {
     const p = packagesByID.get(row.dataset.key);
     if (!p || p.type !== 'formula') continue;
-    const button = row.querySelector('.package-button');
-    const label = button.querySelector('.security-label');
-    if (needsSecurityReview(p) && !label) {
-      const badge = document.createElement('span');
-      badge.className = 'security-label';
-      badge.textContent = 'SECURITY REVIEW';
-      button.insertBefore(badge, button.querySelector('.sr-only'));
-    } else if (!needsSecurityReview(p)) label?.remove();
-    const detailRow = row.nextElementSibling;
-    if (detailRow.hidden) continue;
-    const fields = detailRow.querySelector('dl');
-    const previous = fields.querySelector('[data-field="security"]');
-    const content = securityDetail(p);
-    if (previous) {
-      if (content) previous.outerHTML = content;
-      else previous.remove();
-    } else if (content) fields.insertAdjacentHTML('beforeend', content);
+    const title = row.querySelector('.package-title');
+    const label = title.querySelector('.security-label');
+    if (!needsSecurityReview(p)) label?.remove();
+    else if (!label) title.insertAdjacentHTML('beforeend', securityBadge);
   }
 }
 window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
@@ -485,17 +463,11 @@ window.setSecurityCheck = function (report, snapshotID, deliverySequence) {
     needsRender ||= wasChecking || report?.status === 'checking' ||
       !sameVisiblePackages(sortedPackages.items.filter(p => matches(p, query, 'all')));
   }
-  if (needsRender)
-    render();
+  if (needsRender) render();
   else {
-    const editorTop = visibleNoteEditorTop(view.focus);
     patchSecurityRows();
-    refreshInventoryControls();
-    // A new badge can wrap the package name above a visible editor.
-    if (editorTop !== null) {
-      view.anchors = [];
-      view.y = scrollY + view.focus.element.getBoundingClientRect().top - editorTop;
-    }
+    refreshSecurityFilter();
   }
+  patchSecurityDetail();
   restoreInventoryView(view);
 };

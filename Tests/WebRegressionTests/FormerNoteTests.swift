@@ -19,7 +19,7 @@ final class FormerNoteTests: XCTestCase {
       $('show-all-matches').click();
       assert(row().querySelector('.personal-note').textContent==='납품 <clip>', 'Previous note appears on the new package');
       row().querySelector('button').click();
-      const details=()=>row().nextElementSibling;
+      const details=()=>inspector;
       assert(details().textContent.includes('Saved as docker')&&!details().querySelector('clip'),'Old name and escaped text');
       details().querySelector('[data-note-action="edit"]').click();
       const input=details().querySelector('.note-editor');assert(input.value==='', 'Current identity has its own editor');

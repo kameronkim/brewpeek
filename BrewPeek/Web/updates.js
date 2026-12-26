@@ -55,16 +55,10 @@ let popupScroll = null,
   progressPackages = [],
   progressStates = {};
 let popupReturnFocus = null;
-let operationScrollPending = false;
 const updateBusy = () => recoveringCleanup ||
   ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
-const bulk = document.createElement('button');
-bulk.className = 'update-btn bulk';
-bulk.textContent = 'Update all';
-bulk.id = 'update-all';
-bulk.hidden = true;
-document.querySelector('.filter-actions').insertBefore(bulk, $('refresh'));
+const bulk = $('update-all');
 function syncPackageActions() {
   bulk.hidden = !allPackages.some((p) => p.availableVersion);
   syncActionAvailability();
@@ -75,9 +69,10 @@ function syncActionAvailability() {
   appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy();
   bulk.disabled = unavailable;
   $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
-  document
-    .querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup], [data-reopen], #retry-plan, #retry-cleanup, #discard-cleanup')
-    .forEach((b) => (b.disabled = unavailable));
+  for (const button of document.querySelectorAll(
+    '[data-update], [data-uninstall], [data-version-cleanup], #retry-cleanup, #discard-cleanup'
+  )) button.disabled = unavailable;
+  for (const button of document.querySelectorAll('[data-reopen], #retry-plan')) button.disabled = unavailable;
 }
 function setUpdateMode(mode) {
   if (updateMode === 'discarding' && mode !== 'discarding' && $('notice').dataset.kind === 'exit') {
@@ -89,7 +84,7 @@ function setUpdateMode(mode) {
 function clearOperationSummary() {
   $('operation-summary').replaceChildren();
   $('operation-summary').hidden = true;
-  $('operation-anchor').hidden = true;
+  $('operation-panel').close();
   updateOperationSummaryHeight();
 }
 function updateOperationSummaryHeight() {
@@ -103,7 +98,7 @@ function renderOperationSummary(phase, title, running) {
   const summary = $('operation-summary');
   const heading = document.createElement('div');
   heading.className = 'operation-summary-heading';
-  heading.innerHTML = `<div class="eyebrow" id="operation-phase">${esc(phase)}</div><h3>${running ? '<span class="pulse"></span>' : ''}<span${running ? ' id="operation-title"' : ''}>${esc(title)}</span></h3>`;
+  heading.innerHTML = `<h3>${running ? '<span class="pulse"></span>' : ''}<span${running ? ' id="operation-title"' : ''}>${esc(title)}</span></h3>`;
   const actions = document.createElement('div');
   actions.className = 'operation-summary-actions';
   if (running) {
@@ -119,7 +114,8 @@ function renderOperationSummary(phase, title, running) {
   view.onclick = () => {
     const details = document.querySelector('#operation details:not([hidden])');
     if (details) details.open = true;
-    scrollOperationIntoView();
+    lockBackground();
+    $('operation-panel').showModal();
   };
   actions.append(view);
   if (!running) {
@@ -131,22 +127,8 @@ function renderOperationSummary(phase, title, running) {
   }
   summary.replaceChildren(heading, actions);
   summary.hidden = false;
-  $('operation-anchor').hidden = false;
+  $('operation-heading').textContent = phase;
   updateOperationSummaryHeight();
-}
-function scrollOperationIntoView() {
-  const frame = document.querySelector('#operation .operation');
-  if (!frame) return;
-  if (popupScroll || document.querySelector('dialog[open]')) {
-    operationScrollPending = true;
-    return;
-  }
-  operationScrollPending = false;
-  const toolbarHeight = document.querySelector('.toolbar').getBoundingClientRect().height;
-  const anchor = $('operation-summary').hidden ? frame : $('operation-anchor');
-  const spacing = anchor === frame ? parseFloat(getComputedStyle(frame).marginTop) : 0;
-  const top = scrollY + anchor.getBoundingClientRect().top - toolbarHeight - spacing;
-  scrollTo(scrollX, Math.max(0, top));
 }
 function submitOperation(request, message, { kind, keys, recoveryID } = currentRequest) {
   currentRequest = { id: crypto.randomUUID(), kind, keys, recoveryID };
@@ -166,6 +148,8 @@ function finishRequest() {
 }
 function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
   if (packageActionsUnavailable() || !keys.length) return;
+  if (inspector.open) inspector.close();
+  if ($('operation-panel').open) $('operation-panel').close();
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
   submitOperation({ action: operationConfig[operation].prepare, keys }, undefined, { kind: operation, keys: [...keys] });
 }
@@ -247,6 +231,8 @@ $('start').onclick = () => {
 $('packages').addEventListener(
   'click',
   (event) => {
+    const row = event.target.closest('.package-row');
+    if (row) selectPackageRow(row);
     const button = event.target.closest('[data-update], [data-uninstall], [data-version-cleanup]');
     if (!button) return;
     event.stopImmediatePropagation();
@@ -319,6 +305,7 @@ window.receiveUpdate = function (event) {
       currentRequest.retryToken = null;
       $('confirm').close();
       currentRequest.plan = null;
+      $('operation-panel').close();
       beginProgress(event.plan);
       break;
     case 'progress':
@@ -337,7 +324,7 @@ window.receiveUpdate = function (event) {
     }
     case 'verifying':
       setUpdateMode('verifying');
-      $('operation-phase').textContent = 'VERIFYING RESULTS';
+      $('operation-heading').textContent = 'VERIFYING RESULTS';
       $('operation-title').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Checking package registrations' : 'Checking installed versions';
       $('operation-copy').hidden = false;
       $('operation-copy').textContent = ['uninstall', 'cleanup', 'version-cleanup'].includes(currentRequest.kind) ? 'Confirming removal before reporting success.' : 'Confirming actual versions before reporting success.';
@@ -345,7 +332,7 @@ window.receiveUpdate = function (event) {
       break;
     case 'refreshingInventory':
       setUpdateMode('refreshingInventory');
-      $('operation-phase').textContent = 'PACKAGE OPERATION FINISHED';
+      $('operation-heading').textContent = 'PACKAGE OPERATION FINISHED';
       $('operation-title').textContent = 'Refreshing inventory…';
       $('operation-copy').hidden = true;
       $('processed').hidden = true;
@@ -405,7 +392,7 @@ window.receiveUpdate = function (event) {
       break;
     case 'reopeningForQuit':
       if ($('notice').open && $('notice').dataset.kind === 'update-quit') $('notice').close();
-      $('operation-phase').textContent = 'UPDATE FINISHED';
+      $('operation-heading').textContent = 'UPDATE FINISHED';
       $('operation-title').textContent = 'Reopening updated apps';
       $('operation-copy').hidden = true;
       break;
@@ -414,6 +401,7 @@ window.receiveUpdate = function (event) {
 function reviewCleanup(kind, trigger, recoveryID) {
   if (!recoveryID || packageActionsUnavailable()) return;
   if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
+  $('operation-panel').close();
   submitOperation({ action: operationConfig[kind].prepare, recoveryID },
     operationConfig[kind].checking, { kind, keys: [], recoveryID });
 }
