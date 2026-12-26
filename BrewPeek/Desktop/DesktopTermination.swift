@@ -60,11 +60,15 @@ extension DesktopApp {
     permitClose() ? .terminateNow : .terminateCancel
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    closingLastWindow = true
+    return true
+  }
 
   func applicationWillTerminate(_ notification: Notification) {
     saveWindowFrame()
     terminating = true
+    if !closingLastWindow { stopMenuBar() }
     security.reset()
     inventoryRefresh.cancel()
     security.waitForCommands()

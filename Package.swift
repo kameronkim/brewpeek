@@ -6,15 +6,21 @@ let package = Package(
   platforms: [.macOS(.v12)],
   products: [
     .executable(name: "BrewPeek", targets: ["BrewPeek"]),
+    .executable(name: "BrewPeekHelper", targets: ["BrewPeekHelper"]),
     .executable(name: "BrewPeekAskpass", targets: ["BrewPeekAskpass"]),
   ],
   dependencies: [
     .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
   ],
   targets: [
+    .target(name: "MenuBarKit"),
+    .executableTarget(
+      name: "BrewPeekHelper", dependencies: ["MenuBarKit"],
+      swiftSettings: [.unsafeFlags(["-Osize"], .when(configuration: .release))]
+    ),
     .executableTarget(
       name: "BrewPeek",
-      dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+      dependencies: ["MenuBarKit", .product(name: "Sparkle", package: "Sparkle")],
       path: "BrewPeek",
       exclude: ["Askpass", "Resources", "Web"],
       swiftSettings: [.unsafeFlags(["-Osize"], .when(configuration: .release))],
@@ -22,7 +28,7 @@ let package = Package(
     ),
     .testTarget(
       name: "CoreRegressionTests",
-      dependencies: ["BrewPeek"],
+      dependencies: ["BrewPeek", "MenuBarKit"],
       path: "Tests/CoreRegressionTests",
       resources: [.copy("Fixtures")]
     ),

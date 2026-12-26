@@ -1,4 +1,5 @@
 import Cocoa
+import MenuBarKit
 import WebKit
 
 final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
@@ -19,6 +20,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   }
 
   var terminating = false
+  var closingLastWindow = false
   // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
@@ -53,9 +55,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     cacheKey: { [sparkle] in sparkle.cacheKey }, probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
-    self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("BrewPeek", isDirectory: true)
-      .appendingPathComponent("inventory.json")
+    self.output = output ?? MenuBar.directory.appendingPathComponent("inventory.json")
     super.init()
   }
   weak var notesBridge: PackageNotesBridge?
@@ -70,6 +70,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
     refreshInventory(reusingRecent: true)
+    startMenuBarIfEnabled()
     checkAppVersion(manual: false)
   }
   func installMenu() {
@@ -82,6 +83,10 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       withTitle: NSLocalizedString("Check for Updates…", comment: ""),
       action: #selector(checkForAppUpdates), keyEquivalent: "")
     check.target = self
+    appMenu.addItem(.separator())
+    let keep = appMenu.addItem(withTitle: NSLocalizedString("Keep in Menu Bar", comment: ""),
+      action: #selector(toggleMenuBar), keyEquivalent: "")
+    keep.target = self
     appMenu.addItem(.separator())
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
@@ -155,6 +160,10 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     sendRefreshState()
   }
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(toggleMenuBar) {
+      menuItem.state = menuBar.enabled ? .on : .off
+      return !installingAppUpdate && !auxiliaryBusy
+    }
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
