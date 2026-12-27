@@ -26,6 +26,7 @@ package struct MenuBar {
     }
     // A late write from the last session must not seed a new opt-in.
     unlink(requestURL.path)
+    clearLoginRecovery()
     unlink(directory.appendingPathComponent("menu-updates.json").path)
     if value { try Data().write(to: enabledFile, options: .atomic) }
     notify()

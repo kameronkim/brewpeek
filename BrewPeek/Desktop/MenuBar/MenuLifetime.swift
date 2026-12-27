@@ -35,6 +35,7 @@ final class MenuLifetime {
       if files.enabled { pause = try MenuPause(files: files) }
     } catch { completion(false); return }
 
+    files.clearLoginRecovery()
     stopping = true
     stop()
     let deadline = ProcessInfo.processInfo.systemUptime + 5

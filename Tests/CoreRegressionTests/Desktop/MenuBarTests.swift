@@ -96,6 +96,45 @@ final class MenuBarTests: XCTestCase {
     XCTAssertThrowsError(try LoginItem.system(nil).set(true))
   }
 
+  @MainActor func testExplicitQuitCancelsPendingLoginRecoveryWithoutOptingOut() throws {
+    let workspace = try CoreWorkspace()
+    let app = DesktopApp(output: workspace.url("inventory.json"))
+    let files = app.menuBar
+    try files.setEnabled(true)
+    try files.requestLoginRecovery()
+    XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateNow)
+    XCTAssertFalse(files.clearLoginRecovery())
+    XCTAssertTrue(files.enabled)
+
+    try files.requestLoginRecovery()
+    XCTAssertTrue(files.clearLoginRecovery())
+    XCTAssertFalse(files.clearLoginRecovery())
+  }
+
+  func testUnwritableCheckKeepsAnInMemoryDeadlineUntilNewDataArrives() throws {
+    let workspace = try CoreWorkspace()
+    let menu = MenuBar(directory: workspace.root)
+    try menu.setEnabled(true)
+    let blocked = workspace.url("menu-updates.json")
+    try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+    let now = Date()
+    var schedule = PackageCheckSchedule()
+    schedule.receive(PackageCheck(checkedAt: now.addingTimeInterval(-22000), count: 3))
+    menu.markFailed(now: now)
+    schedule.receive(menu.read(), fallback: .failed, now: now)
+    schedule.receive(menu.read()) // a late notification must not discard the in-memory failure
+    XCTAssertEqual(schedule.result.count, 3)
+    XCTAssertEqual(schedule.result.nextCheck(now: now), now.addingTimeInterval(1800))
+
+    try FileManager.default.removeItem(at: blocked)
+    let recovered = PackageCheck(checkedAt: now, count: 0)
+    try menu.save(recovered)
+    schedule.receive(menu.read(), fallback: .failed, now: now)
+    XCTAssertEqual(schedule.result, recovered)
+    schedule.receive(menu.read(), fallback: .busy, now: now)
+    XCTAssertEqual(schedule.deferredUntil, now.addingTimeInterval(300))
+  }
+
   func testDeadlinesAndSingleUseForegroundRequests() throws {
     let now = Date()
     var check = PackageCheck(checkedAt: now, count: 1)

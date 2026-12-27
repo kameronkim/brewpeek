@@ -41,6 +41,35 @@ package struct PackageCheck: Codable, Equatable {
   }
 }
 
+/// Compare notifications with the last disk value, not with a failure held only in memory.
+package struct PackageCheckSchedule {
+  package enum Fallback { case none, busy, failed }
+
+  package private(set) var stored = PackageCheck()
+  package private(set) var result = PackageCheck()
+  package private(set) var deferredUntil: Date?
+
+  package init() {}
+
+  package mutating func receive(_ check: PackageCheck, fallback: Fallback = .none, now: Date = Date()) {
+    if check != stored {
+      stored = check
+      deferredUntil = nil
+      if check != PackageCheck() {
+        result = check
+        return
+      }
+    }
+    switch fallback {
+    case .none: break
+    case .busy: deferredUntil = now.addingTimeInterval(PackageCheck.deferBusy)
+    case .failed:
+      deferredUntil = nil
+      result.failedAt = now
+    }
+  }
+}
+
 extension MenuBar {
   private var result: URL { directory.appendingPathComponent("menu-updates.json") }
 

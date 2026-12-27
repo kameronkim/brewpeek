@@ -35,6 +35,16 @@ extension MenuBar {
   package static let requested = Notification.Name("com.kameronkim.brewpeek.menu.check")
   var requestURL: URL { directory.appendingPathComponent("menu-check-request") }
 
+  private var recoveryURL: URL { directory.appendingPathComponent("menu-login-recovery") }
+
+  // Only the helper initiating login-off can grant a single restart. Explicit Quit revokes it.
+  package func requestLoginRecovery() throws {
+    try Data().write(to: recoveryURL, options: .atomic)
+  }
+
+  @discardableResult
+  package func clearLoginRecovery() -> Bool { unlink(recoveryURL.path) == 0 }
+
   package func requestCheck() throws {
     guard enabled else { return }
     try Data().write(to: requestURL, options: .atomic)

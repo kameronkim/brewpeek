@@ -8,12 +8,12 @@ final class PackageMonitor: NSObject {
   private var timer: Timer?
   private var worker: Process?
   private var waitingForApp = false
-  private var retryAfter: Date?
+  private var state = PackageCheckSchedule()
   private var stopping = false
   var didChange: (() -> Void)?
   var checking: Bool { worker != nil || waitingForApp }
-  var postponed: Bool { retryAfter != nil }
-  private(set) var result = PackageCheck()
+  var postponed: Bool { !checking && state.deferredUntil != nil }
+  var result: PackageCheck { state.result }
 
   init(files: MenuBar, bundle: MenuBundle) {
     self.files = files
@@ -25,14 +25,18 @@ final class PackageMonitor: NSObject {
       name: .NSSystemClockDidChange, object: nil)
   }
 
-  func readResult() {
-    guard !stopping else { return }
-    let previous = result
-    result = files.read()
-    if waitingForApp {
-      waitingForApp = false
-      retryAfter = previous == result ? Date().addingTimeInterval(PackageCheck.deferBusy) : nil
-    } else if previous != result { retryAfter = nil }
+  func readResult(storageFailure: Bool = false) {
+    // The worker may notify before its exit callback. Consume that result only once, at exit.
+    guard !stopping, worker == nil else { return }
+    let fallback: PackageCheckSchedule.Fallback
+    if waitingForApp { fallback = storageFailure ? .failed : .busy }
+    else { fallback = .none }
+    waitingForApp = false
+    receive(files.read(), fallback: fallback)
+  }
+
+  private func receive(_ check: PackageCheck, fallback: PackageCheckSchedule.Fallback) {
+    state.receive(check, fallback: fallback)
     didChange?()
     reschedule()
   }
@@ -40,7 +44,7 @@ final class PackageMonitor: NSObject {
   @objc private func reschedule() {
     guard !stopping, !checking else { return }
     guard files.canLaunch else { NSApp.terminate(nil); return }
-    let due = result.nextCheck(now: Date(), deferredUntil: retryAfter)
+    let due = result.nextCheck(now: Date(), deferredUntil: state.deferredUntil)
     schedule(at: due) { $0.check() }
   }
 
@@ -58,7 +62,6 @@ final class PackageMonitor: NSObject {
     guard !checking, !stopping else { return }
     guard files.canLaunch else { NSApp.terminate(nil); return }
     timer?.invalidate()
-    retryAfter = nil
     do {
       if bundle.runningApp != nil {
         waitingForApp = true
@@ -66,8 +69,8 @@ final class PackageMonitor: NSObject {
         try files.requestCheck()
       } else {
         let process = MenuCommand.check.process(in: bundle)
-        process.terminationHandler = { [weak self, result] task in
-          DispatchQueue.main.async { self?.finished(task, startingWith: result) }
+        process.terminationHandler = { [weak self] task in
+          DispatchQueue.main.async { self?.finished(task) }
         }
         try process.run()
         worker = process
@@ -75,23 +78,27 @@ final class PackageMonitor: NSObject {
       didChange?()
     } catch {
       waitingForApp = false
-      retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-      files.markFailed()
-      readResult()
+      failed()
     }
   }
 
-  private func finished(_ task: Process, startingWith initial: PackageCheck) {
+  private func failed() {
+    files.markFailed()
+    receive(files.read(), fallback: .failed)
+  }
+
+  private func finished(_ task: Process) {
     guard worker === task else { return }
     worker = nil
     if stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
-    if task.terminationStatus != 0, files.read() == initial {
-      retryAfter = Date().addingTimeInterval(PackageCheck.deferBusy)
-      if task.terminationReason != .exit || task.terminationStatus != MenuCommand.deferred {
-        files.markFailed()
-      }
+    let deferred = task.terminationReason == .exit && task.terminationStatus == MenuCommand.deferred
+    let saved = files.read()
+    if !deferred, task.terminationStatus != 0, saved == state.stored {
+      failed()
+    } else {
+      // Even a successful command can fail to persist its result.
+      receive(saved, fallback: deferred ? .busy : .failed)
     }
-    readResult()
   }
 
   func stop() -> NSApplication.TerminateReply {

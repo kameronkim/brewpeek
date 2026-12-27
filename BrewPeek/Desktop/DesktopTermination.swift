@@ -62,6 +62,7 @@ extension DesktopApp {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard permitClose() else { return .terminateCancel }
+    if !closingLastWindow { menuBar.clearLoginRecovery() }
     guard !terminating, !closingLastWindow, menuLifetime.running else { return .terminateNow }
     menuLifetime.suspend { stopped in
       DispatchQueue.main.async {

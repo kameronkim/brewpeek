@@ -39,8 +39,13 @@ final class LoginMenu: NSObject {
     worker.terminationHandler = { [weak self] task in
       DispatchQueue.main.async { self?.finish(task.terminationReason == .exit ? task.terminationStatus : 1) }
     }
-    do { try worker.run() }
-    catch { finish(1) }
+    do {
+      if request == .loginOff { try MenuBar().requestLoginRecovery() }
+      try worker.run()
+    } catch {
+      if request == .loginOff { MenuBar().clearLoginRecovery() }
+      finish(1)
+    }
   }
 
   private func finish(_ result: Int32) {

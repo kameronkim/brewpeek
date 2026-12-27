@@ -53,7 +53,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     _ = action("Quit BrewPeek", #selector(quit))
     item.menu = menu
     monitor.didChange = { [weak self] in self?.updateMenu() }
-    syncState()
+    syncState(nil)
   }
 
   func menuWillOpen(_ menu: NSMenu) {
@@ -104,9 +104,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     monitor.stop()
   }
 
-  @objc private func syncState() {
+  @objc private func syncState(_ notification: Notification?) {
     guard files.enabled else { NSApp.terminate(nil); return }
-    monitor.readResult()
+    monitor.readResult(storageFailure: notification?.userInfo?["storageFailure"] as? Bool == true)
   }
 
   @objc private func openApp() {
@@ -121,6 +121,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func quit() {
     // The main app owns queue confirmation and active-operation safeguards.
     if let app = bundle.runningApp { _ = app.terminate() }
-    else { NSApp.terminate(nil) }
+    else {
+      files.clearLoginRecovery()
+      NSApp.terminate(nil)
+    }
   }
 }

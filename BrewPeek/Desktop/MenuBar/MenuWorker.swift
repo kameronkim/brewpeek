@@ -18,7 +18,10 @@ enum MenuWorker {
         try login.set(command == .loginOn)
         if command == .loginOff { ensureMenuAfterUnregister(bundle) }
         return login.status().rawValue
-      } catch { return 1 }
+      } catch {
+        if command == .loginOff { MenuBar().clearLoginRecovery() }
+        return 1
+      }
     }
   }
 
@@ -28,7 +31,8 @@ enum MenuWorker {
     while bundle.runningHelper != nil && Date() < deadline {
       RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
-    guard MenuBar().canLaunch, bundle.runningHelper == nil else { return }
+    let menu = MenuBar()
+    guard menu.clearLoginRecovery(), menu.canLaunch, bundle.runningHelper == nil else { return }
     var finished = false
     bundle.open(bundle.helper, activate: false) { _ in finished = true }
     let timeout = Date().addingTimeInterval(5)
