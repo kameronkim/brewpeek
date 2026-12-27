@@ -302,18 +302,27 @@ $('search').addEventListener('input', (event) => {
     applySearch();
   }
 });
-$('category').addEventListener('change', (event) => {
-  resetListPosition();
-  state.category = event.target.value;
-  render();
-});
-$('package-type').onchange = () => {
-  state.type = $('package-type').value;
-  resetListPosition();
-  render();
+// Native select changes have no click count. Preserve focus for keyboard adjustments.
+for (const control of [$('category'), $('package-type'), $('sort')]) {
+  let pointer = false;
+  control.onpointerdown = () => { pointer = true; };
+  control.onkeydown = control.onblur = () => { pointer = false; };
+  control.onchange = () => {
+    const returnToList = pointer;
+    pointer = false;
+    if (control === $('sort')) sortBy(control.value, control);
+    else {
+      state[control === $('category') ? 'category' : 'type'] = control.value;
+      resetListPosition();
+      render();
+    }
+    if (returnToList) focusPackageList();
+  };
+}
+$('direction').onclick = event => {
+  sortBy(state.sort, $('direction'));
+  if (event.detail) focusPackageList();
 };
-$('sort').onchange = () => sortBy($('sort').value, $('sort'));
-$('direction').onclick = () => sortBy(state.sort, $('direction'));
 $('packages').addEventListener('click', (event) => {
   const reveal = event.target.closest('[data-reveal]');
   if (reveal) {
@@ -326,12 +335,14 @@ $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();
-    $('scope-toggle').focus({ preventScroll: true });
+    if (event.detail) focusPackageList();
+    else $('scope-toggle').focus({ preventScroll: true });
     return;
   }
   const sorting = event.target.closest('[data-sort]');
   if (sorting) {
     sortBy(sorting.dataset.sort, sorting);
+    if (event.detail) focusPackageList();
     return;
   }
   const tr = event.target.closest('.package-row');

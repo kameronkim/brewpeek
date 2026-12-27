@@ -1,36 +1,3 @@
-let pendingCancelFocus = null;
-
-function lockBackground() {
-  if (popupScroll) return;
-  popupReturnFocus ||= captureInventoryFocus();
-  popupScroll = { x: scrollX, y: scrollY };
-  document.documentElement.classList.add('modal-open');
-  document.body.classList.add('modal-open');
-}
-function unlockBackground() {
-  if (!popupScroll || document.querySelector('dialog[open]')) return;
-  const saved = popupScroll;
-  popupScroll = null;
-  document.documentElement.classList.remove('modal-open');
-  document.body.classList.remove('modal-open');
-  restoreInventoryFocus(popupReturnFocus);
-  scrollTo(saved.x, saved.y);
-  if (updateMode === 'cancelling' && popupReturnFocus) {
-    pendingCancelFocus = { origin: popupReturnFocus, interim: document.activeElement };
-  }
-  popupReturnFocus = null;
-}
-function restoreCancelledFocus() {
-  if (!pendingCancelFocus) return;
-  const { origin, interim } = pendingCancelFocus;
-  pendingCancelFocus = null;
-  // Preparation can finish after the dialog closes. Respect any new user focus.
-  if (!document.querySelector('dialog[open]') && document.activeElement === interim)
-    restoreInventoryFocus(origin);
-}
-for (const dialog of document.querySelectorAll('dialog')) {
-  dialog.addEventListener('close', unlockBackground);
-}
 function showNotice(title, copy, command = '', kind = 'info') {
   // Native close prevention can arrive while the confirmation is open.
   $('notice').dataset.kind = kind;
@@ -41,7 +8,6 @@ function showNotice(title, copy, command = '', kind = 'info') {
   $('notice-reopen-option').hidden = true;
   $('schedule-quit').hidden = kind !== 'update-quit';
   $('notice-ok').textContent = kind === 'update-quit' ? 'Keep open' : 'OK';
-  lockBackground();
   if (!$('notice').open) $('notice').showModal();
 }
 $('notice-ok').onclick = () => {
@@ -91,8 +57,10 @@ function setConfirmState(mode) {
   $('retry-plan').hidden = mode !== 'check-failed' || !canRetryPlan();
   $('cancel').disabled = false;
   $('cancel').textContent = mode === 'check-failed' ? 'Close' : 'Cancel';
-  lockBackground();
-  if (!$('confirm').open) $('confirm').showModal();
+  if (!$('confirm').open) {
+    focusPackageList();
+    $('confirm').showModal();
+  }
 }
 function showChecking(message) {
   setUpdateMode('checking');
@@ -135,8 +103,7 @@ function showCheckError({
     $('confirm-copy').textContent = 'Review the details and try again.';
     $('confirm-error').innerHTML = `<pre>${esc(message)}</pre>`;
   }
-  const retry = $('retry-plan');
-  (retry.hidden ? $('cancel') : retry).focus({ preventScroll: true });
+  $('confirm-title').focus({ preventScroll: true });
 }
 function showPlan(plan, changed) {
   currentRequest.retryToken = null;
@@ -175,6 +142,7 @@ function showPlan(plan, changed) {
     headers[0].textContent = 'Name'; headers[1].textContent = 'Version'; headers[2].hidden = true;
     confirmColumns[0].style.width = '40%'; confirmColumns[1].style.width = '60%'; confirmColumns[2].hidden = true;
     $('confirm-list').innerHTML = plan.packages.map(p => `<tr><td>${p.removable ? `<label class="version-choice"><input type="checkbox" data-remove-version="${esc(p.version)}">${esc(p.name)}</label>` : `${esc(p.name)}<small class="dependency-note">${esc(p.reason)}</small>`}</td><td>${esc(p.version)}</td></tr>`).join('');
+    $('confirm-list').querySelector('input')?.closest('tr').classList.add('keyboard-row');
     $('start').disabled = true;
     $('confirm-list').onchange = () => { $('start').disabled = !$('confirm-list').querySelector('[data-remove-version]:checked'); };
     document.querySelector('.confirm-scroll').scrollTop = 0;
@@ -195,20 +163,26 @@ function showPlan(plan, changed) {
     $('confirm-title').focus({ preventScroll: true });
     return;
   }
+  const updating = currentRequest.kind === 'update';
+  const additional = updating ? plan.packages.length - plan.selectedCount : 0;
+  const changes = additional > 0 ? `${additional} additional ${additional === 1 ? 'change' : 'changes'} included.` : '';
+  if (updating) confirmHeaders[0].textContent = 'Package';
   $('confirm-title').textContent =
     currentRequest.kind === 'uninstall'
       ? `Uninstall ${plan.packages[0].name}?`
       : plan.selectedCount === 1 ? 'Update package?' : `Update ${plan.selectedCount} packages?`;
   $('confirm-copy').textContent =
     (changed ? 'The plan changed. Review it before continuing. ' : '') +
-    (currentRequest.kind === 'uninstall' ? `Homebrew will uninstall this ${plan.packages[0].type === 'cask' ? 'Cask' : 'Formula'}${plan.packages.length > 1 ? ` and remove ${plan.packages.length - 1} unused ${plan.packages.length === 2 ? 'dependency' : 'dependencies'}` : ''}. ${plan.packages[0].type === 'formula' && plan.packages[0].installedVersions?.length > 1 ? 'All installed versions of this Formula will be removed. ' : ''}Shared and directly installed dependencies are kept.` : `${plan.selectedCount} selected · ${plan.packages.length - plan.selectedCount} additional changes.`) +
+    (currentRequest.kind === 'uninstall' ? `Homebrew will uninstall this ${plan.packages[0].type === 'cask' ? 'Cask' : 'Formula'}${plan.packages.length > 1 ? ` and remove ${plan.packages.length - 1} unused ${plan.packages.length === 2 ? 'dependency' : 'dependencies'}` : ''}. ${plan.packages[0].type === 'formula' && plan.packages[0].installedVersions?.length > 1 ? 'All installed versions of this Formula will be removed. ' : ''}Shared and directly installed dependencies are kept.` : changes) +
     (plan.excluded?.length ? ` Homebrew excluded: ${plan.excluded.join(', ')}.` : '');
   const notes = operationPackageNotes(plan.packages);
   $('confirm-list').innerHTML = plan.packages
-    .map(
-      (p) =>
-        `<tr><td>${esc(p.name)}<small class="dependency-note">${esc(notes.get(p.id))}</small>${confirmationNote(p.id)}</td><td>${p.action === 'install' ? 'Not installed' : esc(p.version)}</td><td>${esc(p.availableVersion)}</td></tr>`
-    )
+    .map(p => {
+      const note = notes.get(p.id);
+      const showNote = note && (!updating || additional > 0 || note !== 'Selected');
+      const detail = showNote ? `<small class="dependency-note">${esc(note)}</small>` : '';
+      return `<tr><td>${esc(p.name)}${detail}${confirmationNote(p.id)}</td><td>${p.action === 'install' ? 'Not installed' : esc(p.version)}</td><td>${esc(p.availableVersion)}</td></tr>`;
+    })
     .join('');
   document.querySelector('.confirm-scroll').scrollTop = 0;
 }
@@ -217,25 +191,7 @@ $('confirm').addEventListener('close', () => {
   $('confirm-list').replaceChildren();
   $('confirm-error').replaceChildren();
 });
-$('confirm').addEventListener('keydown', (event) => {
-  if (updateMode !== 'confirming' || event.altKey || event.ctrlKey || event.isComposing) return;
-  if (event.metaKey) {
-    if (event.key === 'Enter' && !event.shiftKey && currentRequest.kind === 'update') {
-      event.preventDefault();
-      if (!event.repeat) $('start').click();
-    }
-    return;
-  }
-  const list = document.querySelector('.confirm-scroll');
-  const positions = {
-    ArrowDown: list.scrollTop + 40,
-    ArrowUp: list.scrollTop - 40,
-    PageDown: list.scrollTop + list.clientHeight,
-    PageUp: list.scrollTop - list.clientHeight,
-    Home: 0,
-    End: list.scrollHeight
-  };
-  if (!(event.key in positions)) return;
-  event.preventDefault();
-  list.scrollTop = positions[event.key];
+$('confirm-list').addEventListener('change', event => {
+  if (event.target.matches('[data-remove-version]'))
+    markDialogRow($('confirm-list'), event.target.closest('tr'));
 });

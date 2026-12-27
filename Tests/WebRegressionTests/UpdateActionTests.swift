@@ -79,12 +79,14 @@ final class UpdateActionTests: XCTestCase {
         assert($('operation').textContent.includes(row.message) && !$('operation').querySelector('.issues button'),
           operation+' keeps the error without a row action');
         document.querySelector('.package-button').click();
-        inspector.querySelector('[data-'+operation+']').click();
+        if (versions) pressKey('v');
+        else if (operation==='uninstall') pressKey('Backspace',{metaKey:true});
+        else pressKey('Enter');
         assert(updateMode==='checking', 'Start again from inventory');
         receiveUpdate({kind:'error',requestID:currentRequest.id,message:'Check failed'});
         assert($('retry-plan').hidden === (operation !== 'update'), 'Only update preparation can retry here');
         $('cancel').click();
-        await waitFor(()=>!popupScroll);
+        await waitFor(()=>!document.querySelector('dialog[open]'));
       }
       return true;
       """)
@@ -103,14 +105,19 @@ final class UpdateActionTests: XCTestCase {
       offer(['Sample'],true);
       assert($('notice').open && $('notice-reopen').checked, 'Default checked');
       assert($('notice-reopen-label').textContent==='Reopen Sample before quitting', 'One named app');
-      assert(document.activeElement===$('notice-ok'), 'Keep open receives focus');
-      $('notice-reopen').click();
+      assert(document.activeElement===$('notice-title'), 'The quit notice opens without selecting an action');
+      pressKey(' ');
       offer(['Sample'],true);
       assert(!$('notice-reopen').checked, 'Repeated close preserves draft');
-      $('schedule-quit').click();
+      pressKey('Enter',{metaKey:true});
       receiveUpdate({kind:'quitScheduled',requestID:'current',scheduled:true});
       assert(!$('notice').open && !$('quit-status').hidden,'Reservation is visible');
-      $('quit-status').querySelector('button').click();
+      $('operation-view').click();
+      pressKey('ArrowDown');
+      assert(document.activeElement===$('operation-heading') && document.querySelector('#quit-status .keyboard-row'),
+        'Progress selects the action without moving focus');
+      pressKey('Enter');
+      $('operation-panel').close();
       receiveUpdate({kind:'quitScheduled',requestID:'current',scheduled:false});
       assert($('quit-status').hidden && updateMode==='running','Only the reservation was cancelled');
       offer(['Photo','Video'],false);
@@ -178,7 +185,9 @@ final class UpdateActionTests: XCTestCase {
       receiveUpdate({kind:'checking'});
       receiveUpdate({kind:'error',requestID:currentRequest.id,runningApps:['Example'],retryUpdateToken:'approved',quitToken:'first'});
       assert(!$('quit-update-apps').hidden && $('quit-update-apps').textContent==='Quit app','Single app quit request visible');
-      $('quit-update-apps').dispatchEvent(new MouseEvent('click',{detail:1})); return true;
+      assert(!pressKey('q',{metaKey:true}) && !pressKey('r',{metaKey:true}), 'App shortcuts pass through');
+      pressKey('q',{repeat:true});
+      pressKey('q'); return true;
       """)
     let quit = try page.nextMessage("quitUpdateApps")
     XCTAssertEqual(quit["token"] as? String, "approved")
@@ -203,7 +212,7 @@ final class UpdateActionTests: XCTestCase {
       restoreUpdateState([{kind:'checking',operation:'update'},{...response,retryKeys:['cask:example']}]);
       assert($('quit-update-apps').disabled && $('quit-update-apps').hidden,'No duplicate quit request');
       assert(updateMode==='check-failed','Quit request does not start update');
-      $('retry-plan').click(); return true;
+      pressKey('r'); return true;
       """)
     XCTAssertEqual(try page.nextMessage("start")["token"] as? String, "approved")
     try page.run("receiveUpdate({kind:'error',message:'Cannot check'}); $('retry-plan').click(); return true;")

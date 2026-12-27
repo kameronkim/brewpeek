@@ -177,7 +177,7 @@ final class QueuedUpdateTests: XCTestCase {
       assert(!$('retry-plan').disabled && !$('retry-plan').hidden,'Queued preparation permits retry');
       $('cancel').click();
       assert($('queue-list').querySelectorAll('[data-dequeue]').length===2 && !$('queue-review').disabled,'Cancel retains the pending selection');
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       document.querySelectorAll('.package-row [data-dequeue]').forEach(button=>button.click());
       return true;
       """, arguments: ["inventory": inventory, "ids": ids])

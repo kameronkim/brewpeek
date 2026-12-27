@@ -85,7 +85,12 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (pickedUpdates && event.key === 'Escape' && source !== $('search') && !source.matches?.('select')) {
+  if (event.key === 'Escape' && source.closest?.('.filters, [data-sort]')) {
+    event.preventDefault();
+    focusPackageList();
+    return;
+  }
+  if (isPickingUpdates() && event.key === 'Escape' && source !== $('search')) {
     event.preventDefault();
     setUpdateSelection(false);
     return;
@@ -95,7 +100,22 @@ document.addEventListener('keydown', event => {
     if (source.value) {
       source.value = '';
       source.dispatchEvent(new Event('input'));
-    } else $('packages').focus({ preventScroll: true });
+    } else focusPackageList();
+    return;
+  }
+  if (source === $('search') && !event.shiftKey && ['ArrowDown', 'Enter'].includes(event.key)) {
+    event.preventDefault();
+    if (pendingSearch) applySearch();
+    const first = $('package-list').querySelector('.package-row');
+    if (!first || event.repeat) return;
+    cancelPendingPosition();
+    selectPackageRow(first);
+    packageScroller.scrollTop = 0;
+    focusPackageList();
+    if (event.key === 'Enter') {
+      if (isPickingUpdates()) toggleUpdate(first);
+      else openPackage(selectedPackageID);
+    }
     return;
   }
   const moving = ['PageDown', 'PageUp', 'ArrowUp', 'ArrowDown'].includes(event.key);

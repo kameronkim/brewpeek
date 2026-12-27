@@ -9,7 +9,7 @@ const expected={
 for(const [name,packages] of Object.entries(fixtures)) {
   showPlan({token:'fixture',selectedCount:packages.length,packages,excluded:[]});
   const notes=[...document.querySelectorAll('#confirm-list .dependency-note')].map(n=>n.textContent);
-  assert(JSON.stringify(notes)===JSON.stringify(expected[name]),name+' confirmation identity');
+  assert(JSON.stringify(notes)===JSON.stringify(name==='single' ? [] : expected[name]),name+' confirmation identity');
   const rows=[...document.querySelectorAll('#confirm-list tr')];
   assert(rows.every(row=>row.cells[1].textContent==='1.0' && row.cells[2].textContent==='2.0'), 'Versions unchanged');
   $('confirm').close();

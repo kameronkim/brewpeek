@@ -1,4 +1,3 @@
-let popupScroll = null;
 // Keep one cursor per view. Package IDs include type and Tap, unlike display names.
 const readingPositions = new Map();
 let selectedPackageID = null;

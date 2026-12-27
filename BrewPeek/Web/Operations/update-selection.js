@@ -37,13 +37,17 @@ function pickVisible(checked) {
   focusPackageList();
 }
 
-window.selectVisibleUpdates = function () {
-  if (!pickedUpdates || document.querySelector('dialog[open]') ||
+window.selectPackageItems = function () {
+  return selectAllVersions() || selectVisibleUpdates();
+};
+
+function selectVisibleUpdates() {
+  if (!isPickingUpdates() || document.querySelector('dialog[open]') ||
       document.activeElement.matches('input:not([type=checkbox]), textarea, [contenteditable]')) return false;
   if (pendingSearch) applySearch();
   pickVisible(true);
   return true;
-};
+}
 
 function syncUpdateSelection() {
   selectUpdates.hidden = state.filter !== 'updates';

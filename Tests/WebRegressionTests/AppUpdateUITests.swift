@@ -229,8 +229,8 @@ final class AppUpdateUITests: XCTestCase {
       assert(state.sort === 'version' && state.direction === 'desc', 'Sort');
       assert(inspector.open && inspector.dataset.key === saved.expanded[0], 'Details reopen on the same package');
       inspector.close();
-      await waitFor(() => !popupScroll);
-      assert(saved.y > 0 && Math.abs(scrollY - saved.y) <= 1, 'Reading position');
+      await waitFor(() => !document.querySelector('dialog[open]'));
+      assert(saved.y > 0 && Math.abs(packageScroller.scrollTop - saved.y) <= 1, 'Reading position');
       $('search').value = '';
       $('search').dispatchEvent(new Event('input'));
       setInventory(data, {relaunchView:saved});
@@ -258,6 +258,8 @@ final class AppUpdateUITests: XCTestCase {
         if (scenario==='searchArrow') {
           $('search').focus({preventScroll:true});
           $('search').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          assert(selectedPackageID==='formula:tool0','Enter the partial results at the first package');
+          $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
           assert(selectedPackageID==='formula:tool1','Navigate the partial search results');
         }
         if (scenario==='modifier' || scenario==='page') {
@@ -281,7 +283,7 @@ final class AppUpdateUITests: XCTestCase {
         }
         const target = document.querySelector('[data-key="formula:tool50"]');
         if (scenario==='searchArrow') {
-          assert(selectedPackageID==='formula:tool1' && scrollY===0,'Late notes respect navigation from search');
+          assert(selectedPackageID==='formula:tool1' && packageScroller.scrollTop===0,'Late notes respect navigation from search');
           return true;
         }
         assert(target.classList.contains('selected') === !['scroll','page'].includes(scenario),

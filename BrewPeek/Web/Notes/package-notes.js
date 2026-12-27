@@ -59,8 +59,7 @@ function packageNoteFields(p) {
   } else if (notesLoadFailed) {
     content = 'Could not load notes. <button class="subtle-btn" data-note-action="retry">Retry</button>';
   } else if (notesReady) {
-    content = (note ? `<p class="note-value">${esc(note)}</p>` : '') +
-      `<button class="subtle-btn" data-note-action="edit">${note ? 'Edit note' : 'Add note'} <kbd>N</kbd></button>`;
+    content = note ? `<p class="note-value">${esc(note)}</p>` : former.length ? '' : '—';
   } else {
     return '';
   }
@@ -168,7 +167,7 @@ function noteShortcut(event) {
 }
 
 function editCurrentNote() {
-  inspector.querySelector('[data-note-action="edit"]')?.click();
+  inspector.querySelector('[data-note-action=edit]:not([hidden])')?.click();
   inspector.querySelector('.note-editor')?.focus();
 }
 
@@ -217,6 +216,7 @@ inspector.addEventListener('click', async event => {
   }
   if (draft?.saving) return;
   if (action === 'edit') {
+    if (draft || button.hidden) return;
     noteDrafts.set(id, {text: singleLineNote(packageNotes.get(id) || ''), saving: false});
     refreshNoteEditor(id);
     selectNoteControl(id, 'input');
@@ -227,7 +227,7 @@ inspector.addEventListener('click', async event => {
     noteDrafts.delete(id);
     backUpRelaunchDrafts();
     refreshNoteEditor(id);
-    selectNoteControl(id, 'edit');
+    $('package-title').focus({ preventScroll: true });
     return;
   }
   draft.saving = true;
@@ -239,10 +239,12 @@ inspector.addEventListener('click', async event => {
     draft.error = 'Could not save the note. ' + String(error.message || error);
     draft.saving = false;
   }
-  const wasSavingHere = document.activeElement?.dataset.noteAction === 'save' &&
-    inspector.open && inspector.dataset.key === id;
+  const wasSavingHere = inspector.open && inspector.dataset.key === id &&
+    ['input', 'save'].includes(document.activeElement?.dataset.noteAction);
   refreshPackageNotes(id);
-  if (wasSavingHere) selectNoteControl(id, draft.error ? 'input' : 'edit');
+  if (!wasSavingHere || !inspector.open || inspector.dataset.key !== id) return;
+  if (draft.error) selectNoteControl(id, 'input');
+  else $('package-title').focus({ preventScroll: true });
 });
 
 loadPackageNotes();

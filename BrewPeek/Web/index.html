@@ -122,6 +122,10 @@
         <dialog id="package-detail" aria-labelledby="package-title">
           <div class="dialog-heading">
             <h2 id="package-title" tabindex="-1" autofocus></h2>
+            <div class="quick-actions">
+              <button data-note-action="edit" hidden><span></span> <kbd>N</kbd></button>
+              <button id="detail-finder" hidden>Finder <kbd>F</kbd></button>
+            </div>
             <button class="close" aria-label="Close package details">×</button>
           </div>
           <div id="package-fields"></div>
@@ -132,7 +136,7 @@
     </main>
     <dialog id="environment" aria-labelledby="environment-title">
       <div class="dialog-heading">
-        <h2 id="environment-title">Environment</h2>
+        <h2 id="environment-title" tabindex="-1" autofocus>Environment</h2>
         <button class="close" aria-label="Close environment">×</button>
       </div>
       <dl class="env" id="env"></dl>
@@ -140,25 +144,13 @@
         <h3>Additional taps <span class="count" id="tap-count"></span></h3>
         <div id="taps-list"></div>
       </div>
-      <a
-        id="project-link"
-        href="https://github.com/kameronkim/brewpeek"
-        aria-label="BrewPeek GitHub repository"
-        ><span>GitHub</span
-        ><svg
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M4 12 12 4M4 4h8v8" /></svg></a>
+      <div class="project-links">
+        <a id="project-link" href="https://github.com/kameronkim/brewpeek" aria-label="BrewPeek GitHub repository"><span>GitHub</span></a>
+      </div>
     </dialog>
     <dialog id="operation-panel" aria-labelledby="operation-heading">
       <div class="dialog-heading">
-        <h2 id="operation-heading">Package operation</h2>
+        <h2 id="operation-heading" tabindex="-1" autofocus>Package operation</h2>
         <button class="close" aria-label="Close operation details">×</button>
       </div>
       <div id="operation"></div>
@@ -190,7 +182,7 @@
         </table>
       </div>
       <div class="confirm-bottom">
-        <p>Homebrew may also update related packages.</p>
+        <p hidden></p>
         <div class="dialog-actions">
           <button class="subtle-btn" id="cancel">Cancel</button
           ><button class="subtle-btn" id="quit-update-apps" hidden>Quit app</button
@@ -201,7 +193,7 @@
     </dialog>
     <dialog id="notice" aria-labelledby="notice-title">
       <div class="eyebrow">BREWPEEK</div>
-      <h2 id="notice-title"></h2>
+      <h2 id="notice-title" tabindex="-1" autofocus></h2>
       <p id="notice-copy"></p>
       <pre id="notice-command" hidden></pre>
       <label id="notice-reopen-option" hidden>
@@ -213,7 +205,7 @@
       </div>
     </dialog>
     <dialog id="notes-library" aria-labelledby="notes-title">
-      <h2 id="notes-title">Package Notes</h2>
+      <h2 id="notes-title" tabindex="-1">Package Notes</h2>
       <label class="searchbox">
         <span class="search-symbol" aria-hidden="true">⌕</span>
         <input id="notes-search" type="search" aria-label="Search package names and notes" placeholder="Search notes…" autofocus>
@@ -237,5 +229,6 @@
     <script src="Operations/operation-dialog.js"></script>
     <script src="Notes/notes-library.js"></script>
     <script src="Notes/package-notes.js"></script>
+    <script src="dialog-navigation.js"></script>
   </body>
 </html>

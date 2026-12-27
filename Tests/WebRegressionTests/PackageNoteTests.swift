@@ -116,6 +116,7 @@ final class PackageNoteTests: XCTestCase {
       keypress('Enter',{shiftKey:true});
       assert(input.isConnected && !input.readOnly, 'Ignore composing and modified Enter');
       keypress('Escape');
+      assert(document.activeElement===$('package-title'),'Cancel returns to the title without highlighting Edit');
       assert(document.querySelector('.note-value').textContent==='one\ntwo', 'Cancel preserves original');
       edit();
       const editor=document.querySelector('.note-editor');
@@ -127,6 +128,9 @@ final class PackageNoteTests: XCTestCase {
       keypress('Enter');
       await Promise.all([...pendingNoteWrites]);
       assert(packageNotes.get(pkg.id)===editor.value, 'Enter saves pasted text');
+      await waitFor(()=>document.activeElement===$('package-title'));
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'n',bubbles:true}));
+      assert(document.activeElement.matches('.note-editor'),'N edits again after saving');
       return true;
       """#)
     XCTAssertEqual(try store.read()["formula:demo"], "메모 \"two\" <clip>")

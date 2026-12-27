@@ -180,7 +180,8 @@ scopeMenu.addEventListener('click', (event) => {
   state.scope = option.dataset.scope;
   closeScopeMenu();
   render();
-  scopeToggle.focus({ preventScroll: true });
+  if (event.detail) focusPackageList();
+  else scopeToggle.focus({ preventScroll: true });
 });
 scopeMenu.addEventListener('keydown', (event) => {
   const options = scopeOptions.filter(option => !option.hidden);

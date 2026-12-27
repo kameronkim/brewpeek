@@ -201,7 +201,11 @@ final class NotesLibraryTests: XCTestCase {
       const wget={id:orphan,type:'formula',name:'wget',version:'1'};
       setInventory({...sample,formulae:[...sample.formulae,wget]});
       assert(!row(orphan).textContent.includes('Not installed') && notesSearch.value==='wget','Reinstall updates badge in place');
-      setInventory(sample);row(orphan).querySelector('[data-action="ask"]').click();
+      setInventory(sample);
+      assert(!pressKey('Backspace',{metaKey:true}), 'Search keeps text editing shortcuts');
+      pressKey('ArrowDown');
+      pressKey('Backspace',{metaKey:true});
+      assert(confirmNoteID===orphan && document.activeElement===$('notes-title'),'Only the highlighted note enters review');
       row(orphan).querySelector('[data-action="cancel"]').click();
       assert(packageNotes.has(orphan) && notesDialog.open,'Cancel keeps the note');
       row(orphan).querySelector('[data-action="ask"]').click();
@@ -215,10 +219,10 @@ final class NotesLibraryTests: XCTestCase {
         """)
     }
     try page.run("""
-      row('formula:wget').querySelector('[data-action="delete"]').click();
+      pressKey('Enter',{metaKey:true});
       await waitFor(() => !packageNotes.has('formula:wget'));
       filterNotes('');assert(notesList.children.length===2,'Only the confirmed note disappears');
-      $('notes-done').click(); await waitFor(() => !popupScroll);
+      $('notes-done').click(); await waitFor(() => !document.querySelector('dialog[open]'));
       assert(document.activeElement===$('search'),'Done returns focus to the inventory');
       return true;
       """)
