@@ -28,8 +28,10 @@ final class InventoryFilterTests: XCTestCase {
       $('category').value='AI';
       $('category').dispatchEvent(new Event('change'));
       const icon=document.querySelector('.package-symbol');
-      assert(labels().join()==='Cask · AI' && icon.getBoundingClientRect().width===18 &&
-        icon.querySelector('path').getBBox().width>0,'Filter and compact icon agree');
+      const bounds=icon.getBoundingClientRect(), cell=icon.closest('td').getBoundingClientRect();
+      assert(labels().join()==='Cask · AI' && icon.querySelector('path').getBBox().width>0 &&
+        bounds.width>0 && bounds.height>0 && bounds.left>=cell.left && bounds.right<=cell.right &&
+        bounds.top>=cell.top && bounds.bottom<=cell.bottom, 'Filtered icon fits the compact row');
       return true;
       """)
   }
@@ -93,12 +95,12 @@ final class InventoryFilterTests: XCTestCase {
       toggle.click();
       assert(filters.offsetWidth && toggle.getAttribute('aria-expanded')==='true','Show compact filters');
       const trigger=$('scope-toggle'), menu=$('scope-menu');
-      const keydown=(target,key)=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-      trigger.focus(); keydown(trigger,'ArrowDown');
+      trigger.focus();
+      pressKey('ArrowDown');
       assert(!menu.hidden && document.activeElement.dataset.scope==='direct','Menu opens on selected item');
-      keydown(document.activeElement,'ArrowDown');
+      pressKey('ArrowDown');
       assert(document.activeElement.dataset.scope==='leaf','Arrow moves to next option');
-      keydown(document.activeElement,'Escape');
+      pressKey('Escape');
       assert(menu.hidden && document.activeElement===trigger && trigger.textContent==='Direct','Escape preserves selection and focus');
       const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
       assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');

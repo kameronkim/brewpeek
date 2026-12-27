@@ -282,14 +282,14 @@ final class AppUpdateUITests: XCTestCase {
         setInventory(data,{relaunchView:saved});
         if (scenario==='searchArrow') {
           $('search').focus({preventScroll:true});
-          $('search').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          pressKey('ArrowDown');
           assert(selectedPackageID==='formula:tool0','Enter the partial results at the first package');
-          $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          pressKey('ArrowDown');
           assert(selectedPackageID==='formula:tool1','Navigate the partial search results');
         }
         if (scenario==='modifier' || scenario==='page') {
           const key = scenario==='page' ? 'PageDown' : 'Shift';
-          document.body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+          pressKey(key, {}, document.body);
         }
         if (scenario==='scroll') {
           // An empty filtered list fits in the new compact view, so signal the scroll intent.

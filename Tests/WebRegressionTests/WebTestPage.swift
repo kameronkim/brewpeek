@@ -48,9 +48,9 @@ final class WebTestPage {
     try run("""
       if (typeof setInventory !== 'function') throw Error('Inventory page did not load');
       window.assert = (ok, message) => { if (!ok) throw Error(message); };
-      window.pressKey = (key, options = {}) => {
+      window.pressKey = (key, options = {}, target = document.activeElement) => {
         const event = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options});
-        document.activeElement.dispatchEvent(event);
+        target.dispatchEvent(event);
         return event.defaultPrevented;
       };
       window.waitFor = async condition => {

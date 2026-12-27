@@ -33,11 +33,6 @@ final class PackageNavigationTests: XCTestCase {
     packageNotes.set('formula:app3','note');
     setInventory(snapshot);
     setRefreshState('idle');
-    const press=(key,options={},target=document.activeElement)=>{
-      const event = new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options});
-      target.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
 
@@ -67,15 +62,15 @@ final class PackageNavigationTests: XCTestCase {
     let page = try WebTestPage(width: 480, height: 520)
     try page.run(setup + """
       $('search').focus();
-      assert(!press('s') && !press('n'), 'Typing does not trigger shortcuts');
+      assert(!pressKey('s') && !pressKey('n'), 'Typing does not trigger shortcuts');
       $('packages').focus();
-      press('s');
+      pressKey('s');
       assert($('pick-all') && bulk.disabled, 'No fallback to all with empty selection');
-      press(' ');
-      press('ArrowDown');
-      press('Enter');
+      pressKey(' ');
+      pressKey('ArrowDown');
+      pressKey('Enter');
       assert(pickedUpdates.size===2 && !inspector.open, 'Space and Enter toggle in selection mode');
-      press('Escape');
+      pressKey('Escape');
       assert(!$('pick-all') && !bulk.disabled, 'Escape restores ordinary actions');
       $('select-updates').click();
       document.querySelector('.package-row').click();
@@ -83,24 +78,24 @@ final class PackageNavigationTests: XCTestCase {
       search.value='app88';
       search.dispatchEvent(new Event('input'));
       search.focus();
-      assert(!press('a',{metaKey:true}), 'Keep text selection in search');
-      press('Enter');
+      assert(!pressKey('a',{metaKey:true}), 'Keep text selection in search');
+      pressKey('Enter');
       assert(!inspector.open && pickedUpdates.has('formula:app88') && document.activeElement===$('packages'),
         'Search Enter toggles the first match instead of opening details during selection');
       search.focus();
-      press('Enter');
+      pressKey('Enter');
       assert(!pickedUpdates.has('formula:app88') && pickedUpdates.size===1, 'Keep hidden choices on deselect');
       $('packages').focus();
-      press('a',{metaKey:true});
+      pressKey('a',{metaKey:true});
       assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
-      press('Tab');
-      assert(state.filter==='all' && !$('pick-all') && !press('a',{metaKey:true}), 'Library stays independent');
+      pressKey('Tab');
+      assert(state.filter==='all' && !$('pick-all') && !pressKey('a',{metaKey:true}), 'Library stays independent');
       setInventory({...snapshot, formulae:packages.slice(1)});
-      press('Tab',{shiftKey:true});
+      pressKey('Tab',{shiftKey:true});
       assert($('pick-all')?.checked && bulk.textContent.includes('Update 1'), 'Restore filtered selection on return');
       assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
       $('packages').focus();
-      press('Enter',{metaKey:true});
+      pressKey('Enter',{metaKey:true});
       assert(updateMode==='checking', 'Request a plan before any update');
       return true;
       """)
@@ -138,7 +133,7 @@ final class PackageNavigationTests: XCTestCase {
         'Details keeps its package and action after refresh');
       row().querySelector('.package-button').focus();
       selectPackageRow(document.querySelector('.package-row'));
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+      pressKey('Enter');
       assert(inspector.open && inspector.dataset.key==='formula:bbb','Enter follows the focused package');
       inspector.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
@@ -162,26 +157,26 @@ final class PackageNavigationTests: XCTestCase {
       const cursor=()=>document.querySelector('.package-row.selected').getBoundingClientRect();
       assert(Math.abs(cursor().top-top)<2,'Removed cursor stays at the same reading position');
       packageScroller.scrollTop = 0;
-      press('Enter');
+      pressKey('Enter');
       assert(!$('confirm').open && cursor().top<innerHeight,'First Enter only restores a visible cursor');
       document.querySelector('.selected .package-button').focus({preventScroll:true});
       packageScroller.scrollTop = packageScroller.scrollHeight;
-      press(' ');
+      pressKey(' ');
       assert(!inspector.open && cursor().top>0,'Space never opens a hidden package');
       const visible=selected();
-      press(' ');
+      pressKey(' ');
       assert(inspector.open && inspector.dataset.key===visible,'Second Space opens the visible package');
       inspector.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
       currentRequest={id:'active',kind:'update',keys:[packages[2].id]};
       beginProgress({packages:[packages[2]]});
       packageScroller.scrollTop = 0;
-      press('Enter');
+      pressKey('Enter');
       assert(packageScroller.scrollTop===0 && selected()==='formula:app0','Queue action also requires a visible cursor');
       receiveUpdate({kind:'queueChanged',queue:{revision:1,keys:[selected()]}});
       assert(document.querySelector('.selected [data-dequeue]'),'Selected package is queued');
       packageScroller.scrollTop = packageScroller.scrollHeight;
-      press('Enter');
+      pressKey('Enter');
       assert(cursor().top>0,'Dequeue also requires a visible cursor');
       return true;
       """)
@@ -192,54 +187,56 @@ final class PackageNavigationTests: XCTestCase {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
       $('updates-filter').click();
-      assert(press('Tab') && state.filter==='all','Updates to Library');
+      assert(pressKey('Tab') && state.filter==='all','Updates to Library');
       const description = document.querySelector('.selected .description');
       assert(description.offsetHeight && description.textContent==='Example','Compact rows retain the package description');
       assert(!$('library-filter').querySelector('b').offsetWidth && $('updates-filter').querySelector('b').offsetWidth,
         'Only the update count stays visible at compact width');
-      press('PageDown');
+      pressKey('PageDown');
       const position=packageScroller.scrollTop, id=selected();
       assert(scrollY===0 && document.querySelector('header').getBoundingClientRect().right===innerWidth,
         'The header spans the narrow window without a page scrollbar');
       assert(document.querySelector('.package-table thead').getBoundingClientRect().top===packageScroller.getBoundingClientRect().top,
         'Column headings stay above scrolling rows');
       assert(position>0 && id!=='formula:app0','Page down moves both cursor and list');
-      press('Tab');
+      pressKey('Tab');
       assert(state.filter==='notes' && selected()==='formula:app3','Notes show annotated packages');
-      press('Tab');
+      pressKey('Tab');
       assert(state.filter==='updates','Forward wrap');
-      press('Tab',{shiftKey:true});
+      pressKey('Tab',{shiftKey:true});
       assert(state.filter==='notes','Reverse wrap');
-      press('Tab',{shiftKey:true});
+      pressKey('Tab',{shiftKey:true});
       assert(state.filter==='all' && selected()===id && Math.abs(packageScroller.scrollTop-position)<2,'Return to previous position');
-      press('PageUp');
+      pressKey('PageUp');
       assert(selected()==='formula:app0' && packageScroller.scrollTop===0,'Return to first page');
-      press('ArrowDown');
+      pressKey('ArrowDown');
       assert(selected()==='formula:app1','Arrow selects the next visible package');
       const table = document.querySelector('.package-table');
       const width = table.offsetWidth;
-      press(' ');
+      pressKey(' ');
       assert(table.offsetWidth===width,'Opening a dialog preserves the package column widths');
       assert(inspector.open && inspector.dataset.key===selected(),'Space inspects the selected package');
       const initialFocus = document.activeElement;
-      assert(press('Tab') && press('Tab',{shiftKey:true}) && document.activeElement===initialFocus &&
+      assert(pressKey('Tab') && pressKey('Tab',{shiftKey:true}) && document.activeElement===initialFocus &&
         inspector.open && state.filter==='all','Details suppress forward and reverse focus traversal');
       inspector.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
       for(const el of [$('search'),$('category'),$('refresh')]){
         el.focus();
-        assert(!press('Tab',{},el) && state.filter==='all','Controls retain their own Tab behavior');
+        assert(!pressKey('Tab',{},el) && state.filter==='all','Controls retain their own Tab behavior');
       }
       $('packages').focus();
-      assert(!press('Tab',{isComposing:true}) && !press('Tab',{ctrlKey:true}),'IME and system shortcuts');
+      assert(!pressKey('Tab',{isComposing:true}) && !pressKey('Tab',{ctrlKey:true}),'IME and system shortcuts');
+      assert(!pressKey('f',{metaKey:true,isComposing:true}) && document.activeElement===$('packages'),
+        'Search does not interrupt composition');
       setSecurityCheck({status:'succeeded',report:{findings:[{formula:'app3',vulnerabilities:[{id:'fixture'}]}]}},'a',1);
       $('security-filter').click();
-      press('Tab');
+      pressKey('Tab');
       assert(state.filter==='notes','Review is not a fourth tab');
       setInventory({...snapshot,formulae:packages.map(p=>({...p,availableVersion:null}))});
-      press('Tab');
+      pressKey('Tab');
       assert(state.filter==='all' && $('updates-filter').hidden,'Skip empty updates');
-      press('Tab',{shiftKey:true});
+      pressKey('Tab',{shiftKey:true});
       assert(state.filter==='notes','Only two tabs remain');
       return true;
       """)
@@ -291,21 +288,21 @@ final class PackageNavigationTests: XCTestCase {
       search.focus();
       search.value='app8';
       search.dispatchEvent(new Event('input'));
-      press('Enter');
+      pressKey('Enter');
       assert(inspector.dataset.key==='formula:app8' && !$('confirm').open,'Search opens details only');
       inspector.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
       assert(document.activeElement===list,'Closing details resumes list navigation');
-      press('Escape');
-      press('Escape');
+      pressKey('Escape');
+      pressKey('Escape');
       assert(document.activeElement===search && !search.value,'Clear search before returning to list');
-      press('Escape');
+      pressKey('Escape');
       assert(document.activeElement===list,'Exit empty search');
-      press('s');
+      pressKey('s');
       category.focus();
       category.dispatchEvent(new Event('change'));
       assert(document.activeElement===category, 'Keyboard adjustment keeps filter focus');
-      press('Escape');
+      pressKey('Escape');
       assert(document.activeElement===list && $('pick-all'),'Escape leaves filter first');
       category.focus();
       category.dispatchEvent(new Event('pointerdown'));
@@ -314,7 +311,7 @@ final class PackageNavigationTests: XCTestCase {
       $('direction').focus();
       $('direction').dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
       assert(document.activeElement===list,'Pointer sort returns focus to list');
-      press('Escape');
+      pressKey('Escape');
       assert(!$('pick-all'),'Escape now exits selection');
       return true;
       """)
@@ -329,10 +326,10 @@ final class PackageNavigationTests: XCTestCase {
       search.focus();
       search.value = 'app';
       search.dispatchEvent(new Event('input'));
-      assert(press('ArrowDown') && selected()==='formula:app0' && document.activeElement===$('packages'),
+      assert(pressKey('ArrowDown') && selected()==='formula:app0' && document.activeElement===$('packages'),
         'Enter the list on the first match');
-      assert(press('ArrowDown') && selected()==='formula:app1', 'Next arrow moves normally');
-      press('PageDown');
+      assert(pressKey('ArrowDown') && selected()==='formula:app1', 'Next arrow moves normally');
+      pressKey('PageDown');
       const id = selected(), top = packageScroller.scrollTop;
       $('updates-filter').click();
       openPackage(selected());
@@ -341,10 +338,10 @@ final class PackageNavigationTests: XCTestCase {
       inspector.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
       assert(selected()===id && Math.abs(packageScroller.scrollTop-top)<2,'Closing details keeps the restored Library position');
-      assert(!press('Enter',{metaKey:true}) && !$('confirm').open,'Bulk shortcut ignores empty updates');
+      assert(!pressKey('Enter',{metaKey:true}) && !$('confirm').open,'Bulk shortcut ignores empty updates');
       setInventory(snapshot);
       assert(state.filter==='all','Refresh never pulls the reader away from Library');
-      press('Enter',{metaKey:true});
+      pressKey('Enter',{metaKey:true});
       assert(updateMode==='checking','Bulk shortcut only prepares a preview');
       return true;
       """)
@@ -362,12 +359,12 @@ final class PackageNavigationTests: XCTestCase {
       const cursor = () => $('confirm-list').querySelector('.keyboard-row');
       const panel = document.querySelector('.confirm-scroll');
       const first = cursor();
-      press('PageDown');
+      pressKey('PageDown');
       const next = cursor();
       assert(next.sectionRowIndex>1 && next.querySelector('input') &&
         next.offsetTop+next.offsetHeight-first.offsetTop <= panel.clientHeight-panel.querySelector('thead').offsetHeight,
         'Move one viewport through eligible versions, including wrapped rows');
-      press('PageUp');
+      pressKey('PageUp');
       assert(cursor()===first && !$('confirm-list').querySelector(':checked'), 'Page back without selecting');
       return true;
       """)
@@ -380,25 +377,25 @@ final class PackageNavigationTests: XCTestCase {
       setInventory({...snapshot,formulae:[pkg]});
       setRefreshState('idle');
       openPackage(pkg.id);
-      assert(!press('r',{metaKey:true}) && !press('v',{metaKey:true}), 'Refresh and paste are not detail commands');
-      press('f');
-      press('v');
+      assert(!pressKey('r',{metaKey:true}) && !pressKey('v',{metaKey:true}), 'Refresh and paste are not detail commands');
+      pressKey('f');
+      pressKey('v');
       const plan = {operation:'version-cleanup', token:'fixture', packages:['1','2','3'].map(version =>
         ({...pkg,version,removable:version!=='2',reason:'Kept'}))};
       receiveUpdate({kind:'plan',requestID:currentRequest.id,plan});
       const chosen = () => [...document.querySelectorAll('[data-remove-version]:checked')].map(i=>i.dataset.removeVersion).join();
-      press('ArrowDown'); press(' '); press(' ',{repeat:true});
+      pressKey('ArrowDown'); pressKey(' '); pressKey(' ',{repeat:true});
       assert(chosen()==='3' && !$('start').disabled,'Skip protected versions and ignore held Space');
-      press('PageUp'); press(' ');
+      pressKey('PageUp'); pressKey(' ');
       assert(chosen()==='1,3','Page up moves the cursor without changing checkbox focus');
-      press(' ');
+      pressKey(' ');
       showNotice('Notice','Testing');
       assert(!selectPackageItems() && chosen()==='3','Another popup blocks the native Select All command');
       $('notice-ok').click();
       assert(selectPackageItems() && chosen()==='1,3','Native Select All keeps protected versions');
-      press('Enter');
+      pressKey('Enter');
       assert(updateMode==='confirming','No removal on plain Enter');
-      press('Enter',{metaKey:true});
+      pressKey('Enter',{metaKey:true});
       return true;
       """)
     try page.wait { page.messages.values.count >= 3 }
@@ -412,25 +409,25 @@ final class PackageNavigationTests: XCTestCase {
     let page = try WebTestPage()
     try page.run(setup + """
       $('updates-filter').click();
-      press('ArrowDown');
+      pressKey('ArrowDown');
       const preview = () => receiveUpdate({kind:'plan', requestID:currentRequest.id, plan:{
         token:'preview', selectedCount:1, packages:[{...packages[2],reason:'Selected'}]
       }});
-      press('Enter');
+      pressKey('Enter');
       preview();
       $('cancel').click();
       await waitFor(()=>!document.querySelector('dialog[open]'));
-      assert(document.activeElement===$('packages') && selected()==='formula:app2' && press('ArrowUp') && selected()==='formula:app0',
+      assert(document.activeElement===$('packages') && selected()==='formula:app2' && pressKey('ArrowUp') && selected()==='formula:app0',
         'Cancel returns to the selected row and accepts an arrow immediately');
 
-      press('Enter',{metaKey:true});
+      pressKey('Enter',{metaKey:true});
       const requestID = currentRequest.id;
       const dialog = $('confirm');
       assert(requestID && dialog.open && updateMode==='checking','Bulk preview in progress');
       if (dialog.dispatchEvent(new Event('cancel',{cancelable:true}))) dialog.close();
       await waitFor(()=>!document.querySelector('dialog[open]'));
       receiveUpdate({kind:'cancelled', requestID});
-      assert(document.activeElement===$('packages') && press('ArrowDown') && selected()==='formula:app2',
+      assert(document.activeElement===$('packages') && pressKey('ArrowDown') && selected()==='formula:app2',
         'Escape during bulk preparation resumes list navigation');
 
       const button = document.querySelector('.package-row.selected [data-update]');
@@ -440,12 +437,12 @@ final class PackageNavigationTests: XCTestCase {
       assert(document.activeElement===$('confirm-title') && !$('confirm-copy').textContent,
         'A simple update opens without selecting a button or repeating the count');
       $('start').focus();
-      assert(press('Tab') && press('Tab',{shiftKey:true}) && document.activeElement===$('start'),
+      assert(pressKey('Tab') && pressKey('Tab',{shiftKey:true}) && document.activeElement===$('start'),
         'Tab does not cycle confirmation buttons');
-      assert(press('Enter') && updateMode==='confirming','Plain Enter cannot approve the update');
+      assert(pressKey('Enter') && updateMode==='confirming','Plain Enter cannot approve the update');
       $('cancel').click();
       await waitFor(()=>!document.querySelector('dialog[open]'));
-      assert(document.activeElement===packageScroller && press('ArrowUp') && selected()==='formula:app0','Click cancellation resumes navigation');
+      assert(document.activeElement===packageScroller && pressKey('ArrowUp') && selected()==='formula:app0','Click cancellation resumes navigation');
       return true;
       """)
   }
@@ -461,9 +458,9 @@ final class PackageNavigationTests: XCTestCase {
         const action = document.querySelector('.selected .action button');
         assert(queued ? action.matches('[data-enqueue][aria-disabled="true"]') : action.matches('[data-update]:disabled'),
           'Refresh blocks the selected action');
-        press('Enter');
+        pressKey('Enter');
         assert(!inspector.open && !$('confirm').open,'Disabled actions do not open a dialog');
-        press(' ');
+        pressKey(' ');
         assert(inspector.open && inspector.dataset.key===selected(),'Space still opens the selected package');
         inspector.close();
         await waitFor(()=>!document.querySelector('dialog[open]'));
@@ -481,13 +478,13 @@ final class PackageNavigationTests: XCTestCase {
       const table = document.querySelector('table');
       const rows = table.tBodies[0].rows;
       const step = Math.floor((innerHeight-table.tHead.getBoundingClientRect().bottom)/rows[0].getBoundingClientRect().height);
-      press('PageDown');
+      pressKey('PageDown');
       assert(selected()===rows[step].dataset.key,'Visible row count determines the step');
-      for(let i=0;i<15;i++) press('PageDown');
+      for(let i=0;i<15;i++) pressKey('PageDown');
       assert(selected()===rows[rows.length-1].dataset.key,'Clamp to last row');
-      press('Enter',{repeat:true});
+      pressKey('Enter',{repeat:true});
       assert(!$('confirm').open,'Holding Enter does not submit');
-      press('Enter');
+      pressKey('Enter');
       assert($('confirm').open && updateMode==='checking','Use existing confirmation flow');
       return true;
       """)

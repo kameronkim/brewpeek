@@ -125,7 +125,7 @@ function cancelPendingPosition() {
 }
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 document.addEventListener('keydown', event => {
-  if (pendingPosition && scrollKeys.has(event.key) && !event.isComposing &&
+  if (pendingPosition && scrollKeys.has(event.key) && !ignoreKey(event) &&
       !event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) cancelPendingPosition();
 }, true);
 for (const event of ['wheel', 'pointerdown', 'input']) {

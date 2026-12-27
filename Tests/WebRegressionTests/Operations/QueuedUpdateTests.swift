@@ -19,7 +19,8 @@ final class QueuedUpdateTests: XCTestCase {
     ]
     app.operation.reconcileQueue(with: inventory)
     try page.run("""
-      setInventory(inventory, {refreshState:'idle'});
+      setInventory(inventory);
+      setRefreshState('idle');
       currentRequest = {id:'active',kind:'update',keys:[ids[0]]};
       return true;
       """, arguments: ["inventory": inventory, "ids": ids])
@@ -39,7 +40,7 @@ final class QueuedUpdateTests: XCTestCase {
       assert(bulk.textContent.includes('Queue 2'), 'Running package excluded');
       bulk.click();
       assert($('pick-all') && !pickedUpdates.size && bulk.disabled, 'Keep selection empty after queueing');
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true}));
+      pressKey('Enter',{metaKey:true});
       return true;
       """)
     let request = try page.nextMessage("enqueueUpdate")

@@ -105,17 +105,15 @@ final class PackageNoteTests: XCTestCase {
       const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
       $('packages').focus();
-      $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'n',bubbles:true}));
+      pressKey('n');
       assert(inspector.open && document.activeElement.matches('.note-editor'), 'N edits the current package');
       const edit = () => document.querySelector('[data-note-action="edit"]').click();
-      const keypress = (key, options={}) => document.querySelector('.note-editor').dispatchEvent(
-        new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
       const input = document.querySelector('.note-editor');
       assert(input.type==='text' && input.value==='one two' && input.maxLength===300, 'One line edit');
-      keypress('Enter',{isComposing:true});
-      keypress('Enter',{shiftKey:true});
+      pressKey('Enter',{isComposing:true});
+      pressKey('Enter',{shiftKey:true});
       assert(input.isConnected && !input.readOnly, 'Ignore composing and modified Enter');
-      keypress('Escape');
+      pressKey('Escape');
       assert(document.activeElement===$('package-title'),'Cancel returns to the title without highlighting Edit');
       assert(document.querySelector('.note-value').textContent==='one\ntwo', 'Cancel preserves original');
       edit();
@@ -125,11 +123,11 @@ final class PackageNoteTests: XCTestCase {
       Object.defineProperty(paste,'clipboardData',{value:{getData:()=>'메모\r\n"two" <clip>'}});
       editor.dispatchEvent(paste);
       assert(editor.value==='메모 "two" <clip>', 'Paste with spaces');
-      keypress('Enter');
+      pressKey('Enter');
       await Promise.all([...pendingNoteWrites]);
       assert(packageNotes.get(pkg.id)===editor.value, 'Enter saves pasted text');
       await waitFor(()=>document.activeElement===$('package-title'));
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'n',bubbles:true}));
+      pressKey('n');
       assert(document.activeElement.matches('.note-editor'),'N edits again after saving');
       return true;
       """#)
