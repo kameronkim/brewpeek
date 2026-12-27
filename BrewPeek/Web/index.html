@@ -103,17 +103,21 @@
             <button id="direction" aria-label="Reverse sort order">↑</button>
             <button id="manage-notes" hidden>Manage notes</button>
           </div>
-          <button class="update-btn bulk" id="update-all" title="Review all updates (⌘↩)" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M12 2v13m-6-6 6 6 6-6M4 15v5h16v-5"/>
-            </svg>Update all
-          </button>
+          <div id="update-actions" hidden>
+            <button id="select-updates" hidden>Select <kbd>S</kbd></button>
+            <button class="update-btn bulk" id="update-all" title="Review all updates (⌘↩)" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M12 2v13m-6-6 6 6 6-6M4 15v5h16v-5"/>
+              </svg><span>Update all</span><kbd>⌘ ↵</kbd>
+            </button>
+          </div>
         </div>
         <span id="results" class="sr-only" role="status"></span>
       </div>
       <div id="packages" tabindex="-1" role="region" aria-label="Package list" aria-describedby="list-keys">
         <span id="list-keys" class="sr-only">Tab switches views. Use arrows or Page Up and Page Down to move,
-          Space for details, Enter for the row action, and Escape to return to search.</span>
+          Space opens details. Enter runs the row action. N edits a note. In Updates, S starts selection.
+          Space or Enter toggles a package, Command-A selects visible updates, and Escape cancels selection.</span>
         <div id="package-list"></div>
         <dialog id="package-detail" aria-labelledby="package-title">
           <div class="dialog-heading">
@@ -228,6 +232,7 @@
     <script src="Inventory/package-detail.js"></script>
     <script src="Operations/update-queue.js"></script>
     <script src="Operations/operation-progress.js"></script>
+    <script src="Operations/update-selection.js"></script>
     <script src="Operations/updates.js"></script>
     <script src="Operations/operation-dialog.js"></script>
     <script src="Notes/notes-library.js"></script>

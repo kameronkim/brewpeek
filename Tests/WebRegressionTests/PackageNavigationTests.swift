@@ -41,6 +41,40 @@ final class PackageNavigationTests: XCTestCase {
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
 
+  func testUpdateSelectionKeepsFilteredIDsAndOnlyPreparesRemainingUpdates() throws {
+    let page = try WebTestPage(width: 480, height: 520)
+    try page.run(setup + """
+      $('search').focus();
+      assert(!press('s') && !press('n'), 'Typing does not trigger shortcuts');
+      $('packages').focus();
+      press('s');
+      assert($('pick-all') && bulk.disabled, 'No fallback to all with empty selection');
+      press(' ');
+      press('ArrowDown');
+      press('Enter');
+      assert(pickedUpdates.size===2 && !inspector.open, 'Space and Enter toggle in selection mode');
+      press('Escape');
+      assert(!$('pick-all') && !bulk.disabled, 'Escape restores ordinary actions');
+      $('select-updates').click();
+      document.querySelector('.package-row').click();
+      const search=$('search');
+      search.value='app88';
+      search.dispatchEvent(new Event('input'));
+      search.focus();
+      assert(!press('a',{metaKey:true}), 'Keep text selection in search');
+      $('packages').focus();
+      press('a',{metaKey:true});
+      assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
+      setInventory({...snapshot, formulae:packages.slice(1)});
+      assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
+      $('packages').focus();
+      press('Enter',{metaKey:true});
+      assert(updateMode==='checking', 'Request a plan before any update');
+      return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app88"])
+  }
+
   func testOpenUpdatesFromMenuRespectsDialogsAndEmptyLists() throws {
     let page = try WebTestPage()
     try page.run(setup + """

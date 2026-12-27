@@ -71,10 +71,19 @@ document.addEventListener('keydown', event => {
   const navigating = source === document.body || source === document || source === $('packages') ||
     source.matches?.('.package-button');
   if (event.metaKey) {
+    if (!event.shiftKey && event.key.toLowerCase() === 'a' && selectVisibleUpdates()) {
+      event.preventDefault();
+      return;
+    }
     if (navigating && event.key === 'Enter' && !event.shiftKey && !bulk.hidden) {
       event.preventDefault();
       if (!event.repeat) reviewUpdates(bulk, $('packages'));
     }
+    return;
+  }
+  if (pickedUpdates && event.key === 'Escape' && source !== $('search') && !source.matches?.('select')) {
+    event.preventDefault();
+    setUpdateSelection(false);
     return;
   }
   if (source === $('search') && event.key === 'Escape') {
@@ -99,6 +108,12 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (pendingSearch) applySearch();
+  if (!pickedUpdates && !selectUpdates.hidden && !selectUpdates.disabled &&
+      (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
+    event.preventDefault();
+    if (!event.repeat) setUpdateSelection(true);
+    return;
+  }
   const focusedRow = source.closest?.('.package-row');
   if (focusedRow?.isConnected && focusedRow.dataset.key !== selectedPackageID) selectPackageRow(focusedRow);
   if (!selectedPackageID) return;
@@ -107,7 +122,7 @@ document.addEventListener('keydown', event => {
     cancelPendingPosition();
     $('packages').focus({ preventScroll: true });
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));
-  } else if (event.key === ' ' || event.key === 'Enter') {
+  } else if (event.key === ' ' || event.key === 'Enter' || (!pickedUpdates && noteShortcut(event))) {
     event.preventDefault();
     if (event.repeat) return;
     const row = document.querySelector('.package-row.selected');
@@ -117,8 +132,10 @@ document.addEventListener('keydown', event => {
       selectVisibleRow(bounds);
       return;
     }
-    if (event.key === ' ') {
+    if (pickedUpdates) return toggleUpdate(row);
+    if (event.key === ' ' || noteShortcut(event)) {
       openPackage(selectedPackageID);
+      if (noteShortcut(event)) editCurrentNote();
       return;
     }
     if (runningUpdates.has(selectedPackageID)) {

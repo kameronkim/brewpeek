@@ -60,12 +60,12 @@ const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.post
 const bulk = $('update-all');
 function syncPackageActions() {
   bulk.hidden = !allPackages.some((p) => p.availableVersion);
+  $('update-actions').hidden = bulk.hidden;
   syncActionAvailability();
 }
 const packageActionsUnavailable = () => installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
 function syncActionAvailability() {
   syncAppInstallAvailability();
-  bulk.disabled = packageChangesBlocked();
   $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
   syncResultActions();
   syncQueueActions();
@@ -189,15 +189,24 @@ $('start').onclick = () => {
 };
 function reviewUpdates(button, origin = button) {
   if (button.disabled) return;
-  const keys = button === bulk
-    ? allPackages.filter(p => p.availableVersion).map(key)
-    : [button.dataset.update];
-  checkChanges(keys, origin);
+  if (button !== bulk) return checkChanges([button.dataset.update], origin);
+  const keys = pickedUpdates ? [...pickedUpdates] : allPackages.map(key).filter(selectableUpdate);
+  if (!keys.length) return;
+  if (!canEnqueue()) return checkChanges(keys, origin);
+  const message = { action: 'enqueueUpdate', keys };
+  if (updateMode === 'running') message.owner = currentRequest.id;
+  postUpdate(message);
+  if (pickedUpdates) setUpdateSelection(false);
 }
 
 $('packages').addEventListener('click', event => {
   const row = event.target.closest('.package-row');
   if (row) selectPackageRow(row);
+  if (pickedUpdates && row) {
+    event.stopImmediatePropagation();
+    toggleUpdate(row);
+    return;
+  }
   if (event.target.closest('[data-enqueue], [data-dequeue]')) {
     event.stopImmediatePropagation();
     queueAction(event);
@@ -342,6 +351,7 @@ window.receiveUpdate = function (event) {
       handleCancelledPlan(event);
       break;
     case 'started':
+      if (pickedUpdates) setUpdateSelection(false);
       currentRequest.retryToken = null;
       $('confirm').close();
       currentRequest.plan = null;

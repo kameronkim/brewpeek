@@ -105,6 +105,7 @@ function syncQueueActions() {
   const locked = dequeueLocked();
   for (const button of document.querySelectorAll('[data-dequeue]')) button.disabled = locked;
 
+  syncUpdateSelection();
   syncQueueSummary();
   if (focus && !focus.element.isConnected) restoreInventoryFocus(focus);
 }

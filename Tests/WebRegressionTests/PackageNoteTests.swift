@@ -104,11 +104,12 @@ final class PackageNoteTests: XCTestCase {
       await loadPackageNotes();
       const pkg = {id:'formula:demo',name:'demo',type:'formula',version:'1',direct:true};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
-      document.querySelector('.package-button').click();
+      $('packages').focus();
+      $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'n',bubbles:true}));
+      assert(inspector.open && document.activeElement.matches('.note-editor'), 'N edits the current package');
       const edit = () => document.querySelector('[data-note-action="edit"]').click();
       const keypress = (key, options={}) => document.querySelector('.note-editor').dispatchEvent(
         new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
-      edit();
       const input = document.querySelector('.note-editor');
       assert(input.type==='text' && input.value==='one two' && input.maxLength===300, 'One line edit');
       keypress('Enter',{isComposing:true});
