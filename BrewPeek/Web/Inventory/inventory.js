@@ -1,10 +1,3 @@
-const toolbar = document.querySelector('.toolbar');
-new ResizeObserver(() =>
-  document.documentElement.style.setProperty(
-    '--toolbar-height',
-    `${toolbar.getBoundingClientRect().height}px`
-  )
-).observe(toolbar);
 let brewData;
 const state = {
   query: '',
@@ -91,7 +84,7 @@ function matches(p, query, scope) {
   );
 }
 const packageCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const compactVersions = matchMedia('(max-width: 640px)');
+const compactLayout = matchMedia('(max-width: 640px)');
 const displayedVersion = p => p.availableVersion || p.version;
 
 function sortPackages(sort, direction) {
@@ -105,36 +98,28 @@ function sortPackages(sort, direction) {
 }
 
 function syncVersionColumn() {
-  $('sort').querySelector('[value="availableVersion"]').textContent = compactVersions.matches ? 'Version' : 'Available';
+  $('sort').querySelector('[value="availableVersion"]').textContent = compactLayout.matches ? 'Version' : 'Available';
   if (!brewData || state.sort !== 'availableVersion') return;
   const view = captureInventoryView(1, { followSelection: true });
-  renderPackageList();
+  render();
   restoreInventoryView(view);
 }
-compactVersions.addEventListener('change', syncVersionColumn);
+compactLayout.addEventListener('change', syncVersionColumn);
 syncVersionColumn();
 
 function packageDescription(p) {
   return p.type === 'cask' ? [p.displayName, p.description].filter(Boolean).join(' · ') : p.description;
 }
-function packageSymbol(p) {
-  const cask = p.type === 'cask';
-  const shape = cask
-    ? '<rect x="2" y="3" width="20" height="18" rx="4"/><path d="M2 9h20M6 6h2"/>'
-    : '<path d="m12 1 10 5.5v11L12 23 2 17.5v-11zM2 6.5 12 12l10-5.5M12 12v11M7 4l10 5.25v4"/>';
-  return `<svg class="package-symbol" viewBox="0 0 24 24" role="img" aria-label="${cask ? 'Cask' : 'Formula'}">
-    <title>${cask ? 'Cask' : 'Formula'}</title>${shape}</svg>`;
-}
-
 function row(p) {
   const id = esc(key(p));
   const kind = actionKind(p);
   const note = listNote(p);
   const version = p.availableVersion;
+  const selecting = isPickingUpdates();
   const identity = duplicateNames.has(p.name) ? esc(p.tap) + ' · ' : '';
   return `<tr class="package-row" data-key="${id}">
-    <td><button class="package-button" ${pickedUpdates ? 'role="checkbox"' : 'aria-haspopup="dialog" aria-controls="package-detail"'} tabindex="-1">
-      ${pickedUpdates ? '<span class="pick"></span>' : packageSymbol(p)}
+    <td><button class="package-button" ${selecting ? 'role="checkbox"' : 'aria-haspopup="dialog" aria-controls="package-detail"'} tabindex="-1">
+      ${selecting ? '<span class="pick"></span>' : packageSymbol(p)}
       <span class="package-copy">
         <span class="package-title">
           <span class="package-name" title="${esc(p.name)}">${highlighted(p.name)}</span>
@@ -163,7 +148,7 @@ function packageTable(items) {
     const active = state.sort === id;
     const ascending = state.direction === 'asc';
     const order = active ? (ascending ? 'ascending' : 'descending') : 'none';
-    const selectAll = pickedUpdates && id === 'name'
+    const selectAll = isPickingUpdates() && id === 'name'
       ? '<input id="pick-all" type="checkbox" aria-label="Select all visible updates" title="Select all visible updates (⌘A)">' : '';
     return `<th scope="col" aria-sort="${order}">${selectAll}<button data-sort="${id}">${label}${active ? (ascending ? ' ↑' : ' ↓') : ''}</button></th>`;
   });
@@ -175,6 +160,13 @@ function packageTable(items) {
 
 function refreshInventoryControls() {
   refreshSecurityFilter();
+  const active = [
+    state.type !== 'all' && !$('package-type').hidden,
+    state.category !== 'all',
+    !$('scope-picker').hidden && effectiveScope() !== 'direct',
+    state.sort !== 'name' || state.direction !== 'asc'
+  ].filter(Boolean).length;
+  $('filter-count').textContent = active || '';
   syncPackageActions();
 }
 let visiblePackages = [];
@@ -188,7 +180,6 @@ searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
 
 function render() {
   pendingSearch = false;
-  if (state.filter !== 'updates') pickedUpdates = null;
   syncScopePicker();
   $('package-type').hidden = state.filter === 'security';
   $('package-type').value = state.type;
@@ -203,7 +194,7 @@ function sameVisiblePackages(items) {
   return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
 }
 function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
-  const column = state.sort === 'availableVersion' && compactVersions.matches ? 'displayedVersion' : state.sort;
+  const column = state.sort === 'availableVersion' && compactLayout.matches ? 'displayedVersion' : state.sort;
   const order = column + ':' + state.direction;
   if (sortedPackages?.order !== order) {
     sortedPackages = { order, items: sortPackages(column, state.direction) };
@@ -235,7 +226,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
     : filtered.length ? packageTable(filtered)
     : `<p class="empty">${emptyListMessage()}</p>`;
   syncListSelection();
-  if (searchOnly && pickedUpdates) syncUpdateSelection();
+  if (searchOnly && isPickingUpdates()) syncUpdateSelection();
   $('results').textContent =
     checking ? '' : filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
@@ -309,18 +300,27 @@ $('search').addEventListener('input', (event) => {
     applySearch();
   }
 });
-$('category').addEventListener('change', (event) => {
-  resetListPosition();
-  state.category = event.target.value;
-  render();
-});
-$('package-type').onchange = () => {
-  state.type = $('package-type').value;
-  resetListPosition();
-  render();
+// Native select changes have no click count. Preserve focus for keyboard adjustments.
+for (const control of [$('category'), $('package-type'), $('sort')]) {
+  let pointer = false;
+  control.onpointerdown = () => { pointer = true; };
+  control.onkeydown = control.onblur = () => { pointer = false; };
+  control.onchange = () => {
+    const returnToList = pointer;
+    pointer = false;
+    if (control === $('sort')) sortBy(control.value, control);
+    else {
+      state[control === $('category') ? 'category' : 'type'] = control.value;
+      resetListPosition();
+      render();
+    }
+    if (returnToList) focusPackageList();
+  };
+}
+$('direction').onclick = event => {
+  sortBy(state.sort, $('direction'));
+  if (event.detail) focusPackageList();
 };
-$('sort').onchange = () => sortBy($('sort').value, $('sort'));
-$('direction').onclick = () => sortBy(state.sort, $('direction'));
 $('packages').addEventListener('click', (event) => {
   const reveal = event.target.closest('[data-reveal]');
   if (reveal) {
@@ -333,12 +333,14 @@ $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();
-    $('scope-toggle').focus({ preventScroll: true });
+    if (event.detail) focusPackageList();
+    else ($('scope-toggle').offsetWidth ? $('scope-toggle') : $('filters-button')).focus({ preventScroll: true });
     return;
   }
   const sorting = event.target.closest('[data-sort]');
   if (sorting) {
     sortBy(sorting.dataset.sort, sorting);
+    if (event.detail) focusPackageList();
     return;
   }
   const tr = event.target.closest('.package-row');
@@ -380,6 +382,7 @@ window.setInventory = function (data, {
   if (initial && !restoring && updateCount) state.filter = 'updates';
   updates.hidden = updateCount === 0;
   updates.innerHTML = `Updates <b>${updateCount}</b>`;
+  if (!updateCount) pickedUpdates = null;
   if (!updateCount && securityReturnTab === 'updates') securityReturnTab = 'all';
   if (!updateCount && state.filter === 'updates') state.filter = 'all';
 

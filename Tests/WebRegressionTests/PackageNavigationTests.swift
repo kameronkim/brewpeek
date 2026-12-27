@@ -41,6 +41,28 @@ final class PackageNavigationTests: XCTestCase {
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
 
+  func testResizingVersionSortKeepsSelectionAndSelectAllHandler() throws {
+    let page = try WebTestPage(width: 920, height: 720)
+    try page.run(setup + """
+      setInventory({...snapshot, formulae:[packages[0], packages[2]]});
+      document.querySelector('[data-sort="availableVersion"]').click();
+      $('select-updates').click();
+      document.querySelector('.package-row').click();
+      return true;
+      """)
+    page.resize(width: 540, height: 720)
+    try page.run("""
+      await waitFor(()=>$('sort').selectedOptions[0].textContent==='Version');
+      const checked = document.querySelector('.package-button[aria-checked=true]');
+      assert(checked?.closest('tr').dataset.key==='formula:app0' && $('pick-all').indeterminate,
+        'Resizing preserves both the selected row and partial selection');
+      $('pick-all').click();
+      $('update-all').click();
+      return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app0", "formula:app2"])
+  }
+
   func testUpdateSelectionKeepsFilteredIDsAndOnlyPreparesRemainingUpdates() throws {
     let page = try WebTestPage(width: 480, height: 520)
     try page.run(setup + """
@@ -62,10 +84,20 @@ final class PackageNavigationTests: XCTestCase {
       search.dispatchEvent(new Event('input'));
       search.focus();
       assert(!press('a',{metaKey:true}), 'Keep text selection in search');
+      press('Enter');
+      assert(!inspector.open && pickedUpdates.has('formula:app88') && document.activeElement===$('packages'),
+        'Search Enter toggles the first match instead of opening details during selection');
+      search.focus();
+      press('Enter');
+      assert(!pickedUpdates.has('formula:app88') && pickedUpdates.size===1, 'Keep hidden choices on deselect');
       $('packages').focus();
       press('a',{metaKey:true});
       assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
+      press('Tab');
+      assert(state.filter==='all' && !$('pick-all') && !press('a',{metaKey:true}), 'Library stays independent');
       setInventory({...snapshot, formulae:packages.slice(1)});
+      press('Tab',{shiftKey:true});
+      assert($('pick-all')?.checked && bulk.textContent.includes('Update 1'), 'Restore filtered selection on return');
       assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
       $('packages').focus();
       press('Enter',{metaKey:true});
@@ -109,7 +141,7 @@ final class PackageNavigationTests: XCTestCase {
       document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
       assert(inspector.open && inspector.dataset.key==='formula:bbb','Enter follows the focused package');
       inspector.close();
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       row().querySelector('.inspect').focus();
       setInventory({...data,formulae:formulae.slice(0,1)});
       assert(!document.activeElement.closest('.package-row'),'Removed action never transfers to another package');
@@ -129,26 +161,26 @@ final class PackageNavigationTests: XCTestCase {
       setInventory({...snapshot,formulae:packages.filter(p=>p.id!==packages[48].id)});
       const cursor=()=>document.querySelector('.package-row.selected').getBoundingClientRect();
       assert(Math.abs(cursor().top-top)<2,'Removed cursor stays at the same reading position');
-      scrollTo(0,0);
+      packageScroller.scrollTop = 0;
       press('Enter');
       assert(!$('confirm').open && cursor().top<innerHeight,'First Enter only restores a visible cursor');
       document.querySelector('.selected .package-button').focus({preventScroll:true});
-      scrollTo(0,document.body.scrollHeight);
+      packageScroller.scrollTop = packageScroller.scrollHeight;
       press(' ');
       assert(!inspector.open && cursor().top>0,'Space never opens a hidden package');
       const visible=selected();
       press(' ');
       assert(inspector.open && inspector.dataset.key===visible,'Second Space opens the visible package');
       inspector.close();
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       currentRequest={id:'active',kind:'update',keys:[packages[2].id]};
       beginProgress({packages:[packages[2]]});
-      scrollTo(0,0);
+      packageScroller.scrollTop = 0;
       press('Enter');
-      assert(cursor().top<innerHeight,'Queue action also requires a visible cursor');
+      assert(packageScroller.scrollTop===0 && selected()==='formula:app0','Queue action also requires a visible cursor');
       receiveUpdate({kind:'queueChanged',queue:{revision:1,keys:[selected()]}});
       assert(document.querySelector('.selected [data-dequeue]'),'Selected package is queued');
-      scrollTo(0,document.body.scrollHeight);
+      packageScroller.scrollTop = packageScroller.scrollHeight;
       press('Enter');
       assert(cursor().top>0,'Dequeue also requires a visible cursor');
       return true;
@@ -161,8 +193,16 @@ final class PackageNavigationTests: XCTestCase {
     try page.run(setup + """
       $('updates-filter').click();
       assert(press('Tab') && state.filter==='all','Updates to Library');
+      const description = document.querySelector('.selected .description');
+      assert(description.offsetHeight && description.textContent==='Example','Compact rows retain the package description');
+      assert(!$('library-filter').querySelector('b').offsetWidth && $('updates-filter').querySelector('b').offsetWidth,
+        'Only the update count stays visible at compact width');
       press('PageDown');
-      const position=scrollY, id=selected();
+      const position=packageScroller.scrollTop, id=selected();
+      assert(scrollY===0 && document.querySelector('header').getBoundingClientRect().right===innerWidth,
+        'The header spans the narrow window without a page scrollbar');
+      assert(document.querySelector('.package-table thead').getBoundingClientRect().top===packageScroller.getBoundingClientRect().top,
+        'Column headings stay above scrolling rows');
       assert(position>0 && id!=='formula:app0','Page down moves both cursor and list');
       press('Tab');
       assert(state.filter==='notes' && selected()==='formula:app3','Notes show annotated packages');
@@ -171,17 +211,21 @@ final class PackageNavigationTests: XCTestCase {
       press('Tab',{shiftKey:true});
       assert(state.filter==='notes','Reverse wrap');
       press('Tab',{shiftKey:true});
-      assert(state.filter==='all' && selected()===id && Math.abs(scrollY-position)<2,'Return to previous position');
+      assert(state.filter==='all' && selected()===id && Math.abs(packageScroller.scrollTop-position)<2,'Return to previous position');
       press('PageUp');
-      assert(selected()==='formula:app0' && scrollY===0,'Return to first page');
+      assert(selected()==='formula:app0' && packageScroller.scrollTop===0,'Return to first page');
       press('ArrowDown');
       assert(selected()==='formula:app1','Arrow selects the next visible package');
+      const table = document.querySelector('.package-table');
+      const width = table.offsetWidth;
       press(' ');
+      assert(table.offsetWidth===width,'Opening a dialog preserves the package column widths');
       assert(inspector.open && inspector.dataset.key===selected(),'Space inspects the selected package');
-      press('Tab');
-      assert(inspector.open && state.filter==='all' && inspector.contains(document.activeElement),'Tab stays inside dialog');
+      const initialFocus = document.activeElement;
+      assert(press('Tab') && press('Tab',{shiftKey:true}) && document.activeElement===initialFocus &&
+        inspector.open && state.filter==='all','Details suppress forward and reverse focus traversal');
       inspector.close();
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       for(const el of [$('search'),$('category'),$('refresh')]){
         el.focus();
         assert(!press('Tab',{},el) && state.filter==='all','Controls retain their own Tab behavior');
@@ -205,6 +249,8 @@ final class PackageNavigationTests: XCTestCase {
   func testSortFollowsTheVisibleCursorAcrossViews() throws {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
+      $('filters-button').click();
+      assert($('direction').offsetWidth>0,'Open the compact toolbar before sorting');
       const center = id => {
         const row = document.querySelector('[data-key="' + id + '"]');
         selectPackageRow(row);
@@ -217,12 +263,12 @@ final class PackageNavigationTests: XCTestCase {
           'Sort keeps '+id+' at its reading position');
       };
       $('direction').click();
-      assert(scrollY===0 && selected()==='formula:app88','Reversing the first page keeps the new first row');
+      assert(packageScroller.scrollTop===0 && selected()==='formula:app88','Reversing the first page keeps the new first row');
       $('direction').click();
       $('library-filter').click();
       $('direction').click();
       $('updates-filter').click();
-      assert(scrollY===0 && selected()==='formula:app88','Returning to a reordered tab starts at the top');
+      assert(packageScroller.scrollTop===0 && selected()==='formula:app88','Returning to a reordered tab starts at the top');
       $('direction').click();
       const updatesTop = center('formula:app60');
       $('library-filter').click();
@@ -238,6 +284,43 @@ final class PackageNavigationTests: XCTestCase {
       """)
   }
 
+  func testSearchPreviewAndFilterFocusReturnToList() throws {
+    let page = try WebTestPage()
+    try page.run(setup + """
+      const search=$('search'), list=$('packages'), category=$('category');
+      search.focus();
+      search.value='app8';
+      search.dispatchEvent(new Event('input'));
+      press('Enter');
+      assert(inspector.dataset.key==='formula:app8' && !$('confirm').open,'Search opens details only');
+      inspector.close();
+      await waitFor(()=>!document.querySelector('dialog[open]'));
+      assert(document.activeElement===list,'Closing details resumes list navigation');
+      press('Escape');
+      press('Escape');
+      assert(document.activeElement===search && !search.value,'Clear search before returning to list');
+      press('Escape');
+      assert(document.activeElement===list,'Exit empty search');
+      press('s');
+      category.focus();
+      category.dispatchEvent(new Event('change'));
+      assert(document.activeElement===category, 'Keyboard adjustment keeps filter focus');
+      press('Escape');
+      assert(document.activeElement===list && $('pick-all'),'Escape leaves filter first');
+      category.focus();
+      category.dispatchEvent(new Event('pointerdown'));
+      category.dispatchEvent(new Event('change'));
+      assert(document.activeElement===list,'Pointer filter returns focus to list');
+      $('direction').focus();
+      $('direction').dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
+      assert(document.activeElement===list,'Pointer sort returns focus to list');
+      press('Escape');
+      assert(!$('pick-all'),'Escape now exits selection');
+      return true;
+      """)
+    XCTAssertTrue(page.messages.values.isEmpty)
+  }
+
   func testSearchAndRemovingTheLastUpdateKeepAUsableKeyboardCursor() throws {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
@@ -246,16 +329,18 @@ final class PackageNavigationTests: XCTestCase {
       search.focus();
       search.value = 'app';
       search.dispatchEvent(new Event('input'));
-      assert(press('ArrowDown') && selected()==='formula:app1', 'Same matches still allow movement');
+      assert(press('ArrowDown') && selected()==='formula:app0' && document.activeElement===$('packages'),
+        'Enter the list on the first match');
+      assert(press('ArrowDown') && selected()==='formula:app1', 'Next arrow moves normally');
       press('PageDown');
-      const id = selected(), top = scrollY;
+      const id = selected(), top = packageScroller.scrollTop;
       $('updates-filter').click();
       openPackage(selected());
       setInventory({...snapshot, formulae:packages.map(p=>({...p,availableVersion:null}))});
-      assert(state.filter==='all' && selected()===id && Math.abs(scrollY-top)<2,'Last offer returns to saved Library position');
+      assert(state.filter==='all' && selected()===id && Math.abs(packageScroller.scrollTop-top)<2,'Last offer returns to saved Library position');
       inspector.close();
-      await waitFor(()=>!popupScroll);
-      assert(selected()===id && Math.abs(scrollY-top)<2,'Closing details keeps the restored Library position');
+      await waitFor(()=>!document.querySelector('dialog[open]'));
+      assert(selected()===id && Math.abs(packageScroller.scrollTop-top)<2,'Closing details keeps the restored Library position');
       assert(!press('Enter',{metaKey:true}) && !$('confirm').open,'Bulk shortcut ignores empty updates');
       setInventory(snapshot);
       assert(state.filter==='all','Refresh never pulls the reader away from Library');
@@ -267,7 +352,63 @@ final class PackageNavigationTests: XCTestCase {
     XCTAssertEqual(page.messages.values.count, 1)
   }
 
-  func testCancellingKeyboardUpdatesReturnsToTheListAndClicksReturnToTheButton() throws {
+  func testVersionPagingUsesVisibleHeightAndSkipsProtectedRows() throws {
+    let page = try WebTestPage(width: 540, height: 720)
+    try page.run(setup + """
+      const versions = Array.from({length:40}, (_, i) => ({
+        name:'app0', version:i===3 ? '1234567890.'.repeat(12) : String(i), removable:i%3!==1, reason:'Kept'
+      }));
+      showPlan({operation:'version-cleanup',packages:versions}, false);
+      const cursor = () => $('confirm-list').querySelector('.keyboard-row');
+      const panel = document.querySelector('.confirm-scroll');
+      const first = cursor();
+      press('PageDown');
+      const next = cursor();
+      assert(next.sectionRowIndex>1 && next.querySelector('input') &&
+        next.offsetTop+next.offsetHeight-first.offsetTop <= panel.clientHeight-panel.querySelector('thead').offsetHeight,
+        'Move one viewport through eligible versions, including wrapped rows');
+      press('PageUp');
+      assert(cursor()===first && !$('confirm-list').querySelector(':checked'), 'Page back without selecting');
+      return true;
+      """)
+  }
+
+  func testVersionShortcutsOnlyAffectRemovableRowsInTheFrontDialog() throws {
+    let page = try WebTestPage(width: 480, height: 520)
+    try page.run(setup + """
+      const pkg = {...packages[0], installedVersions:['1','2','3'], paths:['/test/app0']};
+      setInventory({...snapshot,formulae:[pkg]});
+      setRefreshState('idle');
+      openPackage(pkg.id);
+      assert(!press('r',{metaKey:true}) && !press('v',{metaKey:true}), 'Refresh and paste are not detail commands');
+      press('f');
+      press('v');
+      const plan = {operation:'version-cleanup', token:'fixture', packages:['1','2','3'].map(version =>
+        ({...pkg,version,removable:version!=='2',reason:'Kept'}))};
+      receiveUpdate({kind:'plan',requestID:currentRequest.id,plan});
+      const chosen = () => [...document.querySelectorAll('[data-remove-version]:checked')].map(i=>i.dataset.removeVersion).join();
+      press('ArrowDown'); press(' '); press(' ',{repeat:true});
+      assert(chosen()==='3' && !$('start').disabled,'Skip protected versions and ignore held Space');
+      press('PageUp'); press(' ');
+      assert(chosen()==='1,3','Page up moves the cursor without changing checkbox focus');
+      press(' ');
+      showNotice('Notice','Testing');
+      assert(!selectPackageItems() && chosen()==='3','Another popup blocks the native Select All command');
+      $('notice-ok').click();
+      assert(selectPackageItems() && chosen()==='1,3','Native Select All keeps protected versions');
+      press('Enter');
+      assert(updateMode==='confirming','No removal on plain Enter');
+      press('Enter',{metaKey:true});
+      return true;
+      """)
+    try page.wait { page.messages.values.count >= 3 }
+    XCTAssertEqual(page.messages.values[0]["kind"] as? String, "paths")
+    XCTAssertEqual(page.messages.values[1]["action"] as? String, "prepareVersions")
+    XCTAssertEqual(page.messages.values[2]["action"] as? String, "startVersions")
+    XCTAssertEqual(page.messages.values[2]["versions"] as? [String], ["1","3"])
+  }
+
+  func testCancellingUpdatesResumesListNavigation() throws {
     let page = try WebTestPage()
     try page.run(setup + """
       $('updates-filter').click();
@@ -278,7 +419,7 @@ final class PackageNavigationTests: XCTestCase {
       press('Enter');
       preview();
       $('cancel').click();
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       assert(document.activeElement===$('packages') && selected()==='formula:app2' && press('ArrowUp') && selected()==='formula:app0',
         'Cancel returns to the selected row and accepts an arrow immediately');
 
@@ -287,17 +428,24 @@ final class PackageNavigationTests: XCTestCase {
       const dialog = $('confirm');
       assert(requestID && dialog.open && updateMode==='checking','Bulk preview in progress');
       if (dialog.dispatchEvent(new Event('cancel',{cancelable:true}))) dialog.close();
-      await waitFor(()=>!popupScroll);
+      await waitFor(()=>!document.querySelector('dialog[open]'));
       receiveUpdate({kind:'cancelled', requestID});
       assert(document.activeElement===$('packages') && press('ArrowDown') && selected()==='formula:app2',
         'Escape during bulk preparation resumes list navigation');
 
       const button = document.querySelector('.package-row.selected [data-update]');
+      button.focus();
       button.click();
       preview();
+      assert(document.activeElement===$('confirm-title') && !$('confirm-copy').textContent,
+        'A simple update opens without selecting a button or repeating the count');
+      $('start').focus();
+      assert(press('Tab') && press('Tab',{shiftKey:true}) && document.activeElement===$('start'),
+        'Tab does not cycle confirmation buttons');
+      assert(press('Enter') && updateMode==='confirming','Plain Enter cannot approve the update');
       $('cancel').click();
-      await waitFor(()=>!popupScroll);
-      assert(document.activeElement===button,'A clicked update returns focus to its button');
+      await waitFor(()=>!document.querySelector('dialog[open]'));
+      assert(document.activeElement===packageScroller && press('ArrowUp') && selected()==='formula:app0','Click cancellation resumes navigation');
       return true;
       """)
   }
@@ -318,7 +466,7 @@ final class PackageNavigationTests: XCTestCase {
         press(' ');
         assert(inspector.open && inspector.dataset.key===selected(),'Space still opens the selected package');
         inspector.close();
-        await waitFor(()=>!popupScroll);
+        await waitFor(()=>!document.querySelector('dialog[open]'));
         setRefreshState('idle');
       }
       return true;

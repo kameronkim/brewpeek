@@ -23,7 +23,7 @@ function installedPackagesForNotes() {
 
 function renderNotesLibrary() {
   if (!notesDialog.open) return;
-  const focus = document.activeElement;
+  const selected = notesList.querySelector('.keyboard-row')?.dataset.noteId;
   const installed = installedPackagesForNotes();
   const query = notesSearch.value.trim().toLowerCase();
   const entries = [...packageNotes].filter(([id, text]) => {
@@ -59,15 +59,16 @@ function renderNotesLibrary() {
   $('notes-retry').hidden = !notesLoadFailed;
   $('notes-done').disabled = deletingNote;
   notesSearch.readOnly = deletingNote;
-  if (focus.id && !focus.isConnected) $(focus.id)?.focus({preventScroll:true});
+  const current = confirmNoteID || selected;
+  if (current) [...notesList.children].find(row => row.dataset.noteId === current)?.classList.add('keyboard-row');
 }
 
 window.showPackageNotes = function () {
   if (document.querySelector('dialog[open]:not(#package-detail)')) return;
   confirmNoteID = null;
   noteDeleteError = '';
+  notesList.replaceChildren();
   notesSearch.value = '';
-  lockBackground();
   notesDialog.showModal();
   renderNotesLibrary();
   notesList.scrollTop = 0;
@@ -75,6 +76,7 @@ window.showPackageNotes = function () {
 };
 
 notesSearch.oninput = () => {
+  markDialogRow(notesList, null);
   confirmNoteID = null;
   noteDeleteError = '';
   renderNotesLibrary();
@@ -97,12 +99,12 @@ notesList.onclick = async event => {
   const button = event.target.closest('button[data-action]');
   if (!button || button.disabled || deletingNote) return;
   const id = button.closest('li').dataset.noteId;
-  const actionID = 'note-actions-' + encodeURIComponent(id);
   noteDeleteError = '';
   if (button.dataset.action === 'ask' || button.dataset.action === 'cancel') {
     confirmNoteID = button.dataset.action === 'ask' ? id : null;
     renderNotesLibrary();
-    $(actionID + (confirmNoteID ? '-cancel' : '-ask')).focus({preventScroll:true});
+    $('notes-title').focus({preventScroll:true});
+    markDialogRow(notesList, [...notesList.children].find(row => row.dataset.noteId === id));
     return;
   }
   if (confirmNoteID !== id) return;
@@ -116,5 +118,32 @@ notesList.onclick = async event => {
   }
   deletingNote = false;
   refreshPackageNotes(id);
-  ($(actionID + '-delete') || notesSearch).focus({preventScroll:true});
+  if (notesDialog.open) (confirmNoteID ? $('notes-title') : notesSearch).focus({preventScroll:true});
 };
+
+function libraryKey(event, key) {
+  if (deletingNote) return;
+  if (confirmNoteID) {
+    if (event.metaKey && key === 'Enter') dialogClick(event, notesList.querySelector('[data-action=delete]'));
+    else if (key === 'Enter' || key === ' ') event.preventDefault();
+    return;
+  }
+  const searching = event.target === notesSearch;
+  if (event.metaKey) {
+    if (!searching && (key === 'Backspace' || key === 'Delete'))
+      dialogClick(event, notesList.querySelector('.keyboard-row [data-action=ask]'));
+    return;
+  }
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    event.preventDefault();
+    const rows = [...notesList.children];
+    if (!rows.length || (key === 'ArrowUp' && (searching || rows[0].classList.contains('keyboard-row')))) {
+      markDialogRow(notesList, null);
+      return notesSearch.focus({ preventScroll: true });
+    }
+    $('notes-title').focus({ preventScroll: true });
+    return stepDialogRow(notesList, rows, key === 'ArrowDown' ? 1 : -1);
+  }
+  if (key === 'Enter' && notesLoadFailed) return dialogClick(event, $('notes-retry'));
+  if (key === 'PageUp' || key === 'PageDown') scrollDialog(event, notesList);
+}

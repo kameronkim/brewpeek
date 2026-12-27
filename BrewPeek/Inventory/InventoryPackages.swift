@@ -21,24 +21,6 @@ struct InstalledPackageInfo {
 }
 
 extension Inventory {
-  func category(_ name: String, _ description: String) -> String {
-    let groups = [
-      "CLI": "bat eza fd fzf", "Development": "cask emacs uv", "Build": "m4 libtool",
-      "Version Control": "git gh git-lfs git-filter-repo", "Runtime": "node deno",
-      "Media": "ffmpeg imagemagick exiftool yt-dlp", "Network": "openfortivpn unbound",
-      "Database": "sqlite", "Utility": "fish coreutils gnupg sevenzip unar pinentry",
-    ]
-    for (category, names) in groups where names.split(separator: " ").contains(Substring(name)) {
-      return category
-    }
-    if name.hasPrefix("python@") { return "Runtime" }
-    if description.lowercased().contains("library")
-      || description.lowercased().contains("libraries")
-    {
-      return "Library"
-    }
-    return "Other"
-  }
   private func dependencies(_ formula: Record) -> [String] {
     let receipts = formula["installed"] as? [Record] ?? []
     return Array(
@@ -133,7 +115,7 @@ extension Inventory {
       "installedVersions": versions,
       "availableVersion": nullable(availableVersion),
       "type": "formula", "description": formula["desc"] ?? null, "tap": formula["tap"] ?? null,
-      "category": category(name, formula["desc"] as? String ?? ""),
+      "category": PackageCategory.resolve(item.identity, description: formula["desc"] as? String),
       "leaf": leaf,
       "direct": receipts.contains { $0["installed_on_request"] as? Bool == true },
       "homepage": formula["homepage"] ?? null, "dependencies": dependencies(formula),
@@ -194,13 +176,15 @@ extension Inventory {
     }
     let version = item.versions.joined(separator: ", ")
     let names = cask["name"] as? [String] ?? [name]
-    let category = appCategories.count > 1 ? "Other" : (appCategories.first ?? "Other")
+    let appCategory = appCategories.count == 1 ? appCategories.first : nil
+    let category = PackageCategory.resolve(item.identity, description: cask["desc"] as? String,
+      appCategory: appCategory)
     var record: Record = [
       "id": item.identity.id,
       "name": name, "displayName": names.joined(separator: " / "), "version": version,
       "availableVersion": nullable(availableVersion),
       "type": "cask", "description": cask["desc"] ?? null, "tap": cask["tap"] ?? null,
-      "category": category, "leaf": false,
+      "category": category, "appCategory": appCategory ?? null, "leaf": false,
       "direct": Self.directlyRequestedCask(name, caskroom: caskroom), "homepage": cask["homepage"] ?? null,
       "dependencies": (cask["depends_on"] as? Record)?["formula"] ?? [String](),
       "paths": [caskroom + "/" + name], "size": null,

@@ -4,7 +4,6 @@ const operationConfig = {
     prepare: 'prepare', start: 'start', button: 'Update',
     heading: 'PACKAGE UPDATE', list: 'Packages to update',
     checking: 'Checking packages and dependencies…', error: 'Could not check updates',
-    note: 'Homebrew may also update related packages.',
     phase: 'UPDATE IN PROGRESS', progressTitle: 'Updating packages'
   },
   uninstall: {
@@ -53,7 +52,6 @@ let activity = [],
   activityDirty = false,
   progressPackages = [],
   progressStates = {};
-let popupReturnFocus = null;
 const updateBusy = () => recoveringCleanup ||
   ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
@@ -109,7 +107,6 @@ function checkChanges(keys, trigger = document.activeElement, operation = 'updat
       trigger !== $('retry-plan'))) return;
   if (inspector.open) inspector.close();
   if ($('operation-panel').open) $('operation-panel').close();
-  if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
   submitOperation({ action: operationConfig[operation].prepare, keys }, undefined, { kind: operation, keys: [...keys] });
 }
 function usesSavedCleanup(kind) {
@@ -127,14 +124,14 @@ function syncPlanRetry() {
   const retry = $('retry-plan');
   const focused = document.activeElement === retry;
   retry.hidden = !canRetryPlan();
-  if (retry.hidden && focused) $('cancel').focus({ preventScroll: true });
+  if (retry.hidden && focused) $('confirm-title').focus({ preventScroll: true });
 }
 $('retry-plan').onclick = ({ currentTarget }) => {
   if (updateMode !== 'check-failed' || packageActionsUnavailable() || !canRetryPlan()) return;
   const { kind, keys, recoveryID, retryToken } = currentRequest;
   if (retryToken) {
     submitOperation({ action: operationConfig.update.start, token: retryToken }, 'Rechecking the confirmed plan…');
-  } else if (usesSavedCleanup(kind)) reviewCleanup(kind, currentTarget, recoveryID);
+  } else if (usesSavedCleanup(kind)) reviewCleanup(kind, recoveryID);
   else checkChanges(keys, currentTarget);
 };
 $('quit-update-apps').onclick = (event) => {
@@ -190,19 +187,24 @@ $('start').onclick = () => {
 function reviewUpdates(button, origin = button) {
   if (button.disabled) return;
   if (button !== bulk) return checkChanges([button.dataset.update], origin);
-  const keys = pickedUpdates ? [...pickedUpdates] : allPackages.map(key).filter(selectableUpdate);
+  const keys = isPickingUpdates() ? [...pickedUpdates] : allPackages.map(key).filter(selectableUpdate);
   if (!keys.length) return;
   if (!canEnqueue()) return checkChanges(keys, origin);
   const message = { action: 'enqueueUpdate', keys };
   if (updateMode === 'running') message.owner = currentRequest.id;
   postUpdate(message);
-  if (pickedUpdates) setUpdateSelection(false);
+  if (isPickingUpdates()) {
+    // A repeated shortcut must never expand a batch to all remaining updates.
+    pickedUpdates.clear();
+    syncUpdateSelection();
+    focusPackageList();
+  }
 }
 
 $('packages').addEventListener('click', event => {
   const row = event.target.closest('.package-row');
   if (row) selectPackageRow(row);
-  if (pickedUpdates && row) {
+  if (isPickingUpdates() && row) {
     event.stopImmediatePropagation();
     toggleUpdate(row);
     return;
@@ -258,7 +260,6 @@ function handleCancelledPlan(event) {
   }
   $('confirm').close();
   finishRequest();
-  restoreCancelledFocus();
 }
 
 function handleProgressEvent(event) {
@@ -311,7 +312,7 @@ function offerUpdateQuit(event) {
     $('notice-reopen-option').hidden = false;
   }
   $('notice-reopen').checked = apps.length > 0 && event.reopen;
-  $('notice-ok').focus({ preventScroll: true });
+  $('notice-title').focus({ preventScroll: true });
 }
 
 window.receiveUpdate = function (event) {
@@ -351,7 +352,10 @@ window.receiveUpdate = function (event) {
       handleCancelledPlan(event);
       break;
     case 'started':
-      if (pickedUpdates) setUpdateSelection(false);
+      if (currentRequest.kind === 'update' && pickedUpdates) {
+        if (isPickingUpdates()) setUpdateSelection(false);
+        else pickedUpdates = null;
+      }
       currentRequest.retryToken = null;
       $('confirm').close();
       currentRequest.plan = null;
@@ -400,9 +404,8 @@ window.receiveUpdate = function (event) {
   }
 };
 
-function reviewCleanup(kind, trigger, recoveryID) {
+function reviewCleanup(kind, recoveryID) {
   if (!recoveryID || packageActionsUnavailable()) return;
-  if (!popupScroll) popupReturnFocus = captureInventoryFocus(trigger);
   $('operation-panel').close();
   submitOperation({ action: operationConfig[kind].prepare, recoveryID },
     operationConfig[kind].checking, { kind, keys: [], recoveryID });

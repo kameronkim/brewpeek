@@ -50,9 +50,12 @@ final class AppUpdateUITests: XCTestCase {
       assert(!label.hidden && $('updates-filter').textContent === 'Updates 1', 'Survives inventory replacement');
       setAppUpdateVersion('0.6.1', '13', true);
       const install = $('app-update-install');
-      assert(!install.hidden && install.textContent === 'Update' && install.getAttribute('aria-label') === 'Update BrewPeek',
+      assert(label.hidden && !install.hidden && install.firstChild.textContent === 'Update 0.6.1' && install.getAttribute('aria-label') === 'Update BrewPeek',
         'Name the app update separately from package updates');
+      assert($('available-release').href.endsWith('/tag/v0.6.1') && install.querySelector('kbd').textContent==='⇧⌘U',
+        'Keep the release notes separate from the install shortcut');
       setAppUpdateVersion(null, null, false, false, '0.6.0');
+      assert($('available-release').hidden && !$('available-release').hasAttribute('href'), 'Clear the release link');
       assert(!current.hidden && current.textContent === '0.6.0', 'Keep current version after offer clears');
       assert(!notes.hasAttribute('href') && !notes.hasAttribute('aria-label'), 'Remove the old release link');
       assert(label.hidden && label.textContent === '' && !$('updates-filter').hidden, 'Clears only the app version');
@@ -64,6 +67,16 @@ final class AppUpdateUITests: XCTestCase {
     for width in [480, 768, 1100] {
       let page = try WebTestPage(width: CGFloat(width))
       let positions = try XCTUnwrap(try page.run("""
+        const now = new Date();
+        const day = [now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('.');
+        setInventory({formulae:[],casks:[],taps:[],environment:{updated:day+' 10:24 KST'}});
+        const time = $('footer-updated');
+        assert(time.textContent===(innerWidth<=640?'10:24 AM':(innerWidth<=800?'':'Last updated · ')+'Today, 10:24 AM'),
+          'Adapt the timestamp to available space');
+        assert(Boolean($('switch-view').offsetWidth)===(innerWidth>640),'Only hide the Tab hint at narrow widths');
+        brewData.environment.updated='2020.01.02 22:24 KST';
+        refreshInventoryStatus();
+        assert(time.textContent.includes('2020.01.02') && time.title.includes('KST'),'Keep the date for older reports');
         const tops = () => ['.brand', '#overview', '#search'].map(
           selector => document.querySelector(selector).getBoundingClientRect().top);
         const states = [
@@ -73,7 +86,8 @@ final class AppUpdateUITests: XCTestCase {
         return states.map(([version, id, enabled, installing]) => {
           setAppUpdateVersion(version, id, enabled, installing, '0.6.0');
           const mast = document.querySelector('.mast');
-          assert(mast.scrollWidth <= mast.clientWidth, 'Versions fit the header');
+          assert(mast.scrollWidth <= mast.clientWidth && time.offsetWidth && time.scrollWidth<=time.clientWidth,
+            'Versions and timestamp fit the header');
           return tops();
         });
         """) as? [[Double]])
@@ -140,7 +154,16 @@ final class AppUpdateUITests: XCTestCase {
     try verifyBlocked(false)
     app.installAppUpdate(offerID: "stale")
     XCTAssertFalse(app.installingAppUpdate)
-    try page.run("$('app-update-install').click(); return true;")
+    try page.run("""
+      const shortcut = {metaKey:true,shiftKey:true,code:'KeyU'};
+      showNotice('Notice','Preview');
+      assert(!pressKey('U',shortcut),'Ignore the install shortcut inside dialogs');
+      $('notice-ok').click();
+      pressKey('U',{...shortcut,repeat:true});
+      pressKey('U',{...shortcut,isComposing:true});
+      pressKey('U',shortcut);
+      return true;
+      """)
     try page.wait { !page.messages.values.isEmpty }
     XCTAssertEqual(page.messages.values.first as? [String: String], ["action": "installAppUpdate", "offerID": originalID])
 
@@ -201,12 +224,12 @@ final class AppUpdateUITests: XCTestCase {
       document.querySelector('[data-sort="version"]').click();
       const rows = [...document.querySelectorAll('.package-row')];
       rows.at(-1).querySelector('.package-button').focus();
-      scrollTo(0, document.body.scrollHeight);
+      packageScroller.scrollTop = packageScroller.scrollHeight;
       const limited = (await captureRelaunchView()).anchors;
       assert(limited.length === 3 && limited.every((a,i) => a.key === rows.at(-1-i).dataset.key),
         'At the last row, fall back to preceding rows');
       document.activeElement.blur();
-      scrollTo(0, 900);
+      packageScroller.scrollTop = 900;
       rows[16].querySelector('.package-button').click();
       return data;
       """)
@@ -229,8 +252,8 @@ final class AppUpdateUITests: XCTestCase {
       assert(state.sort === 'version' && state.direction === 'desc', 'Sort');
       assert(inspector.open && inspector.dataset.key === saved.expanded[0], 'Details reopen on the same package');
       inspector.close();
-      await waitFor(() => !popupScroll);
-      assert(saved.y > 0 && Math.abs(scrollY - saved.y) <= 1, 'Reading position');
+      await waitFor(() => !document.querySelector('dialog[open]'));
+      assert(saved.y > 0 && Math.abs(packageScroller.scrollTop - saved.y) <= 1, 'Reading position');
       $('search').value = '';
       $('search').dispatchEvent(new Event('input'));
       setInventory(data, {relaunchView:saved});
@@ -258,6 +281,8 @@ final class AppUpdateUITests: XCTestCase {
         if (scenario==='searchArrow') {
           $('search').focus({preventScroll:true});
           $('search').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          assert(selectedPackageID==='formula:tool0','Enter the partial results at the first package');
+          $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
           assert(selectedPackageID==='formula:tool1','Navigate the partial search results');
         }
         if (scenario==='modifier' || scenario==='page') {
@@ -267,7 +292,7 @@ final class AppUpdateUITests: XCTestCase {
         if (scenario==='scroll') {
           // An empty filtered list fits in the new compact view, so signal the scroll intent.
           document.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }));
-          scrollTo(0,0);
+          packageScroller.scrollTop = 0;
           await new Promise(resolve=>setTimeout(resolve,80));
         }
         if (security) {
@@ -281,12 +306,12 @@ final class AppUpdateUITests: XCTestCase {
         }
         const target = document.querySelector('[data-key="formula:tool50"]');
         if (scenario==='searchArrow') {
-          assert(selectedPackageID==='formula:tool1' && scrollY===0,'Late notes respect navigation from search');
+          assert(selectedPackageID==='formula:tool1' && packageScroller.scrollTop===0,'Late notes respect navigation from search');
           return true;
         }
         assert(target.classList.contains('selected') === !['scroll','page'].includes(scenario),
           'Restore cursor only when navigation has not superseded it: '+scenario);
-        assert(target && (scenario==='scroll' ? scrollY===0 : scenario==='page' ? scrollY<1000 :
+        assert(target && (scenario==='scroll' ? packageScroller.scrollTop===0 : scenario==='page' ? packageScroller.scrollTop<1000 :
           Math.abs(target.getBoundingClientRect().top-250)<2), scenario);
         return true;
         """, arguments: ["scenario":scenario])

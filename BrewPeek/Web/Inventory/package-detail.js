@@ -88,8 +88,18 @@ function refreshPackageDetail() {
   $('package-title').textContent = p.name;
   fieldsPanel.innerHTML = `<p>${esc(packageDescription(p))}</p>${detail(p)}`;
   fieldsPanel.scrollTop = offset;
+  const edit = inspector.querySelector('[data-note-action=edit]');
+  edit.hidden = !notesReady || notesLoadFailed || noteDrafts.has(key(p));
+  edit.querySelector('span').textContent = packageNotes.has(key(p)) ? 'Edit note' : 'Add note';
+  $('detail-finder').hidden = !fieldsPanel.querySelector('[data-reveal]');
   refreshDetailActions(p);
 }
+
+$('detail-finder').onclick = () => {
+  const path = fieldsPanel.querySelector('[data-reveal].keyboard-row') ||
+    fieldsPanel.querySelector('[data-reveal="apps"]') || fieldsPanel.querySelector('[data-reveal]');
+  path?.click();
+};
 
 function refreshDetailActions(p) {
   if (!p) return;
@@ -110,7 +120,7 @@ function openPackage(id) {
   selectedPackageID = id;
   syncListSelection();
   inspector.dataset.key = id;
-  lockBackground();
+  focusPackageList();
   inspector.showModal();
   refreshPackageDetail();
   fieldsPanel.scrollTop = 0;
@@ -123,7 +133,6 @@ inspector.addEventListener('close', () => {
   delete inspector.dataset.key;
 });
 $('show-environment').onclick = () => {
-  lockBackground();
   $('environment').showModal();
 };
 for (const button of document.querySelectorAll('dialog .close')) {

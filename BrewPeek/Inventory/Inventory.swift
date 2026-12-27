@@ -238,6 +238,7 @@ final class Inventory {
     }
     var snapshot: Record = [
       "snapshotID": snapshotID, "securityRevision": snapshotID,
+      "categoryRevision": PackageCategory.revision,
       "securityCheck": ["scope": "formulae", "status": "checking"],
       "formulae": formulas, "casks": applications, "taps": taps, "environment": environment,
       "updateCheck": state, "sizeCache": sizes.cache,

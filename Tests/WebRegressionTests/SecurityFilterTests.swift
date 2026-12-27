@@ -28,7 +28,7 @@ final class SecurityFilterTests: XCTestCase {
         const target = () => document.querySelector('[data-key="formula:pkg28"]');
         selectPackageRow(target());
         target().scrollIntoView({block:'center'});
-        await waitFor(()=>scrollY>0);
+        await waitFor(()=>packageScroller.scrollTop>0);
         const top = target().getBoundingClientRect().top;
         const changed = rows.slice(0,-1).map(p=>({...p}));
         changed[61].version = '2';
@@ -64,18 +64,18 @@ final class SecurityFilterTests: XCTestCase {
         $('direction').click();
         const libraryID = selectedPackageID;
         setSecurityCheck(check(rows),'new',6);
-        assert(state.filter==='all' && selectedPackageID===libraryID && scrollY===0,
+        assert(state.filter==='all' && selectedPackageID===libraryID && packageScroller.scrollTop===0,
           'Late security results respect Library navigation');
         $('security-filter').click();
         checkPosition();
-        scrollTo(0,0);
+        packageScroller.scrollTop = 0;
         selectPackageRow(document.querySelector('.package-row'));
         setSecurityCheck({status:'checking'},'new',7);
         $('library-filter').click();
         $('direction').click();
         setSecurityCheck(check(rows),'new',8);
         $('security-filter').click();
-        assert(scrollY===0 && selectedPackageID===rows[0].id,'A reordered security list starts at the top');
+        assert(packageScroller.scrollTop===0 && selectedPackageID===rows[0].id,'A reordered security list starts at the top');
         setInventory(inventory('last',rows));
         setSecurityCheck(check(rows,'failed'),'last',9);
         assert($('security-filter').hidden && !document.querySelector('.security-label'),'Failed checks clear previous findings');

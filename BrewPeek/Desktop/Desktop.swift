@@ -160,7 +160,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
       return
     }
-    web.evaluateJavaScript("window.selectVisibleUpdates()") { [weak web] handled, _ in
+    web.evaluateJavaScript("window.selectPackageItems()") { [weak web] handled, _ in
       if handled as? Bool != true { web?.selectAll(nil) }
     }
   }

@@ -1,6 +1,39 @@
 import XCTest
+@testable import BrewPeek
 
 final class InventoryFilterTests: XCTestCase {
+  func testCategoryIconsMatchCatalogAndAppCategories() throws {
+    let catalog = try JSONDecoder().decode(PackageCategory.Catalog.self, from: Data(PackageResources.PackageCategories_json))
+    var categories = Set(CaskApps.categoriesByKind.values)
+    categories.formUnion(catalog.formula.keys)
+    categories.formUnion(catalog.cask.keys)
+    categories.formUnion(catalog.caskPrefixes.values)
+    categories.formUnion(catalog.keywords.map(\.category))
+    categories.insert("Other")
+
+    let page = try WebTestPage()
+    let icons = try XCTUnwrap(page.run("return [...categoryIcons.keys()]") as? [String])
+    XCTAssertEqual(categories.sorted(), icons.sorted())
+  }
+
+  func testCategoryIconsFollowFiltersAndKeepPackageType() throws {
+    let page = try WebTestPage(width: 540, height: 720)
+    try page.run("""
+      const pkg = (type, name, category) => ({id:type+':'+name,type,name,category,direct:true,version:'1',apps:[]});
+      setInventory({formulae:[pkg('formula','ssl','Security'),pkg('formula','tool','Unknown')],
+        casks:[pkg('cask','assistant','AI'),pkg('cask','art','Graphics & Design')],taps:[],environment:{}});
+      const labels = () => [...document.querySelectorAll('.package-symbol')].map(icon=>icon.getAttribute('aria-label'));
+      assert(labels().join('|')==='Cask · Graphics & Design|Cask · AI|Formula · Security|Formula · Other',
+        'Accessible names identify both package kind and category');
+      $('category').value='AI';
+      $('category').dispatchEvent(new Event('change'));
+      const icon=document.querySelector('.package-symbol');
+      assert(labels().join()==='Cask · AI' && icon.getBoundingClientRect().width===18 &&
+        icon.querySelector('path').getBBox().width>0,'Filter and compact icon agree');
+      return true;
+      """)
+  }
+
   func testPackageScopeAcrossTabs() throws {
     let page = try WebTestPage()
     try page.run("""
@@ -54,6 +87,11 @@ final class InventoryFilterTests: XCTestCase {
     let page = try WebTestPage(width: 480)
     try page.run("""
       setInventory({formulae:[],casks:[],taps:[],environment:{}});
+      const toggle=$('filters-button'), filters=$('package-filters');
+      assert(toggle.offsetWidth && !filters.offsetWidth && $('environment').contains($('overview')),
+        'Compact filters start collapsed and the overview is in Environment');
+      toggle.click();
+      assert(filters.offsetWidth && toggle.getAttribute('aria-expanded')==='true','Show compact filters');
       const trigger=$('scope-toggle'), menu=$('scope-menu');
       const keydown=(target,key)=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
       trigger.focus(); keydown(trigger,'ArrowDown');
@@ -64,6 +102,11 @@ final class InventoryFilterTests: XCTestCase {
       assert(menu.hidden && document.activeElement===trigger && trigger.textContent==='Direct','Escape preserves selection and focus');
       const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
       assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');
+      trigger.click();
+      document.querySelector('[data-scope=all]').click();
+      toggle.click();
+      assert(filters.hidden && $('filter-count').textContent==='1' && state.scope==='all',
+        'Collapsing filters keeps the chosen scope and indicates an active filter');
       return true;
       """)
   }
@@ -89,13 +132,16 @@ final class InventoryFilterTests: XCTestCase {
     page.resize(width: 720)
     try page.run("""
       await waitFor(()=>document.querySelector('.installed').offsetWidth>0 && shown()==='—,—,4.0');
-      assert($('sort').selectedOptions[0].textContent==='Available' &&
+      await waitFor(()=>!$('package-filters').hidden && document.querySelector('.overview').contains($('overview')));
+      assert(!$('filters-button').offsetWidth && $('sort').selectedOptions[0].textContent==='Available' &&
         document.activeElement===versionHeader(), 'Wide Available keeps its own sort and focus');
       return true;
       """)
     page.resize(width: 640)
     try page.run("""
       await waitFor(()=>document.querySelector('.installed').offsetWidth===0 && shown()==='2.0,4.0,10.0');
+      await waitFor(()=>$('package-filters').hidden);
+      $('filters-button').click();
       assert($('sort').selectedOptions[0].textContent==='Version','The menu matches the narrow column');
       $('sort').value='version';
       $('sort').dispatchEvent(new Event('change'));
@@ -112,13 +158,13 @@ final class InventoryFilterTests: XCTestCase {
       }));
       setInventory({formulae,casks:[],taps:[],environment:{}});
       document.querySelector('[data-sort="availableVersion"]').click();
-      assert(scrollY===0 && selectedPackageID==='formula:p0','Wide order starts at p0');
+      assert(packageScroller.scrollTop===0 && selectedPackageID==='formula:p0','Wide order starts at p0');
       return true;
       """)
     page.resize(width: 480, height: 490)
     try page.run("""
       await waitFor(()=>document.querySelector('.package-row').dataset.key==='formula:p89');
-      assert(scrollY===0 && selectedPackageID==='formula:p89','Compact order starts at p89');
+      assert(packageScroller.scrollTop===0 && selectedPackageID==='formula:p89','Compact order starts at p89');
       return true;
       """)
   }

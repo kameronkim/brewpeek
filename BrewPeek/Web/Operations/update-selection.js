@@ -2,10 +2,14 @@
 let pickedUpdates = null;
 const selectUpdates = $('select-updates');
 
+function isPickingUpdates() {
+  return state.filter === 'updates' && pickedUpdates !== null;
+}
+
 function setUpdateSelection(enabled) {
   pickedUpdates = enabled ? new Set() : null;
   render();
-  $('packages').focus({ preventScroll: true });
+  focusPackageList();
 }
 
 selectUpdates.onclick = () => setUpdateSelection(!pickedUpdates);
@@ -19,7 +23,7 @@ function toggleUpdate(row) {
   if (!selectableUpdate(id)) return;
   if (!pickedUpdates.delete(id)) pickedUpdates.add(id);
   syncUpdateSelection();
-  $('packages').focus({ preventScroll: true });
+  focusPackageList();
 }
 
 function pickVisible(checked) {
@@ -30,20 +34,28 @@ function pickVisible(checked) {
     else pickedUpdates.delete(id);
   }
   syncUpdateSelection();
-  $('packages').focus({ preventScroll: true });
+  focusPackageList();
 }
 
-window.selectVisibleUpdates = function () {
-  if (!pickedUpdates || document.querySelector('dialog[open]') ||
+window.selectPackageItems = function () {
+  return selectAllVersions() || selectVisibleUpdates();
+};
+
+function selectVisibleUpdates() {
+  if (!isPickingUpdates() || document.querySelector('dialog[open]') ||
       document.activeElement.matches('input:not([type=checkbox]), textarea, [contenteditable]')) return false;
   if (pendingSearch) applySearch();
   pickVisible(true);
   return true;
-};
+}
 
 function syncUpdateSelection() {
   selectUpdates.hidden = state.filter !== 'updates';
-  const selecting = !!pickedUpdates;
+  const selecting = isPickingUpdates();
+  // A refresh can invalidate selections even while another tab is visible.
+  if (pickedUpdates) {
+    for (const id of pickedUpdates) if (!selectableUpdate(id)) pickedUpdates.delete(id);
+  }
   const queue = !selectUpdates.hidden && showsQueueAction();
   const list = $('package-list');
   list.classList.toggle('picking', selecting);
@@ -54,7 +66,6 @@ function syncUpdateSelection() {
   }
 
   if (selecting) {
-    for (const id of pickedUpdates) if (!selectableUpdate(id)) pickedUpdates.delete(id);
     let eligible = 0, checked = 0;
     for (const row of list.querySelectorAll('.package-row')) {
       const id = row.dataset.key;

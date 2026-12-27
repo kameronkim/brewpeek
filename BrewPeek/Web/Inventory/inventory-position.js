@@ -1,14 +1,14 @@
 // Keep one cursor per view. Package IDs include type and Tap, unlike display names.
 const readingPositions = new Map();
 let selectedPackageID = null;
-let popupScroll = null;
+const packageScroller = $('packages');
 let pendingPosition = null;
 
 function resetListPosition() {
   cancelPendingPosition();
   readingPositions.clear();
   selectedPackageID = null;
-  scrollTo(0, 0);
+  packageScroller.scrollTop = 0;
 }
 
 function selectPackageRow(row) {
@@ -31,10 +31,9 @@ function syncListSelection() {
 }
 
 function listViewport() {
-  const header = document.querySelector('.package-table thead') || document.querySelector('.toolbar');
-  const summary = $('operation-summary');
-  return { top: header.getBoundingClientRect().bottom,
-    bottom: summary.hidden ? innerHeight : summary.getBoundingClientRect().top };
+  const bounds = packageScroller.getBoundingClientRect();
+  const header = packageScroller.querySelector('thead');
+  return { top: header?.getBoundingClientRect().bottom ?? bounds.top, bottom: bounds.bottom };
 }
 
 function rowInView(rect, { top, bottom }) {
@@ -61,7 +60,7 @@ function selectVisibleRow(bounds, preferredTop = bounds.top) {
 function captureInventoryView(maxAnchors = Infinity, { followSelection = state.filter === 'security', trigger } = {}) {
   const selected = document.querySelector('.package-row.selected')?.getBoundingClientRect();
   const view = { filter: state.filter, order: sortedPackages?.order, selectedPackageID, selectedTop: selected?.top,
-    x: scrollX, y: scrollY, anchors: [], focus: captureInventoryFocus(trigger) };
+    x: packageScroller.scrollLeft, y: packageScroller.scrollTop, anchors: [], focus: captureInventoryFocus(trigger) };
   if (view.y <= 0) return view;
   // Sorting can move the selected row far from its former neighbours.
   if (followSelection && selectedPackageID && selected && rowInView(selected, listViewport())) {
@@ -134,8 +133,8 @@ for (const event of ['wheel', 'pointerdown', 'input']) {
     if (!e.target.closest?.('dialog')) cancelPendingPosition();
   }, { capture: true, passive: true });
 }
-window.addEventListener('scroll', () => {
-  if (pendingPosition && scrollY !== pendingPosition.y) cancelPendingPosition();
+packageScroller.addEventListener('scroll', () => {
+  if (pendingPosition && packageScroller.scrollTop !== pendingPosition.y) cancelPendingPosition();
 });
 
 function restoreInventoryView(view) {
@@ -169,12 +168,10 @@ function restoreInventoryView(view) {
   if (view.anchors.length) {
     const rows = new Map([...document.querySelectorAll('.package-row')].map(r => [r.dataset.key, r]));
     const anchor = view.anchors.find(a => rows.has(a.key));
-    if (anchor) y = scrollY + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
+    if (anchor) y = packageScroller.scrollTop + rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
   }
-  scrollTo(view.x, y);
-  // Closing a dialog must not undo a newer background list restoration.
-  if (popupScroll) popupScroll = { x: scrollX, y: scrollY };
-  if (pendingPosition) pendingPosition.y = scrollY;
+  packageScroller.scrollTop = y;
+  if (pendingPosition) pendingPosition.y = packageScroller.scrollTop;
   else if (view.selectedPackageID && view.selectedPackageID !== selectedPackageID) {
     const row = document.querySelector(`.package-row[data-key="${CSS.escape(view.selectedPackageID)}"]`);
     if (row) selectPackageRow(row);

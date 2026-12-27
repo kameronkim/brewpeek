@@ -1,3 +1,7 @@
+function focusPackageList() {
+  $('packages').focus({ preventScroll: true });
+}
+
 function switchPackageView(next) {
   closeScopeMenu();
   cancelPendingPosition();
@@ -16,7 +20,7 @@ function switchPackageView(next) {
     render();
     restoreInventoryView({ x: 0, y: 0, anchors: [], ...saved });
   }
-  $('packages').focus({ preventScroll: true });
+  focusPackageList();
 }
 
 window.showPackageUpdates = function () {
@@ -27,8 +31,10 @@ document.querySelectorAll('[data-filter]').forEach(button => {
   button.onclick = () => switchPackageView(button.dataset.filter);
 });
 
+$('switch-view').onclick = event => cyclePackageViews(event.shiftKey);
+
 function cyclePackageViews(reverse) {
-  const tabs = [...document.querySelectorAll('.segments button:not([hidden])')].map(b => b.dataset.filter);
+  const tabs = [...document.querySelectorAll('.segments [data-filter]:not([hidden])')].map(b => b.dataset.filter);
   const index = tabs.indexOf(state.filter === 'security' ? securityReturnTab : state.filter);
   switchPackageView(tabs[(index + (reverse ? -1 : 1) + tabs.length) % tabs.length]);
 }
@@ -53,10 +59,10 @@ function moveSelection(direction, page) {
   const target = Math.max(0, Math.min(rows.length - 1, index + direction * (page ? step : 1)));
   const row = rows[target];
   selectPackageRow(row);
-  if (page) scrollBy(0, (target - index) * height);
+  if (page) packageScroller.scrollTop += (target - index) * height;
   const bounds = row.getBoundingClientRect();
-  if (bounds.top < top) scrollBy(0, bounds.top - top);
-  else if (bounds.bottom > bottom) scrollBy(0, bounds.bottom - bottom);
+  if (bounds.top < top) packageScroller.scrollTop += bounds.top - top;
+  else if (bounds.bottom > bottom) packageScroller.scrollTop += bounds.bottom - bottom;
 }
 
 $('package-list').addEventListener('focusin', event => {
@@ -81,7 +87,12 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (pickedUpdates && event.key === 'Escape' && source !== $('search') && !source.matches?.('select')) {
+  if (event.key === 'Escape' && source.closest?.('.filters, [data-sort]')) {
+    event.preventDefault();
+    focusPackageList();
+    return;
+  }
+  if (isPickingUpdates() && event.key === 'Escape' && source !== $('search')) {
     event.preventDefault();
     setUpdateSelection(false);
     return;
@@ -91,7 +102,22 @@ document.addEventListener('keydown', event => {
     if (source.value) {
       source.value = '';
       source.dispatchEvent(new Event('input'));
-    } else $('packages').focus({ preventScroll: true });
+    } else focusPackageList();
+    return;
+  }
+  if (source === $('search') && !event.shiftKey && ['ArrowDown', 'Enter'].includes(event.key)) {
+    event.preventDefault();
+    if (pendingSearch) applySearch();
+    const first = $('package-list').querySelector('.package-row');
+    if (!first || event.repeat) return;
+    cancelPendingPosition();
+    selectPackageRow(first);
+    packageScroller.scrollTop = 0;
+    focusPackageList();
+    if (event.key === 'Enter') {
+      if (isPickingUpdates()) toggleUpdate(first);
+      else openPackage(selectedPackageID);
+    }
     return;
   }
   const moving = ['PageDown', 'PageUp', 'ArrowUp', 'ArrowDown'].includes(event.key);
@@ -108,7 +134,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (pendingSearch) applySearch();
-  if (!pickedUpdates && !selectUpdates.hidden && !selectUpdates.disabled &&
+  if (!isPickingUpdates() && !selectUpdates.hidden && !selectUpdates.disabled &&
       (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
     event.preventDefault();
     if (!event.repeat) setUpdateSelection(true);
@@ -120,19 +146,19 @@ document.addEventListener('keydown', event => {
   if (moving) {
     event.preventDefault();
     cancelPendingPosition();
-    $('packages').focus({ preventScroll: true });
+    focusPackageList();
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));
-  } else if (event.key === ' ' || event.key === 'Enter' || (!pickedUpdates && noteShortcut(event))) {
+  } else if (event.key === ' ' || event.key === 'Enter' || (!isPickingUpdates() && noteShortcut(event))) {
     event.preventDefault();
     if (event.repeat) return;
     const row = document.querySelector('.package-row.selected');
     const bounds = listViewport();
     if (!row || !rowInView(row.getBoundingClientRect(), bounds)) {
-      $('packages').focus({ preventScroll: true });
+      focusPackageList();
       selectVisibleRow(bounds);
       return;
     }
-    if (pickedUpdates) return toggleUpdate(row);
+    if (isPickingUpdates()) return toggleUpdate(row);
     if (event.key === ' ' || noteShortcut(event)) {
       openPackage(selectedPackageID);
       if (noteShortcut(event)) editCurrentNote();

@@ -66,6 +66,7 @@ function refreshSecurityFilter() {
   const button = $('security-filter');
   const count = securityFindings.size;
   button.hidden = count === 0 && state.filter !== 'security';
+  $('search').placeholder = compactLayout.matches && !button.hidden ? 'Search…' : 'Search packages or notes…';
   button.textContent = count ? `Security review · ${count}` : 'Security review';
 }
 

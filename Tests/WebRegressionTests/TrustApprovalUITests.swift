@@ -15,7 +15,15 @@ final class TrustApprovalUITests: XCTestCase {
       document.getElementById('cancel').click(); return true;
       """)
     try page.nextMessage("cancel")
-    try page.run("updateMode='ready'; showPlan(trustPlan,false); document.getElementById('start').click(); return true;")
+    try page.run("""
+      updateMode='ready';
+      showPlan(trustPlan,false);
+      pressKey('Enter');
+      pressKey('Enter',{metaKey:true,repeat:true});
+      assert(updateMode==='confirming','Explicit confirmation only');
+      pressKey('Enter',{metaKey:true});
+      return true;
+      """)
     try page.nextMessage("startTrust")
     try page.run("""
       receiveUpdate({kind:'trusting',requestID:currentRequest.id});
@@ -24,7 +32,7 @@ final class TrustApprovalUITests: XCTestCase {
       receiveUpdate({kind:'checking',operation:'update',requestID:currentRequest.id});
       receiveUpdate({kind:'plan',plan:{token:'update-consent',selectedCount:1,packages:[{id:'cask:vendor/tools/app',name:'app',version:'1',availableVersion:'2',reason:'Selected'}]},requestID:currentRequest.id});
       assert(updateMode==='confirming' && document.getElementById('start').textContent==='Update','Update requires separate confirmation');
-      assert(document.querySelector('.confirm-table th').textContent==='Name','Update headers restored');
+      assert(document.querySelector('.confirm-table th').textContent==='Package','Update headers restored');
       restoreUpdateState([{kind:'plan',plan:trustPlan,requestID:'restored'}]);
       assert(currentRequest.kind==='trust' && currentRequest.keys[0]==='cask:vendor/tools/app','Trust plan restored without executing writes');
       return true;

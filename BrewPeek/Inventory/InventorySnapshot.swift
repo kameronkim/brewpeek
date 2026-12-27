@@ -12,8 +12,10 @@ enum InventorySnapshot {
         number == 1 else { throw invalid() }
     }
 
-    value["formulae"] = try packages(formulae, type: "formula")
-    value["casks"] = try packages(casks, type: "cask")
+    let reclassify = value["categoryRevision"] as? Int != PackageCategory.revision
+    value["formulae"] = try packages(formulae, type: "formula", reclassify: reclassify)
+    value["casks"] = try packages(casks, type: "cask", reclassify: reclassify)
+    value["categoryRevision"] = PackageCategory.revision
     value["environment"] = try normalizeEnvironment(environment)
     value["securityCheck"] = securityCheck(in: value)
     return value
@@ -29,7 +31,7 @@ enum InventorySnapshot {
     return environment
   }
 
-  private static func packages(_ records: [Record], type: String) throws -> [Record] {
+  private static func packages(_ records: [Record], type: String, reclassify: Bool) throws -> [Record] {
     var identities = Set<HomebrewPackageName>()
     return try records.map { original in
       let identity = try packageIdentity(original, type: type)
@@ -43,7 +45,13 @@ enum InventorySnapshot {
           return identity.sharesTap(with: previous)
         }
       }
-      package["category"] = try text(package, "category", fallback: "Other")
+      let category = try text(package, "category", fallback: "Other")
+      // Retain the original macOS value across rule changes, including a missing category.
+      if type == "cask", package["appCategory"] == nil { package["appCategory"] = category }
+      package["category"] = reclassify
+        ? PackageCategory.resolve(identity, description: package["description"] as? String,
+          appCategory: type == "cask" ? package["appCategory"] as? String : nil)
+        : category
       for field in ["displayName", "description", "homepage", "tap", "availableVersion",
         "deprecationReason", "replacementFormula", "replacementCask"] {
         if let raw = optional(package, field), !(raw is String) { throw invalid() }

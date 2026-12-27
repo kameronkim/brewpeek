@@ -17,6 +17,22 @@ final class InventoryStoreTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: output), before)
   }
 
+  func testLegacyCategoriesMatchNewInventoryWithoutOverridingThirdPartyAppMetadata() throws {
+    var data = snapshot
+    data["formulae"] = [["type": "formula", "name": "gnupg", "version": "1", "category": "Utility"]]
+    data["casks"] = [
+      ["type": "cask", "name": "claude", "version": "1", "category": "Development"],
+      ["type": "cask", "name": "tool", "version": "1", "category": "Media", "appCategory": NSNull(),
+        "description": "Explore container images"],
+      ["type": "cask", "name": "claude", "tap": "vendor/apps", "version": "1",
+        "description": "AI assistant", "category": "Productivity"],
+    ]
+    let saved = try InventorySnapshot.normalize(data)
+    let restored = try InventorySnapshot.normalize(saved)
+    XCTAssertEqual((restored["formulae"] as? [Record])?.first?["category"] as? String, "Security")
+    XCTAssertEqual((restored["casks"] as? [Record])?.compactMap { $0["category"] as? String }, ["AI", "Other", "Productivity"])
+  }
+
   func testLegacySnapshotRestoresDefaultsAndKeepsOnlySameOriginNotes() throws {
     var data = snapshot
     data["formulae"] = [["name": "demo", "type": "formula", "version": "1", "tap": "owner/tools",

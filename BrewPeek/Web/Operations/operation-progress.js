@@ -2,15 +2,7 @@ function clearOperationSummary() {
   $('operation-summary').replaceChildren();
   $('operation-summary').hidden = true;
   $('operation-panel').close();
-  updateOperationSummaryHeight();
 }
-function updateOperationSummaryHeight() {
-  const summary = $('operation-summary');
-  document.documentElement.style.setProperty(
-    '--operation-summary-height', summary.hidden ? '0px' : `${summary.getBoundingClientRect().height}px`
-  );
-}
-new ResizeObserver(updateOperationSummaryHeight).observe($('operation-summary'));
 function renderOperationSummary(phase, title, running) {
   const summary = $('operation-summary');
   const heading = document.createElement('div');
@@ -31,7 +23,7 @@ function renderOperationSummary(phase, title, running) {
   view.onclick = () => {
     const details = document.querySelector('#operation details:not([hidden])');
     if (details) details.open = true;
-    lockBackground();
+    markDialogRow($('operation-panel'), null);
     $('operation-panel').showModal();
   };
   const review = document.createElement('button');
@@ -50,7 +42,6 @@ function renderOperationSummary(phase, title, running) {
   summary.hidden = false;
   $('operation-heading').textContent = phase;
   syncQueueSummary();
-  updateOperationSummaryHeight();
 }
 
 function isRemovalOperation(kind) {
@@ -275,8 +266,8 @@ function paintResult(result) {
       (result.details || '') + (result.refreshError ? '\n' + result.refreshError : '');
     log.ontoggle = null;
   };
-  if ($('retry-cleanup')) $('retry-cleanup').onclick = () => reviewCleanup('cleanup', $('retry-cleanup'), result.recoveryID);
-  if ($('discard-cleanup')) $('discard-cleanup').onclick = () => reviewCleanup('cleanup-discard', $('discard-cleanup'), result.recoveryID);
+  if ($('retry-cleanup')) $('retry-cleanup').onclick = () => reviewCleanup('cleanup', result.recoveryID);
+  if ($('discard-cleanup')) $('discard-cleanup').onclick = () => reviewCleanup('cleanup-discard', result.recoveryID);
   $('dismiss').onclick = () => {
     const view = captureInventoryView();
     previousResult = null;
