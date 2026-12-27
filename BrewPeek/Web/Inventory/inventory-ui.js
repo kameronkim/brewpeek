@@ -7,16 +7,9 @@ const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
   if (!appInstallButton.hidden && !appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
-document.addEventListener('keydown', event => {
-  if (!event.metaKey || !event.shiftKey || event.altKey || event.ctrlKey || event.isComposing ||
-      event.keyCode === 229 || event.defaultPrevented || (event.code !== 'KeyU' && event.key.toLowerCase() !== 'u') ||
-      appInstallButton.hidden || document.querySelector('dialog[open]')) return;
-  event.preventDefault();
-  if (!event.repeat && !appInstallButton.disabled) appInstallButton.click();
-});
 
 function syncAppInstallAvailability() {
-  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
+  appInstallButton.disabled = !canInstallAppUpdate();
 }
 function setReleaseLink(link, version, current) {
   link.textContent = version ? version + (current ? '' : ' available') : '';
@@ -133,7 +126,7 @@ function renderUpdatedTime() {
 for (const size of [compactLayout, mediumHeader]) size.addEventListener('change', renderUpdatedTime);
 
 function refreshInventoryStatus() {
-  const updated = brewData.environment?.updated;
+  const updated = brewData?.environment?.updated;
   const suffix =
     inventoryRefreshState === 'refreshing'
       ? ' · Refreshing…'
@@ -166,12 +159,6 @@ window.focusPackageSearch = function () {
   $('search').focus({ preventScroll: true });
   $('search').select();
 };
-document.addEventListener('keydown', (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
-    event.preventDefault();
-    window.focusPackageSearch();
-  }
-});
 
 const filtersButton = $('filters-button');
 const filtersPanel = $('package-filters');
@@ -234,6 +221,7 @@ scopeToggle.addEventListener('click', () => {
   else closeScopeMenu();
 });
 scopeToggle.addEventListener('keydown', (event) => {
+  if (ignoreKey(event)) return;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     openScopeMenu();
@@ -250,6 +238,7 @@ scopeMenu.addEventListener('click', (event) => {
   else scopeToggle.focus({ preventScroll: true });
 });
 scopeMenu.addEventListener('keydown', (event) => {
+  if (ignoreKey(event)) return;
   const options = scopeOptions.filter(option => !option.hidden);
   const index = options.indexOf(document.activeElement);
   let next;

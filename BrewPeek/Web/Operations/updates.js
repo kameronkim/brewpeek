@@ -52,21 +52,14 @@ let activity = [],
   activityDirty = false,
   progressPackages = [],
   progressStates = {};
-const updateBusy = () => recoveringCleanup ||
-  ['checking', 'trusting', 'cancelling', 'discarding', 'running', 'verifying', 'refreshingInventory', 'confirming'].includes(updateMode);
 const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
 const bulk = $('update-all');
-function syncPackageActions() {
-  bulk.hidden = !allPackages.some((p) => p.availableVersion);
-  $('update-actions').hidden = bulk.hidden;
-  syncActionAvailability();
-}
-const packageActionsUnavailable = () => installingAppUpdate || updateBusy() || inventoryRefreshState !== 'idle';
-function syncActionAvailability() {
+
+function syncActionAvailability({ rowsRendered = false } = {}) {
   syncAppInstallAvailability();
-  $('refresh').disabled = installingAppUpdate || updateBusy() || inventoryRefreshState === 'refreshing';
+  $('refresh').disabled = !canRefreshInventory();
   syncResultActions();
-  syncQueueActions();
+  syncQueueActions({ rowsRendered });
 }
 
 function syncResultActions() {
@@ -102,9 +95,7 @@ function finishRequest(options) {
   setUpdateMode(previousResult ? 'result' : 'ready', options);
 }
 function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
-  if (packageActionsUnavailable() || !keys.length) return;
-  if (queuedUpdates.size && (operation !== 'update' || trigger !== $('queue-review') &&
-      trigger !== $('retry-plan'))) return;
+  if (!keys.length || !canPrepareChanges(operation, trigger)) return;
   if (inspector.open) inspector.close();
   if ($('operation-panel').open) $('operation-panel').close();
   submitOperation({ action: operationConfig[operation].prepare, keys }, undefined, { kind: operation, keys: [...keys] });

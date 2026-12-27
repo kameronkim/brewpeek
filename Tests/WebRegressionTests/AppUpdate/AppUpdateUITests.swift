@@ -140,6 +140,8 @@ final class AppUpdateUITests: XCTestCase {
     try verifyBlocked(true)
     app.operation.publishPlan(.update(UpgradePlan(selected: [], packages: [], excluded: [])), requestID: "preview")
     try verifyBlocked(true)
+    XCTAssertTrue(app.availability.canUseCurrentInventory)
+    XCTAssertFalse(app.availability.canStartStandaloneTask)
     _ = app.operation.beginPreparation(requestID: "confirmed", rechecking: true)
     XCTAssertTrue(app.operation.beginExecution("confirmed", plan: [:]))
     try verifyBlocked(true)
@@ -280,14 +282,14 @@ final class AppUpdateUITests: XCTestCase {
         setInventory(data,{relaunchView:saved});
         if (scenario==='searchArrow') {
           $('search').focus({preventScroll:true});
-          $('search').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          pressKey('ArrowDown');
           assert(selectedPackageID==='formula:tool0','Enter the partial results at the first package');
-          $('packages').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+          pressKey('ArrowDown');
           assert(selectedPackageID==='formula:tool1','Navigate the partial search results');
         }
         if (scenario==='modifier' || scenario==='page') {
           const key = scenario==='page' ? 'PageDown' : 'Shift';
-          document.body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+          pressKey(key, {}, document.body);
         }
         if (scenario==='scroll') {
           // An empty filtered list fits in the new compact view, so signal the scroll intent.

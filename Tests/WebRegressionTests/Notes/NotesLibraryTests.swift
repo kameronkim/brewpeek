@@ -109,7 +109,7 @@ final class NotesLibraryTests: XCTestCase {
       const drafts = names.map(name => ['formula:' + name, name === 'edited' ? 'Unsaved' : 'Saved']);
       window.fullInventory = {formulae:names.map(name => ({id:'formula:' + name,name,type:'formula',version:'1',direct:true})),
         casks:[],taps:[],environment:{}};
-      setInventory({...fullInventory,formulae:[]}, {cached:true,relaunchView:{drafts}});
+      setInventory({...fullInventory,formulae:[]}, {refreshState:'refreshing',relaunchView:{drafts}});
       await loadPackageNotes();
       showPackageNotes();
       window.deleteFromLibrary = name => {

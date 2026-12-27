@@ -14,10 +14,6 @@ function setUpdateSelection(enabled) {
 
 selectUpdates.onclick = () => setUpdateSelection(!pickedUpdates);
 
-function selectableUpdate(id) {
-  return packagesByID.get(id)?.availableVersion && !runningUpdates.has(id) && !queuedUpdates.has(id);
-}
-
 function toggleUpdate(row) {
   const id = row.dataset.key;
   if (!selectableUpdate(id)) return;

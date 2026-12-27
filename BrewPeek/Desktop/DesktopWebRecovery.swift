@@ -11,14 +11,14 @@ extension DesktopApp {
     loading.isHidden = false
     refreshButton.isHidden = true
     loadingTitle.stringValue = NSLocalizedString(
-      busy ? "Waiting for Homebrew to finish…" : "Restoring BrewPeek…", comment: "")
+      availability.busy ? "Waiting for Homebrew to finish…" : "Restoring BrewPeek…", comment: "")
     loadingSpinner.startAnimation(nil)
     reloadTerminatedWebContentIfReady()
   }
 
   /// Wait for the owned native worker. A screen failure must never restart or cancel a mutation.
   func reloadTerminatedWebContentIfReady() {
-    guard webRecovery.isRecovering, !webRecovery.isLoading, !busy else { return }
+    guard webRecovery.isRecovering, !webRecovery.isLoading, !availability.busy else { return }
     webRecovery.isLoading = true
     loadingTitle.stringValue = NSLocalizedString("Restoring BrewPeek…", comment: "")
     web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())

@@ -75,7 +75,7 @@ final class UpdateQuitTests: XCTestCase {
     schedule(app, reopen: true)
     XCTAssertEqual(preferred(), false, "An update with no closed apps keeps the stored preference")
     app.finishUpdate(success, requestID: "old", quit: { quits += 1 })
-    XCTAssertTrue(app.busy)
+    XCTAssertTrue(app.availability.busy)
     app.finishUpdate(success, requestID: id, quit: { quits += 1 })
     XCTAssertEqual(quits, 1)
     XCTAssertNil(app.operation.updateQuit)
@@ -96,7 +96,7 @@ final class UpdateQuitTests: XCTestCase {
       schedule(app, reopen: true)
       app.finishUpdate(success.merging(change) { _, new in new }, requestID: id,
         open: { _, _ in XCTFail("Incomplete update launched an app") }, quit: { XCTFail("Unexpected quit: \(change)") })
-      XCTAssertFalse(app.busy)
+      XCTAssertFalse(app.availability.busy)
       XCTAssertNil(app.operation.updateQuit)
     }
   }
@@ -115,16 +115,16 @@ final class UpdateQuitTests: XCTestCase {
       app.finishUpdate(result, requestID: id, open: { target, callback in
         callbacks[target["name"] as! String] = callback
       }, quit: { quits += 1 })
-      XCTAssertTrue(app.busy)
+      XCTAssertTrue(app.availability.busy)
       XCTAssertEqual(app.applicationShouldTerminate(.shared), .terminateCancel)
       if mode == "cancel" { app.handleUpdate(["action": "cancelScheduledQuit", "requestID": id]) }
       try XCTUnwrap(callbacks["Photo"])(nil)
       if mode != "missing target" {
         XCTAssertEqual(quits, 0)
-        XCTAssertTrue(app.busy)
+        XCTAssertTrue(app.availability.busy)
         try XCTUnwrap(callbacks["Video"])(mode == "launch failure" ? "Launch failed" : nil)
       }
-      XCTAssertFalse(app.busy)
+      XCTAssertFalse(app.availability.busy)
       XCTAssertEqual(quits, mode == "success" ? 1 : 0)
       let saved = try XCTUnwrap(app.webRecovery.lastResult)
       let retry = try XCTUnwrap(saved["reopenApps"] as? [String: Record])

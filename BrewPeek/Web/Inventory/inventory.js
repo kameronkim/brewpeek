@@ -167,7 +167,7 @@ function refreshInventoryControls() {
     state.sort !== 'name' || state.direction !== 'asc'
   ].filter(Boolean).length;
   $('filter-count').textContent = active || '';
-  syncPackageActions();
+  syncActionAvailability({ rowsRendered: true });
 }
 let visiblePackages = [];
 let pendingSearch = false;
@@ -285,7 +285,7 @@ function renderOverview() {
     .join('');
 }
 $('refresh').addEventListener('click', () => {
-  if (!updateBusy()) window.webkit.messageHandlers.refreshInventory.postMessage(null);
+  if (canRefreshInventory()) window.webkit.messageHandlers.refreshInventory.postMessage(null);
 });
 $('search').addEventListener('input', (event) => {
   resetListPosition();
@@ -348,8 +348,11 @@ $('packages').addEventListener('click', (event) => {
   openPackage(tr.dataset.key);
 });
 window.setInventory = function (data, {
-  preserveView = true, retainSecurity = true, relaunchView, cached = false, queue
+  preserveView = true, retainSecurity = true, relaunchView, refreshState, queue
 } = {}) {
+  // Native refreshes supply the state before rendering. Operation snapshots keep the current state.
+  const cached = refreshState !== undefined && refreshState !== 'idle';
+  if (refreshState !== undefined) inventoryRefreshState = refreshState;
   const sameInstallation = brewData?.environment?.prefix === data.environment.prefix;
   const previousPackages = retainSecurity && !cached && sameInstallation &&
     brewData?.snapshotID && data.snapshotID && data.snapshotID !== brewData.snapshotID ? packagesByID : null;
@@ -381,6 +384,8 @@ window.setInventory = function (data, {
   const updateCount = allPackages.filter((p) => Boolean(p.availableVersion)).length;
   if (initial && !restoring && updateCount) state.filter = 'updates';
   updates.hidden = updateCount === 0;
+  bulk.hidden = updates.hidden;
+  $('update-actions').hidden = updates.hidden;
   updates.innerHTML = `Updates <b>${updateCount}</b>`;
   if (!updateCount) pickedUpdates = null;
   if (!updateCount && securityReturnTab === 'updates') securityReturnTab = 'all';

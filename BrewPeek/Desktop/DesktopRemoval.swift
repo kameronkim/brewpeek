@@ -80,7 +80,7 @@ struct DesktopRemoval {
 
 extension DesktopApp {
   @objc func removeApp() {
-    guard canRemoveApp, let bundleID = Bundle.main.bundleIdentifier else { return }
+    guard availability.canRemoveApp, let bundleID = Bundle.main.bundleIdentifier else { return }
     auxiliaryBusy = true
     refreshButton.isEnabled = false
     let alert = NSAlert()

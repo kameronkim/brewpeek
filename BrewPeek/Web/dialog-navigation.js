@@ -118,9 +118,8 @@ function operationKey(event, key, panel) {
   scrollDialog(event, content && content.scrollHeight > content.clientHeight ? content : panel);
 }
 
-document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey) return;
-  if (event.key === 'Tab' && !event.metaKey && document.querySelector('dialog[open]')) return event.preventDefault();
+function navigateDialog(event) {
+  if (event.key === 'Tab' && !event.metaKey) return event.preventDefault();
   const dialog = event.target.closest?.('dialog[open]');
   if (!dialog || dialog !== document.activeElement.closest('dialog[open]')) return;
   if (event.shiftKey || event.key === 'Escape') return;
@@ -138,4 +137,4 @@ document.addEventListener('keydown', event => {
   if (dialog === $('environment') && key === 'g') return dialogClick(event, $('project-link'));
   if (dialog === $('environment') && key === 'r') return dialogClick(event, $('available-release'));
   scrollDialog(event, dialog);
-});
+}

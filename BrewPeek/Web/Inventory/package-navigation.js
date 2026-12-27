@@ -70,9 +70,7 @@ $('package-list').addEventListener('focusin', event => {
   if (row) selectPackageRow(row);
 });
 
-document.addEventListener('keydown', event => {
-  if (!brewData || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
-      event.altKey || event.ctrlKey || document.querySelector('dialog[open]')) return;
+function navigatePackages(event) {
   const source = event.target;
   const navigating = source === document.body || source === document || source === $('packages') ||
     source.matches?.('.package-button');
@@ -173,4 +171,4 @@ document.addEventListener('keydown', event => {
     if (action?.hasAttribute('data-update')) reviewUpdates(action, $('packages'));
     else action?.click();
   }
-});
+}

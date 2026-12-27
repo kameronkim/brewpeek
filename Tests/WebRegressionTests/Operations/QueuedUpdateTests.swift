@@ -40,7 +40,7 @@ final class QueuedUpdateTests: XCTestCase {
       assert(bulk.textContent.includes('Queue 2'), 'Running package excluded');
       bulk.click();
       assert($('pick-all') && !pickedUpdates.size && bulk.disabled, 'Keep selection empty after queueing');
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true}));
+      pressKey('Enter',{metaKey:true});
       return true;
       """)
     let request = try page.nextMessage("enqueueUpdate")
@@ -125,7 +125,7 @@ final class QueuedUpdateTests: XCTestCase {
       """, arguments: ["packages": Array(packages.prefix(2))])
 
     XCTAssertTrue(app.finishPackageOperation(["kind": "error", "message": "Refresh failed"], requestID: "active"))
-    XCTAssertTrue(app.homebrewBlocksAppUpdate)
+    XCTAssertTrue(app.availability.homebrewBlocksAppUpdate)
     try page.run("""
       await waitFor(()=>$('queue-review')?.textContent==='Refresh to review');
       const pending = $('queue-list').querySelectorAll('[data-dequeue]');
@@ -154,8 +154,7 @@ final class QueuedUpdateTests: XCTestCase {
       setRefreshState('refreshing');
       assert(add.isConnected && add.getAttribute('aria-disabled')==='true','Queue stays mounted and unavailable');
       add.click();
-      setInventory(inventory);
-      setRefreshState('idle');
+      setInventory(inventory, {refreshState:'idle'});
       const restored = document.activeElement;
       assert(restored.dataset.enqueue===add.dataset.enqueue && restored.matches(':enabled:not([aria-disabled="true"])'),
         'Refresh keeps focus on the same Queue action');
@@ -185,7 +184,7 @@ final class QueuedUpdateTests: XCTestCase {
     try page.nextMessage("cancel")
     for _ in 0..<2 { app.handleUpdate(try page.nextMessage("dequeueUpdate")) }
     XCTAssertTrue(app.operation.queue.pending.isEmpty)
-    XCTAssertFalse(app.homebrewBlocksAppUpdate)
+    XCTAssertFalse(app.availability.homebrewBlocksAppUpdate)
     try page.run("""
       await waitFor(()=>!$('dismiss').hidden);
       assert(!$('update-all').disabled && $('queue-review').hidden,'Normal actions are available again');

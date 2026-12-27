@@ -68,7 +68,7 @@ extension DesktopApp {
   }
 
   func restorePendingRemoval() {
-    guard !recoveryChecked, canUseCurrentInventory,
+    guard !recoveryChecked, availability.canUseCurrentInventory,
       let control = operation.beginRecoveryInspection() else { return }
     recoveryChecked = true
     auxiliaryBusy = true

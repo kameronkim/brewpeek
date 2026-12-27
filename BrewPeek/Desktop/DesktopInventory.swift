@@ -7,7 +7,7 @@ extension DesktopApp {
   }
 
   func refreshInventory(reusingRecent: Bool) {
-    guard canStartStandaloneTask else { return }
+    guard availability.canStartStandaloneTask else { return }
     if appUpdates.retryOnRefresh { checkAppVersion(manual: false) }
     inventoryRefresh.refresh(output: output, security: security, reusingRecent: reusingRecent,
       onStart: showRefreshProgress) { [weak self] result in
@@ -63,7 +63,7 @@ extension DesktopApp {
     guard pageReady else { return }
     web.callAsyncJavaScript(
       "window.setRefreshState(state)",
-      arguments: ["state": refreshState.rawValue], in: nil, in: .page
+      arguments: ["state": availability.refreshState.rawValue], in: nil, in: .page
     ) { _ in }
   }
 
@@ -81,11 +81,10 @@ extension DesktopApp {
         self.web.isHidden = false
         self.web.callAsyncJavaScript(
           """
-          window.setInventory(snapshot, { relaunchView, queue, cached: refreshState !== 'idle' });
-          window.setRefreshState(refreshState);
+          window.setInventory(snapshot, { relaunchView, queue, refreshState });
           return true;
           """,
-          arguments: ["snapshot": snapshot, "queue": self.operation.queue.record, "refreshState": self.refreshState.rawValue,
+          arguments: ["snapshot": snapshot, "queue": self.operation.queue.record, "refreshState": self.availability.refreshState.rawValue,
             "relaunchView": self.relaunchView as Any? ?? NSNull()], in: nil,
           in: .page
         ) { [weak self] result in
@@ -122,7 +121,7 @@ extension DesktopApp {
   func showLoadingFailure(useSavedData: Bool = false) {
     if webRecovery.isRecovering {
       // The native worker still owns its request until it finishes.
-      guard !backgroundWorkInProgress, operation.phase == .idle else { return }
+      guard !availability.workerActive else { return }
       inventoryRefresh.invalidateLoad()
       webRecovery.finishRecovery()
       operation.dismissPendingRequest()

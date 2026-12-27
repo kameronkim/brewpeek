@@ -172,14 +172,15 @@ function editCurrentNote() {
 }
 
 inspector.addEventListener('keydown', event => {
-  if (!event.isComposing && event.keyCode !== 229 && !event.target.matches('input') &&
+  if (ignoreKey(event)) return;
+  if (!event.target.matches('input') &&
       !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && noteShortcut(event)) {
     event.preventDefault();
     if (!event.repeat) editCurrentNote();
     return;
   }
   const input = event.target;
-  if (input.dataset.noteAction !== 'input' || event.isComposing || event.keyCode === 229) return;
+  if (input.dataset.noteAction !== 'input') return;
   if (event.key !== 'Enter' && event.key !== 'Escape') return;
   event.preventDefault();
   if (input.readOnly || event.repeat || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
