@@ -131,10 +131,11 @@ function row(p) {
   const kind = actionKind(p);
   const note = listNote(p);
   const version = p.availableVersion;
+  const selecting = isPickingUpdates();
   const identity = duplicateNames.has(p.name) ? esc(p.tap) + ' · ' : '';
   return `<tr class="package-row" data-key="${id}">
-    <td><button class="package-button" ${pickedUpdates ? 'role="checkbox"' : 'aria-haspopup="dialog" aria-controls="package-detail"'} tabindex="-1">
-      ${pickedUpdates ? '<span class="pick"></span>' : packageSymbol(p)}
+    <td><button class="package-button" ${selecting ? 'role="checkbox"' : 'aria-haspopup="dialog" aria-controls="package-detail"'} tabindex="-1">
+      ${selecting ? '<span class="pick"></span>' : packageSymbol(p)}
       <span class="package-copy">
         <span class="package-title">
           <span class="package-name" title="${esc(p.name)}">${highlighted(p.name)}</span>
@@ -163,7 +164,7 @@ function packageTable(items) {
     const active = state.sort === id;
     const ascending = state.direction === 'asc';
     const order = active ? (ascending ? 'ascending' : 'descending') : 'none';
-    const selectAll = pickedUpdates && id === 'name'
+    const selectAll = isPickingUpdates() && id === 'name'
       ? '<input id="pick-all" type="checkbox" aria-label="Select all visible updates" title="Select all visible updates (⌘A)">' : '';
     return `<th scope="col" aria-sort="${order}">${selectAll}<button data-sort="${id}">${label}${active ? (ascending ? ' ↑' : ' ↓') : ''}</button></th>`;
   });
@@ -188,7 +189,6 @@ searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
 
 function render() {
   pendingSearch = false;
-  if (state.filter !== 'updates') pickedUpdates = null;
   syncScopePicker();
   $('package-type').hidden = state.filter === 'security';
   $('package-type').value = state.type;
@@ -235,7 +235,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
     : filtered.length ? packageTable(filtered)
     : `<p class="empty">${emptyListMessage()}</p>`;
   syncListSelection();
-  if (searchOnly && pickedUpdates) syncUpdateSelection();
+  if (searchOnly && isPickingUpdates()) syncUpdateSelection();
   $('results').textContent =
     checking ? '' : filtered.length === 0 ? 'No results' : countLabel(filtered.length, allPackages.length);
   document
@@ -380,6 +380,7 @@ window.setInventory = function (data, {
   if (initial && !restoring && updateCount) state.filter = 'updates';
   updates.hidden = updateCount === 0;
   updates.innerHTML = `Updates <b>${updateCount}</b>`;
+  if (!updateCount) pickedUpdates = null;
   if (!updateCount && securityReturnTab === 'updates') securityReturnTab = 'all';
   if (!updateCount && state.filter === 'updates') state.filter = 'all';
 

@@ -1,3 +1,7 @@
+function focusPackageList() {
+  $('packages').focus({ preventScroll: true });
+}
+
 function switchPackageView(next) {
   closeScopeMenu();
   cancelPendingPosition();
@@ -16,7 +20,7 @@ function switchPackageView(next) {
     render();
     restoreInventoryView({ x: 0, y: 0, anchors: [], ...saved });
   }
-  $('packages').focus({ preventScroll: true });
+  focusPackageList();
 }
 
 window.showPackageUpdates = function () {
@@ -108,7 +112,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (pendingSearch) applySearch();
-  if (!pickedUpdates && !selectUpdates.hidden && !selectUpdates.disabled &&
+  if (!isPickingUpdates() && !selectUpdates.hidden && !selectUpdates.disabled &&
       (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
     event.preventDefault();
     if (!event.repeat) setUpdateSelection(true);
@@ -120,19 +124,19 @@ document.addEventListener('keydown', event => {
   if (moving) {
     event.preventDefault();
     cancelPendingPosition();
-    $('packages').focus({ preventScroll: true });
+    focusPackageList();
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));
-  } else if (event.key === ' ' || event.key === 'Enter' || (!pickedUpdates && noteShortcut(event))) {
+  } else if (event.key === ' ' || event.key === 'Enter' || (!isPickingUpdates() && noteShortcut(event))) {
     event.preventDefault();
     if (event.repeat) return;
     const row = document.querySelector('.package-row.selected');
     const bounds = listViewport();
     if (!row || !rowInView(row.getBoundingClientRect(), bounds)) {
-      $('packages').focus({ preventScroll: true });
+      focusPackageList();
       selectVisibleRow(bounds);
       return;
     }
-    if (pickedUpdates) return toggleUpdate(row);
+    if (isPickingUpdates()) return toggleUpdate(row);
     if (event.key === ' ' || noteShortcut(event)) {
       openPackage(selectedPackageID);
       if (noteShortcut(event)) editCurrentNote();

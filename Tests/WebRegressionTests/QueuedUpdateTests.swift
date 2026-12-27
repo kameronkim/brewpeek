@@ -39,7 +39,8 @@ final class QueuedUpdateTests: XCTestCase {
       $('pick-all').click();
       assert(bulk.textContent.includes('Queue 2'), 'Running package excluded');
       bulk.click();
-      assert(!$('pick-all'), 'Return to normal mode after queueing');
+      assert($('pick-all') && !pickedUpdates.size && bulk.disabled, 'Keep selection empty after queueing');
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true}));
       return true;
       """)
     let request = try page.nextMessage("enqueueUpdate")
@@ -47,6 +48,18 @@ final class QueuedUpdateTests: XCTestCase {
     XCTAssertEqual(Set(request["keys"] as? [String] ?? []), Set(ids.dropFirst()))
     app.handleUpdate(request)
     XCTAssertEqual(Set(app.operation.queue.pending), Set(ids.dropFirst()))
+    try page.run("""
+      await waitFor(()=>document.querySelectorAll('.action span.queued').length===2);
+      const row=document.querySelector('.action span.queued').closest('tr');
+      row.click();
+      assert(row.classList.contains('selected') && !pickedUpdates.size && bulk.disabled,
+        'Queued rows remain navigable but cannot be picked');
+      $('select-updates').click();
+      assert(row.dataset.key && document.querySelectorAll('.action [data-dequeue]').length===2,
+        'Restore removal buttons outside selection');
+      return true;
+      """)
+    XCTAssertEqual(page.messages.values.filter { $0["action"] as? String == "enqueueUpdate" }.count, 1)
   }
 
   @MainActor func testRunningUpdateOwnsTheQueueAndHidesActiveDependencies() throws {

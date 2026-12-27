@@ -41,7 +41,10 @@ function actionKind(p) {
 function packageAction(p, kind, inDetail = false) {
   const id = key(p);
   if (kind === 'working') return '<span class="working"><i class="pulse"></i>Updating</span>';
-  if (kind === 'queued') return dequeueButton(id, p.name);
+  if (kind === 'queued') {
+    if (!inDetail && isPickingUpdates()) return '<span class="queued">Queued</span>';
+    return dequeueButton(id, p.name);
+  }
   if (kind === 'inspect') return inDetail ? '' : '<button class="subtle-btn inspect">Details</button>';
   const enqueue = kind === 'enqueue';
   const disabled = enqueue ? ` aria-disabled="${!canEnqueue()}"` : packageChangesBlocked() ? ' disabled' : '';

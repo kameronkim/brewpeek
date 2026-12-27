@@ -65,7 +65,11 @@ final class PackageNavigationTests: XCTestCase {
       $('packages').focus();
       press('a',{metaKey:true});
       assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
+      press('Tab');
+      assert(state.filter==='all' && !$('pick-all') && !press('a',{metaKey:true}), 'Library stays independent');
       setInventory({...snapshot, formulae:packages.slice(1)});
+      press('Tab',{shiftKey:true});
+      assert($('pick-all')?.checked && bulk.textContent.includes('Update 1'), 'Restore filtered selection on return');
       assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
       $('packages').focus();
       press('Enter',{metaKey:true});
