@@ -54,6 +54,11 @@ final class InventoryFilterTests: XCTestCase {
     let page = try WebTestPage(width: 480)
     try page.run("""
       setInventory({formulae:[],casks:[],taps:[],environment:{}});
+      const toggle=$('filters-button'), filters=$('package-filters');
+      assert(toggle.offsetWidth && !filters.offsetWidth && $('environment').contains($('overview')),
+        'Compact filters start collapsed and the overview is in Environment');
+      toggle.click();
+      assert(filters.offsetWidth && toggle.getAttribute('aria-expanded')==='true','Show compact filters');
       const trigger=$('scope-toggle'), menu=$('scope-menu');
       const keydown=(target,key)=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
       trigger.focus(); keydown(trigger,'ArrowDown');
@@ -64,6 +69,11 @@ final class InventoryFilterTests: XCTestCase {
       assert(menu.hidden && document.activeElement===trigger && trigger.textContent==='Direct','Escape preserves selection and focus');
       const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
       assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');
+      trigger.click();
+      document.querySelector('[data-scope=all]').click();
+      toggle.click();
+      assert(filters.hidden && $('filter-count').textContent==='1' && state.scope==='all',
+        'Collapsing filters keeps the chosen scope and indicates an active filter');
       return true;
       """)
   }
@@ -89,13 +99,16 @@ final class InventoryFilterTests: XCTestCase {
     page.resize(width: 720)
     try page.run("""
       await waitFor(()=>document.querySelector('.installed').offsetWidth>0 && shown()==='—,—,4.0');
-      assert($('sort').selectedOptions[0].textContent==='Available' &&
+      await waitFor(()=>!$('package-filters').hidden && document.querySelector('.overview').contains($('overview')));
+      assert(!$('filters-button').offsetWidth && $('sort').selectedOptions[0].textContent==='Available' &&
         document.activeElement===versionHeader(), 'Wide Available keeps its own sort and focus');
       return true;
       """)
     page.resize(width: 640)
     try page.run("""
       await waitFor(()=>document.querySelector('.installed').offsetWidth===0 && shown()==='2.0,4.0,10.0');
+      await waitFor(()=>$('package-filters').hidden);
+      $('filters-button').click();
       assert($('sort').selectedOptions[0].textContent==='Version','The menu matches the narrow column');
       $('sort').value='version';
       $('sort').dispatchEvent(new Event('change'));

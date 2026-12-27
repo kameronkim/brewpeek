@@ -84,7 +84,7 @@ function matches(p, query, scope) {
   );
 }
 const packageCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const compactVersions = matchMedia('(max-width: 640px)');
+const compactLayout = matchMedia('(max-width: 640px)');
 const displayedVersion = p => p.availableVersion || p.version;
 
 function sortPackages(sort, direction) {
@@ -98,13 +98,13 @@ function sortPackages(sort, direction) {
 }
 
 function syncVersionColumn() {
-  $('sort').querySelector('[value="availableVersion"]').textContent = compactVersions.matches ? 'Version' : 'Available';
+  $('sort').querySelector('[value="availableVersion"]').textContent = compactLayout.matches ? 'Version' : 'Available';
   if (!brewData || state.sort !== 'availableVersion') return;
   const view = captureInventoryView(1, { followSelection: true });
-  renderPackageList();
+  render();
   restoreInventoryView(view);
 }
-compactVersions.addEventListener('change', syncVersionColumn);
+compactLayout.addEventListener('change', syncVersionColumn);
 syncVersionColumn();
 
 function packageDescription(p) {
@@ -169,6 +169,13 @@ function packageTable(items) {
 
 function refreshInventoryControls() {
   refreshSecurityFilter();
+  const active = [
+    state.type !== 'all' && !$('package-type').hidden,
+    state.category !== 'all',
+    !$('scope-picker').hidden && effectiveScope() !== 'direct',
+    state.sort !== 'name' || state.direction !== 'asc'
+  ].filter(Boolean).length;
+  $('filter-count').textContent = active || '';
   syncPackageActions();
 }
 let visiblePackages = [];
@@ -196,7 +203,7 @@ function sameVisiblePackages(items) {
   return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
 }
 function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
-  const column = state.sort === 'availableVersion' && compactVersions.matches ? 'displayedVersion' : state.sort;
+  const column = state.sort === 'availableVersion' && compactLayout.matches ? 'displayedVersion' : state.sort;
   const order = column + ':' + state.direction;
   if (sortedPackages?.order !== order) {
     sortedPackages = { order, items: sortPackages(column, state.direction) };
@@ -336,7 +343,7 @@ $('packages').addEventListener('click', (event) => {
     state.scope = 'all';
     render();
     if (event.detail) focusPackageList();
-    else $('scope-toggle').focus({ preventScroll: true });
+    else ($('scope-toggle').offsetWidth ? $('scope-toggle') : $('filters-button')).focus({ preventScroll: true });
     return;
   }
   const sorting = event.target.closest('[data-sort]');

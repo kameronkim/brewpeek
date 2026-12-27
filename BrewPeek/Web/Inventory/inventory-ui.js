@@ -5,8 +5,16 @@ let installingAppUpdate = false;
 let nativeAppInstallEnabled = false;
 const appInstallButton = $('app-update-install');
 appInstallButton.addEventListener('click', () => {
-  if (!appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
+  if (!appInstallButton.hidden && !appInstallButton.disabled) postUpdate({action: 'installAppUpdate', offerID: appInstallButton.dataset.offerId});
 });
+document.addEventListener('keydown', event => {
+  if (!event.metaKey || !event.shiftKey || event.altKey || event.ctrlKey || event.isComposing ||
+      event.keyCode === 229 || event.defaultPrevented || (event.code !== 'KeyU' && event.key.toLowerCase() !== 'u') ||
+      appInstallButton.hidden || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  if (!event.repeat && !appInstallButton.disabled) appInstallButton.click();
+});
+
 function syncAppInstallAvailability() {
   appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
 }
@@ -26,12 +34,22 @@ window.setAppUpdateVersion = function (version, offerID, enabled, installing = f
   setReleaseLink(current, currentVersion, true);
   const label = $('app-update-version');
   setReleaseLink($('app-release-notes'), version, false);
-  label.hidden = !version;
-  appInstallButton.hidden = !version || !offerID;
+  const downloadable = Boolean(version && offerID);
+  label.hidden = !version || downloadable;
+  const release = $('available-release');
+  setReleaseLink(release, downloadable ? version : null, false);
+  release.hidden = !release.hasAttribute('href');
+  if (!release.hidden) release.textContent = `Release notes · ${version}`;
+  appInstallButton.hidden = !downloadable;
   appInstallButton.dataset.offerId = offerID || '';
-  nativeAppInstallEnabled = Boolean(enabled);
+  nativeAppInstallEnabled = downloadable && enabled && !installing;
   syncAppInstallAvailability();
-  appInstallButton.textContent = installing ? 'Updating…' : 'Update';
+  appInstallButton.textContent = installing ? 'Updating…' : `Update ${version || ''}`.trim();
+  if (downloadable && !installing) {
+    const shortcut = document.createElement('kbd');
+    shortcut.textContent = '⇧⌘U';
+    appInstallButton.append(shortcut);
+  }
   if (installingAppUpdate !== installing) {
     installingAppUpdate = installing;
     if (installing) backUpRelaunchDrafts();
@@ -96,6 +114,24 @@ function restoreInventoryFocus(focus) {
   if (focus.selection && element.matches('.note-editor')) element.setSelectionRange(...focus.selection);
 }
 
+const mediumHeader = matchMedia('(max-width: 800px)');
+function renderUpdatedTime() {
+  const updated = brewData?.environment?.updated || '';
+  // Cached snapshots use yyyy.MM.dd HH:mm z. Never present an older day as today's time.
+  const stamp = /^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2}) (.+)$/.exec(updated);
+  let value = updated;
+  if (stamp) {
+    const [, year, month, day, hour, minute] = stamp;
+    const now = new Date();
+    const today = +year === now.getFullYear() && +month === now.getMonth()+1 && +day === now.getDate();
+    const date = today ? 'Today' : `${year}.${month}.${day}`;
+    const time = `${+hour % 12 || 12}:${minute} ${+hour < 12 ? 'AM' : 'PM'}`;
+    value = today && compactLayout.matches ? time : `${date}, ${time}`;
+  }
+  $('footer-updated').textContent = updated && !mediumHeader.matches ? 'Last updated · ' + value : value;
+}
+for (const size of [compactLayout, mediumHeader]) size.addEventListener('change', renderUpdatedTime);
+
 function refreshInventoryStatus() {
   const updated = brewData.environment?.updated;
   const suffix =
@@ -104,7 +140,7 @@ function refreshInventoryStatus() {
       : inventoryRefreshState === 'failed'
         ? ' · Refresh failed — showing saved data'
         : '';
-  $('footer-updated').textContent = updated ? 'Last updated · ' + updated : '';
+  renderUpdatedTime();
   $('footer-updated').title = (updated || '') + suffix;
   const warning = inventoryRefreshState === 'failed' ? 'Refresh failed — showing saved data'
     : brewData?.updateCheck?.status === 'failed' ? 'Update check unavailable' : '';
@@ -137,6 +173,34 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+const filtersButton = $('filters-button');
+const filtersPanel = $('package-filters');
+
+function setFiltersExpanded(expanded) {
+  if (!expanded) closeScopeMenu();
+  filtersButton.setAttribute('aria-expanded', String(expanded));
+  filtersPanel.hidden = !expanded;
+}
+
+function syncCompactLayout() {
+  const compact = compactLayout.matches;
+  const overview = document.querySelector('.overview');
+  const security = $('security-filter');
+  const restoreSecurity = document.activeElement === security;
+  if (compact) {
+    $('environment').querySelector('.dialog-heading').after($('overview'));
+    filtersButton.before(security);
+  } else {
+    overview.prepend($('overview'), security);
+  }
+  if (brewData) refreshSecurityFilter();
+  if (restoreSecurity) security.focus({ preventScroll: true });
+  setFiltersExpanded(!compact || filtersPanel.contains(document.activeElement));
+}
+
+filtersButton.onclick = () => setFiltersExpanded(filtersPanel.hidden);
+compactLayout.addEventListener('change', syncCompactLayout);
+
 const scopePicker = $('scope-picker');
 const scopeToggle = $('scope-toggle');
 const scopeMenu = $('scope-menu');
@@ -163,6 +227,8 @@ function closeScopeMenu() {
   scopeMenu.hidden = true;
   scopeToggle.setAttribute('aria-expanded', 'false');
 }
+syncCompactLayout();
+
 scopeToggle.addEventListener('click', () => {
   if (scopeMenu.hidden) openScopeMenu();
   else closeScopeMenu();

@@ -41,7 +41,7 @@
             </h1>
             <a id="app-current-version" hidden></a>
             <span id="app-update-version" role="status" hidden><a id="app-release-notes"></a></span>
-            <button type="button" id="app-update-install" aria-label="Update BrewPeek" hidden disabled>Update</button>
+            <button type="button" id="app-update-install" aria-label="Update BrewPeek" aria-keyshortcuts="Meta+Shift+U" title="Update BrewPeek and restart (⇧⌘U)" hidden disabled>Update</button>
           </div>
           <span id="footer-updated"></span>
           <button id="refresh" type="button" title="Refresh (⌘R)" aria-label="Refresh">
@@ -62,21 +62,30 @@
           <span id="overview-note"></span>
         </section>
         <p id="inventory-warning" role="status" hidden></p>
-        <label class="searchbox">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
-          </svg>
-          <input id="search" type="search" aria-label="Search packages and notes" autocomplete="off"
-            placeholder="Search packages or notes…" />
-          <kbd>⌘ F</kbd>
-        </label>
+        <div class="search-line">
+          <label class="searchbox">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+            </svg>
+            <input id="search" type="search" aria-label="Search packages and notes" autocomplete="off"
+              placeholder="Search packages or notes…" />
+            <kbd>⌘ F</kbd>
+          </label>
+          <button id="filters-button" aria-controls="package-filters" aria-expanded="false">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <path d="M1 4h16M4 9h10M7 14h4"/>
+            </svg>
+            Filters <b id="filter-count"></b>
+          </button>
+        </div>
         <div class="filter-line">
           <nav class="segments" aria-label="Package views">
             <button id="updates-filter" data-filter="updates" aria-pressed="false" hidden>Updates</button>
             <button id="library-filter" data-filter="all" aria-pressed="true">Library</button>
             <button id="notes-filter" data-filter="notes" aria-pressed="false">Notes</button>
+            <button id="switch-view" title="Next view (Tab) · Previous view (Shift Tab)" aria-label="Switch view"><kbd>Tab</kbd><span>Switch view</span></button>
           </nav>
-          <div class="filters">
+          <div class="filters" id="package-filters">
             <select id="package-type" aria-label="Package type">
               <option value="all">All types</option>
               <option value="formula">Formula</option>
@@ -146,6 +155,7 @@
       </div>
       <div class="project-links">
         <a id="project-link" href="https://github.com/kameronkim/brewpeek" aria-label="BrewPeek GitHub repository"><span>GitHub</span></a>
+        <a id="available-release" hidden></a>
       </div>
     </dialog>
     <dialog id="operation-panel" aria-labelledby="operation-heading">

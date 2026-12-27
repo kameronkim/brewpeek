@@ -136,5 +136,6 @@ document.addEventListener('keydown', event => {
   }
   if (event.metaKey) return;
   if (dialog === $('environment') && key === 'g') return dialogClick(event, $('project-link'));
+  if (dialog === $('environment') && key === 'r') return dialogClick(event, $('available-release'));
   scrollDialog(event, dialog);
 });

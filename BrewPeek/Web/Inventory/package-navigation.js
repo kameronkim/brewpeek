@@ -31,8 +31,10 @@ document.querySelectorAll('[data-filter]').forEach(button => {
   button.onclick = () => switchPackageView(button.dataset.filter);
 });
 
+$('switch-view').onclick = event => cyclePackageViews(event.shiftKey);
+
 function cyclePackageViews(reverse) {
-  const tabs = [...document.querySelectorAll('.segments button:not([hidden])')].map(b => b.dataset.filter);
+  const tabs = [...document.querySelectorAll('.segments [data-filter]:not([hidden])')].map(b => b.dataset.filter);
   const index = tabs.indexOf(state.filter === 'security' ? securityReturnTab : state.filter);
   switchPackageView(tabs[(index + (reverse ? -1 : 1) + tabs.length) % tabs.length]);
 }

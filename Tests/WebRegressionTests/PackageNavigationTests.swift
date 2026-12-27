@@ -41,6 +41,28 @@ final class PackageNavigationTests: XCTestCase {
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
 
+  func testResizingVersionSortKeepsSelectionAndSelectAllHandler() throws {
+    let page = try WebTestPage(width: 920, height: 720)
+    try page.run(setup + """
+      setInventory({...snapshot, formulae:[packages[0], packages[2]]});
+      document.querySelector('[data-sort="availableVersion"]').click();
+      $('select-updates').click();
+      document.querySelector('.package-row').click();
+      return true;
+      """)
+    page.resize(width: 540, height: 720)
+    try page.run("""
+      await waitFor(()=>$('sort').selectedOptions[0].textContent==='Version');
+      const checked = document.querySelector('.package-button[aria-checked=true]');
+      assert(checked?.closest('tr').dataset.key==='formula:app0' && $('pick-all').indeterminate,
+        'Resizing preserves both the selected row and partial selection');
+      $('pick-all').click();
+      $('update-all').click();
+      return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app0", "formula:app2"])
+  }
+
   func testUpdateSelectionKeepsFilteredIDsAndOnlyPreparesRemainingUpdates() throws {
     let page = try WebTestPage(width: 480, height: 520)
     try page.run(setup + """
@@ -171,6 +193,10 @@ final class PackageNavigationTests: XCTestCase {
     try page.run(setup + """
       $('updates-filter').click();
       assert(press('Tab') && state.filter==='all','Updates to Library');
+      const description = document.querySelector('.selected .description');
+      assert(description.offsetHeight && description.textContent==='Example','Compact rows retain the package description');
+      assert(!$('library-filter').querySelector('b').offsetWidth && $('updates-filter').querySelector('b').offsetWidth,
+        'Only the update count stays visible at compact width');
       press('PageDown');
       const position=packageScroller.scrollTop, id=selected();
       assert(scrollY===0 && document.querySelector('header').getBoundingClientRect().right===innerWidth,
@@ -223,6 +249,8 @@ final class PackageNavigationTests: XCTestCase {
   func testSortFollowsTheVisibleCursorAcrossViews() throws {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
+      $('filters-button').click();
+      assert($('direction').offsetWidth>0,'Open the compact toolbar before sorting');
       const center = id => {
         const row = document.querySelector('[data-key="' + id + '"]');
         selectPackageRow(row);

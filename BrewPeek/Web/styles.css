@@ -74,12 +74,26 @@ header {
 .brand svg { color: var(--accent); width: 21px; height: 21px; }
 #app-current-version { text-decoration: none; }
 #app-update-version { color: var(--accent); }
-#app-update-install { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; }
+#app-update-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 26px;
+  padding: 4px 7px;
+  background: #22291d;
+  color: var(--accent);
+  border: 1px solid #3d4932;
+  border-radius: 5px;
+  white-space: nowrap;
+  font: 550 12px var(--sans);
+}
+#app-update-install:enabled:hover { background: #323d27; }
+#app-update-install kbd { display: inline-block; color: #c3d3ac; border-color: #48553f; }
 #footer-updated { margin-left: auto; font: 11px var(--mono); color: var(--secondary); }
 #refresh, #show-environment { display: grid; place-items: center; width: 27px; height: 30px; flex: none; }
 .overview, #overview { gap: 20px; font-size: 12px; color: var(--secondary); white-space: nowrap; }
 .overview { height: 53px; }
-.overview b { font: 550 14px var(--mono); color: var(--text); letter-spacing: -.04em; margin-right: 2px; }
+.overview b, #overview b { font: 550 14px var(--mono); color: var(--text); letter-spacing: -.04em; margin-right: 2px; }
 #overview i {
   width: 97px;
   height: 10px;
@@ -100,6 +114,7 @@ header {
 }
 #security-filter[aria-pressed=true], #security-filter:hover { text-decoration: underline; text-underline-offset: 4px; }
 #inventory-warning { margin: -5px 0 9px; color: #e5bd88; font-size: 12px; }
+#filters-button { display: none; }
 .searchbox {
   width: 100%;
   height: 39px;
@@ -124,7 +139,12 @@ header {
 .searchbox input::placeholder { color: var(--secondary); }
 kbd { padding: 1px 5px; font: 11px var(--mono); border: 1px solid var(--border); border-radius: 4px; color: var(--secondary); }
 .filter-line { gap: 16px; min-height: 57px; justify-content: space-between; }
-.segments { gap: 21px; }
+.segments { gap: 16px; }
+#switch-view { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: 11px var(--sans); }
+#switch-view span { display: none; }
+@media (min-width: 765px) and (max-width: 1080px), (min-width: 1240px) {
+  #switch-view span { display: inline; }
+}
 .segments button {
   height: 32px;
   font-size: 13px;
@@ -163,6 +183,7 @@ dialog .keyboard-row { background: #c9dfa415; box-shadow: inset 3px 0 var(--acce
 .detail-actions [data-uninstall], #notes-list .keyboard-row [data-action=ask] { --hint: '⌘ ⌫'; }
 .detail-actions :is([data-update], [data-enqueue], [data-dequeue]), #notes-retry { --hint: '↵'; }
 #project-link { --hint: 'G'; }
+#available-release { --hint: 'R'; }
 #package-fields .keyboard-row { background: none; box-shadow: none; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 #package-detail [data-note-action=cancel] { --hint: 'esc'; }
 dialog :is(button, .project-links a)::after {
@@ -327,7 +348,7 @@ dd, #taps-list { overflow-wrap: anywhere; }
 @media (max-width: 770px) {
   :root { --pad: 16px; }
   .overview, #overview { gap: 13px; height: 42px; font-size: 11px; }
-  .overview b { font-size: 12px; }
+  .overview b, #overview b { font-size: 12px; }
   #overview i, .operation-summary-count { display: none; }
   header { height: 40px; }
   .package-row td { height: 53px; }
@@ -352,21 +373,57 @@ dd, #taps-list { overflow-wrap: anywhere; }
   #overview-note, kbd, .package-table th:nth-child(2), .installed, .dash, .available-heading { display: none; }
   .current { display: inline; }
   .package-table th:nth-child(3) { width: 32%; }
-  .segments { gap: 10px; }
-  .filters { gap: 10px; }
+  .segments { gap: 18px; }
+  .filters { gap: 10px; padding-block: 5px; flex-wrap: wrap; }
   #direction { margin-left: -6px; }
   #category { max-width: 120px; }
-  #security-filter { margin-left: auto; }
-  .overview { gap: 6px; }
+  .overview, #library-filter b, #notes-filter b, #app-update-install kbd { display: none; }
+  #environment #overview { height: 34px; margin-bottom: 10px; }
+  .search-line { display: flex; gap: 8px; align-items: center; margin-top: 13px; }
+  .search-line .searchbox { flex: 1; min-width: 0; }
+  #security-filter { white-space: nowrap; }
+  #filters-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 11px;
+    border: 1px solid #353733;
+    border-radius: 6px;
+    color: #cecfc8;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  #filters-button svg { width: 14px; height: 14px; }
+  #filter-count:empty { display: none; }
+  #filters-button[aria-expanded=true], #filters-button:has(b:not(:empty)) {
+    color: var(--accent);
+    border-color: #414c34;
+    background: #20251c;
+  }
+  .filter-line { min-height: 52px; }
+  .package-table th:last-child { font-size: 0; }
+  .package-row td { height: 51px; }
+  .package-name { font-weight: 550; }
+  .package-row:not(.selected):not(:hover) :is(.inspect, .row-update) {
+    border-color: transparent;
+    background: none;
+  }
+  .package-row:not(.selected):not(:hover) .inspect { color: var(--secondary); }
   #operation-summary { gap: 7px; }
   .operation-summary-actions { gap: 7px; }
   #operation-summary .subtle-btn { font-size: 11px; padding-inline: 5px; }
   #footer-updated { font-size: 10px; }
-  header:has(#app-update-version:not([hidden])) #footer-updated { display: none; }
-  header:has(#app-update-version:not([hidden])) #refresh { margin-left: auto; }
+  #switch-view { display: none; }
+  #app-update-install { height: 24px; font-size: 11px; padding: 3px 6px; }
   .mast { gap: 6px; font-size: 10px; }
   header { gap: 4px; }
-  #inventory-warning { font-size: 11px; margin: 0 0 4px; }
+  #inventory-warning { font-size: 11px; margin: 8px 0 0; }
+}
+@media (max-width: 520px) {
+  #update-actions kbd { display: none; }
+  #select-updates { width: auto; }
+  #update-all { min-width: 0; }
 }
 #scope-menu {
   position: absolute;
