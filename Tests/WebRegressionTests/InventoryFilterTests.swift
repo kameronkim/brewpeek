@@ -1,6 +1,39 @@
 import XCTest
+@testable import BrewPeek
 
 final class InventoryFilterTests: XCTestCase {
+  func testCategoryIconsMatchCatalogAndAppCategories() throws {
+    let catalog = try JSONDecoder().decode(PackageCategory.Catalog.self, from: Data(PackageResources.PackageCategories_json))
+    var categories = Set(CaskApps.categoriesByKind.values)
+    categories.formUnion(catalog.formula.keys)
+    categories.formUnion(catalog.cask.keys)
+    categories.formUnion(catalog.caskPrefixes.values)
+    categories.formUnion(catalog.keywords.map(\.category))
+    categories.insert("Other")
+
+    let page = try WebTestPage()
+    let icons = try XCTUnwrap(page.run("return [...categoryIcons.keys()]") as? [String])
+    XCTAssertEqual(categories.sorted(), icons.sorted())
+  }
+
+  func testCategoryIconsFollowFiltersAndKeepPackageType() throws {
+    let page = try WebTestPage(width: 540, height: 720)
+    try page.run("""
+      const pkg = (type, name, category) => ({id:type+':'+name,type,name,category,direct:true,version:'1',apps:[]});
+      setInventory({formulae:[pkg('formula','ssl','Security'),pkg('formula','tool','Unknown')],
+        casks:[pkg('cask','assistant','AI'),pkg('cask','art','Graphics & Design')],taps:[],environment:{}});
+      const labels = () => [...document.querySelectorAll('.package-symbol')].map(icon=>icon.getAttribute('aria-label'));
+      assert(labels().join('|')==='Cask · Graphics & Design|Cask · AI|Formula · Security|Formula · Other',
+        'Accessible names identify both package kind and category');
+      $('category').value='AI';
+      $('category').dispatchEvent(new Event('change'));
+      const icon=document.querySelector('.package-symbol');
+      assert(labels().join()==='Cask · AI' && icon.getBoundingClientRect().width===18 &&
+        icon.querySelector('path').getBBox().width>0,'Filter and compact icon agree');
+      return true;
+      """)
+  }
+
   func testPackageScopeAcrossTabs() throws {
     let page = try WebTestPage()
     try page.run("""

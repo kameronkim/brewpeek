@@ -110,15 +110,6 @@ syncVersionColumn();
 function packageDescription(p) {
   return p.type === 'cask' ? [p.displayName, p.description].filter(Boolean).join(' · ') : p.description;
 }
-function packageSymbol(p) {
-  const cask = p.type === 'cask';
-  const shape = cask
-    ? '<rect x="2" y="3" width="20" height="18" rx="4"/><path d="M2 9h20M6 6h2"/>'
-    : '<path d="m12 1 10 5.5v11L12 23 2 17.5v-11zM2 6.5 12 12l10-5.5M12 12v11M7 4l10 5.25v4"/>';
-  return `<svg class="package-symbol" viewBox="0 0 24 24" role="img" aria-label="${cask ? 'Cask' : 'Formula'}">
-    <title>${cask ? 'Cask' : 'Formula'}</title>${shape}</svg>`;
-}
-
 function row(p) {
   const id = esc(key(p));
   const kind = actionKind(p);
