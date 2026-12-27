@@ -140,6 +140,8 @@ final class AppUpdateUITests: XCTestCase {
     try verifyBlocked(true)
     app.operation.publishPlan(.update(UpgradePlan(selected: [], packages: [], excluded: [])), requestID: "preview")
     try verifyBlocked(true)
+    XCTAssertTrue(app.availability.canUseCurrentInventory)
+    XCTAssertFalse(app.availability.canStartStandaloneTask)
     _ = app.operation.beginPreparation(requestID: "confirmed", rechecking: true)
     XCTAssertTrue(app.operation.beginExecution("confirmed", plan: [:]))
     try verifyBlocked(true)

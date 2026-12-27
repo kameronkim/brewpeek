@@ -125,7 +125,7 @@ final class QueuedUpdateTests: XCTestCase {
       """, arguments: ["packages": Array(packages.prefix(2))])
 
     XCTAssertTrue(app.finishPackageOperation(["kind": "error", "message": "Refresh failed"], requestID: "active"))
-    XCTAssertTrue(app.homebrewBlocksAppUpdate)
+    XCTAssertTrue(app.availability.homebrewBlocksAppUpdate)
     try page.run("""
       await waitFor(()=>$('queue-review')?.textContent==='Refresh to review');
       const pending = $('queue-list').querySelectorAll('[data-dequeue]');
@@ -185,7 +185,7 @@ final class QueuedUpdateTests: XCTestCase {
     try page.nextMessage("cancel")
     for _ in 0..<2 { app.handleUpdate(try page.nextMessage("dequeueUpdate")) }
     XCTAssertTrue(app.operation.queue.pending.isEmpty)
-    XCTAssertFalse(app.homebrewBlocksAppUpdate)
+    XCTAssertFalse(app.availability.homebrewBlocksAppUpdate)
     try page.run("""
       await waitFor(()=>!$('dismiss').hidden);
       assert(!$('update-all').disabled && $('queue-review').hidden,'Normal actions are available again');

@@ -9,9 +9,9 @@ final class SecurityBackgroundTests: XCTestCase {
     f.app.menuCheck = check
     f.start()
     XCTAssertNil(f.app.security.inventory)
-    XCTAssertEqual(f.app.refreshState, .refreshing)
+    XCTAssertEqual(f.app.availability.refreshState, .refreshing)
     f.app.finishMenuCheck(check, result: nil)
-    XCTAssertEqual(f.app.refreshState, .idle)
+    XCTAssertEqual(f.app.availability.refreshState, .idle)
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 1)
   }
@@ -149,7 +149,7 @@ final class SecurityBackgroundTests: XCTestCase {
     f.start()
     XCTAssertFalse(FileManager.default.fileExists(atPath: release.path), "Start waited for the blocked scan")
     try f.wait { f.scans == 1 }
-    XCTAssertFalse(f.app.busy)
+    XCTAssertFalse(f.app.availability.busy)
     XCTAssertEqual(f.app.operation.phase, .idle)
     XCTAssertNotNil(f.app.security.inventory)
     try f.workspace.write("release", "")
@@ -182,7 +182,7 @@ final class SecurityBackgroundTests: XCTestCase {
       XCTAssertEqual(check["status"] as? String, "failed")
       XCTAssertNil(check["report"])
       XCTAssertEqual(reopened["snapshotID"] as? String, cached["snapshotID"] as? String)
-      XCTAssertNil(f.app.security.inventory); XCTAssertFalse(f.app.busy)
+      XCTAssertNil(f.app.security.inventory); XCTAssertFalse(f.app.availability.busy)
       XCTAssertEqual(f.app.security.latest?.report["error"] as? String,"The inventory could not be refreshed after the package operation. Refresh before checking security again.")
     }
   }
@@ -222,7 +222,7 @@ final class SecurityBackgroundTests: XCTestCase {
       f.start()
       try f.wait { f.scanPID != nil }
       let child = try XCTUnwrap(f.scanPID)
-      XCTAssertFalse(f.app.homebrewBlocksAppUpdate)
+      XCTAssertFalse(f.app.availability.homebrewBlocksAppUpdate)
       let previous = try XCTUnwrap(f.app.security.generation)
       let scan = try XCTUnwrap(f.app.security.inventory)
       var started = false
@@ -230,7 +230,7 @@ final class SecurityBackgroundTests: XCTestCase {
         XCTAssertEqual(kill(child, 0), -1, "The scan process must exit before app installation")
         started = true
       }
-      XCTAssertTrue(f.app.busy)
+      XCTAssertTrue(f.app.availability.busy)
       XCTAssertTrue(scan.isCancelled)
       XCTAssertFalse(started)
       f.start()

@@ -37,12 +37,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var refreshState: InventoryRefreshCoordinator.State { menuCheck == nil ? inventoryRefresh.state : .refreshing }
-  var backgroundWorkInProgress: Bool { auxiliaryBusy || menuLifetime.stopping || refreshState == .refreshing }
-  var busy: Bool { installingAppUpdate || backgroundWorkInProgress || webRecovery.isRestoring || operation.phase != .idle }
-  var canStartStandaloneTask: Bool { !busy && !operation.hasRequest }
-  var canUseCurrentInventory: Bool { !busy && inventoryRefresh.state == .idle }
-  var canRemoveApp: Bool { canStartStandaloneTask && !appUpdates.checking && !operation.hasQueuedUpdates }
+  var availability: DesktopAvailability { DesktopAvailability(self) }
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
@@ -185,18 +180,18 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if menuItem.action == #selector(toggleMenuBar) {
       menuItem.state = menuBar.enabled ? .on : .off
-      return (menuBar.enabled || menuLifetime.bundle != nil) && !installingAppUpdate && !auxiliaryBusy
+      return (menuBar.enabled || menuLifetime.bundle != nil) && availability.canChangeMenuSettings
     }
     if menuItem.action == #selector(toggleLogin) {
       let status = loginItem.status()
       status.display(in: menuItem)
-      return menuBar.enabled && status != .unavailable && !installingAppUpdate && !auxiliaryBusy
+      return menuBar.enabled && status != .unavailable && availability.canChangeMenuSettings
     }
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
-    if menuItem.action == #selector(removeApp) { return canRemoveApp }
-    if menuItem.action == #selector(refresh) { return canStartStandaloneTask }
+    if menuItem.action == #selector(removeApp) { return availability.canRemoveApp }
+    if menuItem.action == #selector(refresh) { return availability.canStartStandaloneTask }
     return true
   }
   func showError(_ message: String) {

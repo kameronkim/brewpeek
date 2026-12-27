@@ -4,7 +4,7 @@ extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
     if action == "enqueueUpdate" || action == "dequeueUpdate" {
-      operation.changeQueue(request, adding: action == "enqueueUpdate", canReview: canUseCurrentInventory)
+      operation.changeQueue(request, adding: action == "enqueueUpdate", canReview: availability.canUseCurrentInventory)
       return
     }
     if action == "installAppUpdate" {
@@ -18,7 +18,7 @@ extension DesktopApp {
     }
     if action == "cancel" {
       guard let id = request["requestID"] as? String, !id.isEmpty else { return }
-      operation.cancel(requestID: id, allowDismissal: !busy)
+      operation.cancel(requestID: id, allowDismissal: !availability.busy)
       return
     }
     if action == "scheduleQuit" || action == "cancelScheduledQuit" {
@@ -26,20 +26,20 @@ extension DesktopApp {
       return
     }
     if action == "reopenUpdatedApp" {
-      guard !busy, !operation.hasPlan, let token = request["token"] as? String,
+      guard !availability.busy, !operation.hasPlan, let token = request["token"] as? String,
         let resultID = request["resultID"] as? String else { return }
       reopenUpdatedApp(token: token, resultID: resultID)
       return
     }
     if action == "quitUpdateApps" {
-      if !busy { requestAppQuit(request, runningApps: matchingRunningApps) }
+      if !availability.busy { requestAppQuit(request, runningApps: matchingRunningApps) }
       return
     }
 
     guard let id = request["requestID"] as? String, !id.isEmpty else { return }
     // A duplicate message must not interrupt the worker that already owns this ID.
     guard operation.requestID != id else { return }
-    guard canUseCurrentInventory, operation.control == nil,
+    guard availability.canUseCurrentInventory, operation.control == nil,
       acceptRequest(action, request, id: id)
     else {
       var event: Record = ["kind": "rejected", "requestID": id]

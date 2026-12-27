@@ -19,7 +19,7 @@ extension DesktopApp {
   }
 
   @objc private func openFromMenu() {
-    guard menuBar.enabled, !terminating, !installingAppUpdate, !operation.hasRequest else { return }
+    guard menuBar.enabled, availability.canShowUpdates else { return }
     openUpdatesOnLoad = (menuBar.read().count ?? 0) > 0
     refreshChangedInstallation()
     showRequestedUpdates()
@@ -31,14 +31,14 @@ extension DesktopApp {
 
   // A new local installation needs fresh package identities. Collect them only in the visible app.
   private func refreshChangedInstallation() {
-    guard menuInventoryChanged, !terminating, canStartStandaloneTask, !operation.hasQueuedUpdates else { return }
+    guard menuInventoryChanged, availability.canRefreshFromMenu else { return }
     refreshInventory(reusingRecent: true)
   }
 
   func showRequestedUpdates() {
-    guard openUpdatesOnLoad, hasDisplayedData, refreshState != .refreshing else { return }
+    guard openUpdatesOnLoad, hasDisplayedData, availability.refreshState != .refreshing else { return }
     openUpdatesOnLoad = false
-    if !operation.hasRequest && !terminating && !installingAppUpdate {
+    if availability.canShowUpdates {
       web.evaluateJavaScript("window.showPackageUpdates()", completionHandler: nil)
     }
   }
@@ -46,7 +46,7 @@ extension DesktopApp {
   @objc private func checkFromMenu() {
     let menu = menuBar
     guard menu.consumeRequest() else { return }
-    guard canStartStandaloneTask, !operation.hasQueuedUpdates, !terminating,
+    guard availability.canRefreshFromMenu,
       security.inventory == nil, !webRecovery.isRecovering else {
       menu.notify()
       return
@@ -103,7 +103,7 @@ extension DesktopApp {
   }
 
   @objc func toggleMenuBar() {
-    guard !installingAppUpdate, !auxiliaryBusy else { return }
+    guard availability.canChangeMenuSettings else { return }
     do {
       if menuBar.enabled {
         try loginItem.disableMenu(menuBar)
@@ -126,7 +126,7 @@ extension DesktopApp {
   }
 
   @objc func toggleLogin() {
-    guard menuBar.enabled, !installingAppUpdate, !auxiliaryBusy else { return }
+    guard menuBar.enabled, availability.canChangeMenuSettings else { return }
     do {
       let enable = loginItem.status() != .enabled
       try loginItem.set(enable)

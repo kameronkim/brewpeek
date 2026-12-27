@@ -12,16 +12,17 @@ final class DesktopStateTests: XCTestCase {
     var first: InventoryRefreshCoordinator.Completion?
     var second: InventoryRefreshCoordinator.Completion?
     refresh.refresh(collect: { first = $0 }) { _ in XCTFail("Cancelled result") }
-    XCTAssertTrue(app.busy && app.homebrewBlocksAppUpdate)
+    XCTAssertTrue(app.availability.busy && app.availability.homebrewBlocksAppUpdate)
     refresh.refresh(collect: { _ in XCTFail("Duplicate collection") }) { _ in XCTFail("Duplicate result") }
     refresh.cancel()
-    XCTAssertFalse(app.busy)
+    XCTAssertFalse(app.availability.busy)
     var failures = [String]()
     refresh.refresh(collect: { _ in throw InventoryError(message: "Lookup failed") }) { result in
       guard case .failure(let error) = result else { return XCTFail("Expected lookup failure") }
       failures.append(error.localizedDescription)
       XCTAssertEqual(refresh.state, .failed)
-      XCTAssertFalse(app.busy)
+      XCTAssertTrue(app.availability.canStartStandaloneTask)
+      XCTAssertFalse(app.availability.canUseCurrentInventory)
     }
     XCTAssertEqual(failures, ["Lookup failed"])
 
