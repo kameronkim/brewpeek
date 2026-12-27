@@ -57,10 +57,10 @@ function moveSelection(direction, page) {
   const target = Math.max(0, Math.min(rows.length - 1, index + direction * (page ? step : 1)));
   const row = rows[target];
   selectPackageRow(row);
-  if (page) scrollBy(0, (target - index) * height);
+  if (page) packageScroller.scrollTop += (target - index) * height;
   const bounds = row.getBoundingClientRect();
-  if (bounds.top < top) scrollBy(0, bounds.top - top);
-  else if (bounds.bottom > bottom) scrollBy(0, bounds.bottom - bottom);
+  if (bounds.top < top) packageScroller.scrollTop += bounds.top - top;
+  else if (bounds.bottom > bottom) packageScroller.scrollTop += bounds.bottom - bottom;
 }
 
 $('package-list').addEventListener('focusin', event => {

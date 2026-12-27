@@ -201,12 +201,12 @@ final class AppUpdateUITests: XCTestCase {
       document.querySelector('[data-sort="version"]').click();
       const rows = [...document.querySelectorAll('.package-row')];
       rows.at(-1).querySelector('.package-button').focus();
-      scrollTo(0, document.body.scrollHeight);
+      packageScroller.scrollTop = packageScroller.scrollHeight;
       const limited = (await captureRelaunchView()).anchors;
       assert(limited.length === 3 && limited.every((a,i) => a.key === rows.at(-1-i).dataset.key),
         'At the last row, fall back to preceding rows');
       document.activeElement.blur();
-      scrollTo(0, 900);
+      packageScroller.scrollTop = 900;
       rows[16].querySelector('.package-button').click();
       return data;
       """)
@@ -267,7 +267,7 @@ final class AppUpdateUITests: XCTestCase {
         if (scenario==='scroll') {
           // An empty filtered list fits in the new compact view, so signal the scroll intent.
           document.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }));
-          scrollTo(0,0);
+          packageScroller.scrollTop = 0;
           await new Promise(resolve=>setTimeout(resolve,80));
         }
         if (security) {
@@ -286,7 +286,7 @@ final class AppUpdateUITests: XCTestCase {
         }
         assert(target.classList.contains('selected') === !['scroll','page'].includes(scenario),
           'Restore cursor only when navigation has not superseded it: '+scenario);
-        assert(target && (scenario==='scroll' ? scrollY===0 : scenario==='page' ? scrollY<1000 :
+        assert(target && (scenario==='scroll' ? packageScroller.scrollTop===0 : scenario==='page' ? packageScroller.scrollTop<1000 :
           Math.abs(target.getBoundingClientRect().top-250)<2), scenario);
         return true;
         """, arguments: ["scenario":scenario])

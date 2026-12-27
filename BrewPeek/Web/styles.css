@@ -11,13 +11,11 @@
   --inset: max(var(--pad), (100vw - 1260px) / 2);
   --column-height: 31px;
   color-scheme: dark;
-  scroll-padding-top: calc(var(--toolbar-height, 199px) + var(--column-height));
-  scroll-padding-bottom: var(--operation-summary-height, 0px);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  padding-bottom: var(--operation-summary-height, 0px);
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 var(--sans);
@@ -37,9 +35,23 @@ svg { flex: none; width: 17px; height: 17px; }
   overflow: hidden;
   white-space: nowrap;
 }
+main { display: flex; flex-direction: column; height: 100dvh; }
+#packages {
+  flex: 1;
+  min-height: 0;
+  --scrollbar: 6px;
+  overflow: hidden scroll;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--column-height);
+}
+#packages::-webkit-scrollbar { width: var(--scrollbar); }
+#packages::-webkit-scrollbar-track { background: transparent; }
+#packages::-webkit-scrollbar-thumb { background: #ffffff30; border-radius: 3px; }
+#packages::-webkit-scrollbar-thumb:hover { background: #ffffff55; }
+/* WebKit reserves a system-width gutter when a custom scrollbar is hidden. */
+body:has(dialog[open]) #packages { overflow-y: hidden; padding-right: var(--scrollbar); }
 .toolbar {
-  position: sticky;
-  top: 0;
+  flex: none;
   z-index: 4;
   background: var(--bg);
   padding-inline: var(--inset);
@@ -154,7 +166,7 @@ kbd { padding: 1px 5px; font: 11px var(--mono); border: 1px solid var(--border);
   border-spacing: 0;
   font: 12px var(--mono);
 }
-.package-table thead { position: sticky; top: var(--toolbar-height); z-index: 2; background: var(--bg); }
+.package-table thead { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .package-table th {
   height: var(--column-height);
   color: #999d92;
@@ -243,9 +255,7 @@ dd, #taps-list { overflow-wrap: anywhere; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  position: fixed;
-  bottom: 0;
-  inset-inline: 0;
+  flex: none;
   z-index: 3;
   background: #1a2016;
   border-top: 1px solid #3a4231;
@@ -786,7 +796,6 @@ body.modal-open {
   line-height: 1.5;
 }
 
-html,
 .confirm-scroll,
 .bounded-list,
 .operation pre,

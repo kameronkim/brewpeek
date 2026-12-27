@@ -1,10 +1,3 @@
-const toolbar = document.querySelector('.toolbar');
-new ResizeObserver(() =>
-  document.documentElement.style.setProperty(
-    '--toolbar-height',
-    `${toolbar.getBoundingClientRect().height}px`
-  )
-).observe(toolbar);
 let brewData;
 const state = {
   query: '',
