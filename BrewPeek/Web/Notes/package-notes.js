@@ -53,14 +53,14 @@ function packageNoteFields(p) {
   let content;
   if (draft) {
     content = `<input type="text" class="note-editor" data-note-action="input" aria-label="My note for ${esc(p.name)}" maxlength="300" value="${esc(draft.text)}"${draft.saving ? ' readonly' : ''}>
-      <button class="subtle-btn" data-note-action="save" aria-disabled="${draft.saving}">Save</button>
+      <button class="subtle-btn" data-note-action="save" aria-disabled="${draft.saving}">Save <kbd>↵</kbd></button>
       <button class="subtle-btn" data-note-action="cancel" aria-disabled="${draft.saving}">Cancel</button>
       ${draft.error ? `<p role="alert">${esc(draft.error)}</p>` : ''}`;
   } else if (notesLoadFailed) {
     content = 'Could not load notes. <button class="subtle-btn" data-note-action="retry">Retry</button>';
   } else if (notesReady) {
     content = (note ? `<p class="note-value">${esc(note)}</p>` : '') +
-      `<button class="subtle-btn" data-note-action="edit">${note ? 'Edit note' : 'Add note'}</button>`;
+      `<button class="subtle-btn" data-note-action="edit">${note ? 'Edit note' : 'Add note'} <kbd>N</kbd></button>`;
   } else {
     return '';
   }
@@ -163,7 +163,22 @@ async function savePackageNote(id, text, draft) {
   }
 }
 
+function noteShortcut(event) {
+  return event.code === 'KeyN' || event.key.toLowerCase() === 'n';
+}
+
+function editCurrentNote() {
+  inspector.querySelector('[data-note-action="edit"]')?.click();
+  inspector.querySelector('.note-editor')?.focus();
+}
+
 inspector.addEventListener('keydown', event => {
+  if (!event.isComposing && event.keyCode !== 229 && !event.target.matches('input') &&
+      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && noteShortcut(event)) {
+    event.preventDefault();
+    if (!event.repeat) editCurrentNote();
+    return;
+  }
   const input = event.target;
   if (input.dataset.noteAction !== 'input' || event.isComposing || event.keyCode === 229) return;
   if (event.key !== 'Enter' && event.key !== 'Escape') return;

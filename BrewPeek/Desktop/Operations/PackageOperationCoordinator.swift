@@ -98,7 +98,6 @@ final class PackageOperationCoordinator {
   }
 
   func changeQueue(_ request: Record, adding: Bool, canReview: Bool) {
-    guard let key = request["key"] as? String, !key.isEmpty else { return }
     let owner = request["owner"] as? String
     let updating = phase == .running && requestID == owner && updateQuit?.isReopening == false
     let reviewing = owner == nil && !hasRequest && hasQueuedUpdates
@@ -106,8 +105,14 @@ final class PackageOperationCoordinator {
     if adding {
       let mayAdd = updating && updateQuit?.reopenBeforeQuit == nil
         || reviewing && canReview
-      if mayAdd { queue.enqueue(key) }
-    } else if updating || reviewing {
+      if mayAdd {
+        if let keys = request["keys"] as? [String] {
+          for key in keys { queue.enqueue(key) }
+        } else if let key = request["key"] as? String {
+          queue.enqueue(key)
+        }
+      }
+    } else if (updating || reviewing), let key = request["key"] as? String {
       queue.remove(key)
     }
     sendUpdate(["kind": "queueChanged", "queue": queue.record])

@@ -31,6 +31,24 @@ final class QueuedUpdateTests: XCTestCase {
     return (page, app, packages, inventory)
   }
 
+  @MainActor func testBatchSelectionQueuesOnlyIdleIdentitiesForCurrentOperation() throws {
+    let (page, app, _, _) = try runningUpdate()
+    try page.run("""
+      await waitFor(()=>document.querySelector('[data-enqueue]'));
+      $('select-updates').click();
+      $('pick-all').click();
+      assert(bulk.textContent.includes('Queue 2'), 'Running package excluded');
+      bulk.click();
+      assert(!$('pick-all'), 'Return to normal mode after queueing');
+      return true;
+      """)
+    let request = try page.nextMessage("enqueueUpdate")
+    XCTAssertEqual(request["owner"] as? String, "active")
+    XCTAssertEqual(Set(request["keys"] as? [String] ?? []), Set(ids.dropFirst()))
+    app.handleUpdate(request)
+    XCTAssertEqual(Set(app.operation.queue.pending), Set(ids.dropFirst()))
+  }
+
   @MainActor func testRunningUpdateOwnsTheQueueAndHidesActiveDependencies() throws {
     let (page, app, packages, _) = try runningUpdate()
     app.handleUpdate(["action": "enqueueUpdate", "owner": "old", "key": ids[2]])
@@ -38,7 +56,7 @@ final class QueuedUpdateTests: XCTestCase {
     try page.run("""
       await waitFor(()=>document.querySelector('[data-enqueue]') !== null);
       const row = id => [...document.querySelectorAll('.package-row')].find(r=>r.dataset.key===id);
-      assert(row(ids[0]).querySelector('.working') && $('update-all').disabled,'Only active ID is running');
+      assert(row(ids[0]).querySelector('.working') && bulk.textContent.includes('Queue all'),'Only active ID is running');
       row(ids[1]).querySelector('[data-enqueue]').click();
       openPackage(ids[2]);
       const enabledQueue = '[data-enqueue]:enabled:not([aria-disabled="true"])';

@@ -30,19 +30,6 @@ function restoreCancelledFocus() {
 }
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', unlockBackground);
-  dialog.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-    const buttons = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], summary')].filter(
-      (button) => button.getClientRects().length
-    );
-    if (!buttons.length) return;
-    const index = buttons.indexOf(document.activeElement);
-    // WKWebView otherwise includes the web view itself when wrapping a dialog.
-    if (index < 0 || (event.shiftKey ? index === 0 : index === buttons.length - 1)) {
-      event.preventDefault();
-      buttons[event.shiftKey ? buttons.length - 1 : 0].focus({ preventScroll: true });
-    }
-  });
 }
 function showNotice(title, copy, command = '', kind = 'info') {
   // Native close prevention can arrive while the confirmation is open.
@@ -231,7 +218,14 @@ $('confirm').addEventListener('close', () => {
   $('confirm-error').replaceChildren();
 });
 $('confirm').addEventListener('keydown', (event) => {
-  if (updateMode !== 'confirming' || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (updateMode !== 'confirming' || event.altKey || event.ctrlKey || event.isComposing) return;
+  if (event.metaKey) {
+    if (event.key === 'Enter' && !event.shiftKey && currentRequest.kind === 'update') {
+      event.preventDefault();
+      if (!event.repeat) $('start').click();
+    }
+    return;
+  }
   const list = document.querySelector('.confirm-scroll');
   const positions = {
     ArrowDown: list.scrollTop + 40,

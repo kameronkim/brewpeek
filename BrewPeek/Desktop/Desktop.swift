@@ -116,8 +116,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       (NSLocalizedString("Cut", comment: ""), "cut:", "x"),
       (NSLocalizedString("Copy", comment: ""), "copy:", "c"),
       (NSLocalizedString("Paste", comment: ""), "paste:", "v"),
-      (NSLocalizedString("Select All", comment: ""), "selectAll:", "a"),
     ] { edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key) }
+    let selectAll = edit.addItem(withTitle: NSLocalizedString("Select All", comment: ""),
+      action: #selector(selectAllItems), keyEquivalent: "a")
+    selectAll.target = self
+
     let reportItem = NSMenuItem(
       title: NSLocalizedString("Report", comment: ""), action: nil, keyEquivalent: "")
     menu.addItem(reportItem)
@@ -152,6 +155,16 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       refresh()
     }
   }
+  @objc func selectAllItems() {
+    guard let web, web.window?.isKeyWindow == true else {
+      NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+      return
+    }
+    web.evaluateJavaScript("window.selectVisibleUpdates()") { [weak web] handled, _ in
+      if handled as? Bool != true { web?.selectAll(nil) }
+    }
+  }
+
   @objc func focusSearch() {
     guard hasDisplayedData else { return }
     web.evaluateJavaScript("window.focusPackageSearch()", completionHandler: nil)
