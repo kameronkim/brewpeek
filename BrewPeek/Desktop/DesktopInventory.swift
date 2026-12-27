@@ -81,8 +81,7 @@ extension DesktopApp {
         self.web.isHidden = false
         self.web.callAsyncJavaScript(
           """
-          window.setInventory(snapshot, { relaunchView, queue, cached: refreshState !== 'idle' });
-          window.setRefreshState(refreshState);
+          window.setInventory(snapshot, { relaunchView, queue, refreshState });
           return true;
           """,
           arguments: ["snapshot": snapshot, "queue": self.operation.queue.record, "refreshState": self.availability.refreshState.rawValue,

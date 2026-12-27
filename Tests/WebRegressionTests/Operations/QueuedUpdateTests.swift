@@ -19,8 +19,7 @@ final class QueuedUpdateTests: XCTestCase {
     ]
     app.operation.reconcileQueue(with: inventory)
     try page.run("""
-      setInventory(inventory);
-      setRefreshState('idle');
+      setInventory(inventory, {refreshState:'idle'});
       currentRequest = {id:'active',kind:'update',keys:[ids[0]]};
       return true;
       """, arguments: ["inventory": inventory, "ids": ids])
@@ -154,8 +153,7 @@ final class QueuedUpdateTests: XCTestCase {
       setRefreshState('refreshing');
       assert(add.isConnected && add.getAttribute('aria-disabled')==='true','Queue stays mounted and unavailable');
       add.click();
-      setInventory(inventory);
-      setRefreshState('idle');
+      setInventory(inventory, {refreshState:'idle'});
       const restored = document.activeElement;
       assert(restored.dataset.enqueue===add.dataset.enqueue && restored.matches(':enabled:not([aria-disabled="true"])'),
         'Refresh keeps focus on the same Queue action');

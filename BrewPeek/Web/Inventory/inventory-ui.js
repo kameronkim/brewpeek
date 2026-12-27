@@ -16,7 +16,7 @@ document.addEventListener('keydown', event => {
 });
 
 function syncAppInstallAvailability() {
-  appInstallButton.disabled = !nativeAppInstallEnabled || updateBusy() || queuedUpdates.size > 0;
+  appInstallButton.disabled = !canInstallAppUpdate();
 }
 function setReleaseLink(link, version, current) {
   link.textContent = version ? version + (current ? '' : ' available') : '';
@@ -133,7 +133,7 @@ function renderUpdatedTime() {
 for (const size of [compactLayout, mediumHeader]) size.addEventListener('change', renderUpdatedTime);
 
 function refreshInventoryStatus() {
-  const updated = brewData.environment?.updated;
+  const updated = brewData?.environment?.updated;
   const suffix =
     inventoryRefreshState === 'refreshing'
       ? ' · Refreshing…'

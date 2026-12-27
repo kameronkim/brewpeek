@@ -12,32 +12,6 @@ function receiveQueue(queue) {
   queueNeedsRefresh = Boolean(queue.needsRefresh);
 }
 
-function showsQueueAction() {
-  if (queueNeedsRefresh || quitScheduled) return false;
-  if (updateMode === 'result') return queuedUpdates.size > 0 && inventoryRefreshState !== 'failed';
-  return updateMode === 'running' && currentRequest.kind === 'update' && Boolean(currentRequest.id) &&
-    progressPackages.length > 0;
-}
-
-function canEnqueue() {
-  return showsQueueAction() && (updateMode === 'running' || !packageActionsUnavailable());
-}
-
-function packageChangesBlocked() {
-  return packageActionsUnavailable() || queuedUpdates.size > 0;
-}
-
-function dequeueLocked() {
-  return updateBusy() && !canEnqueue();
-}
-
-function actionKind(p) {
-  if (runningUpdates.has(key(p))) return 'working';
-  if (queuedUpdates.has(key(p))) return 'queued';
-  if (!p.availableVersion) return 'inspect';
-  return showsQueueAction() ? 'enqueue' : 'update';
-}
-
 function packageAction(p, kind, inDetail = false) {
   const id = key(p);
   if (kind === 'working') return '<span class="working"><i class="pulse"></i>Updating</span>';
@@ -80,10 +54,23 @@ function updateRunningPackages(packages) {
   return changed;
 }
 
-// Keep controls mounted when only their enabled state changes (e.g. during refresh).
-function syncQueueActions() {
+// A freshly rendered row already has the correct action and enabled state.
+function syncQueueActions({ rowsRendered = false } = {}) {
   const focus = document.activeElement.closest('.action, .detail-actions') ? captureInventoryFocus() : null;
-  for (const cell of document.querySelectorAll('.package-row .action')) {
+  if (!rowsRendered) syncRowActions();
+  if (inspector.open) {
+    const p = packagesByID.get(inspector.dataset.key);
+    if (p && inspector.dataset.action !== actionKind(p)) refreshDetailActions(p);
+    else syncPackageButtons(inspector);
+  }
+  syncUpdateSelection();
+  syncQueueSummary();
+  if (focus && !focus.element.isConnected) restoreInventoryFocus(focus);
+}
+
+function syncRowActions() {
+  const list = $('package-list');
+  for (const cell of list.querySelectorAll('.package-row .action')) {
     const p = packagesByID.get(cell.parentElement.dataset.key);
     if (!p) continue;
     const kind = actionKind(p);
@@ -92,25 +79,22 @@ function syncQueueActions() {
       cell.innerHTML = packageAction(p, kind);
     }
   }
-  if (inspector.open) {
-    const p = packagesByID.get(inspector.dataset.key);
-    if (p && inspector.dataset.action !== actionKind(p)) refreshDetailActions(p);
-  }
+  syncPackageButtons(list);
+}
+
+// Keep controls mounted when only their enabled state changes (e.g. during refresh).
+function syncPackageButtons(root) {
   const blocked = packageChangesBlocked();
-  for (const button of document.querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup]')) {
+  for (const button of root.querySelectorAll('[data-update], [data-uninstall], [data-version-cleanup]')) {
     button.disabled = blocked;
   }
   // A native disabled button cannot regain focus when refresh replaces its row.
   const unavailable = String(!canEnqueue());
-  for (const button of document.querySelectorAll('[data-enqueue]')) {
+  for (const button of root.querySelectorAll('[data-enqueue]')) {
     if (button.getAttribute('aria-disabled') !== unavailable) button.setAttribute('aria-disabled', unavailable);
   }
   const locked = dequeueLocked();
-  for (const button of document.querySelectorAll('[data-dequeue]')) button.disabled = locked;
-
-  syncUpdateSelection();
-  syncQueueSummary();
-  if (focus && !focus.element.isConnected) restoreInventoryFocus(focus);
+  for (const button of root.querySelectorAll('[data-dequeue]')) button.disabled = locked;
 }
 
 function syncQueueSummary() {
@@ -121,7 +105,7 @@ function syncQueueSummary() {
   const hasQueue = waiting.length > 0;
   const running = !!$('processed');
   review.hidden = !hasQueue;
-  const stale = queueNeedsRefresh || inventoryRefreshState === 'failed';
+  const stale = queueRequiresRefresh();
   review.disabled = running || (stale ? $('refresh').disabled : packageActionsUnavailable());
   review.textContent = running ? `${waiting.length} queued` :
     stale ? 'Refresh to review' : `Review ${waiting.length} update${waiting.length === 1 ? '' : 's'}`;
@@ -129,7 +113,10 @@ function syncQueueSummary() {
   const list = $('queue-list');
   list.hidden = !hasQueue;
   const revision = JSON.stringify([queueRevision, waiting]);
-  if (list.dataset.revision === revision) return;
+  if (list.dataset.revision === revision) {
+    if (hasQueue) syncPackageButtons(list);
+    return;
+  }
   const focusedID = list.contains(document.activeElement) ? document.activeElement.dataset.dequeue : null;
   list.dataset.revision = revision;
   list.innerHTML = !hasQueue ? '' : '<h3>Queued updates</h3>' + waiting.map(id => {
@@ -142,7 +129,7 @@ function syncQueueSummary() {
 
 function reviewQueuedUpdates() {
   if (!queuedUpdates.size || updateBusy()) return;
-  if (queueNeedsRefresh || inventoryRefreshState === 'failed') {
+  if (queueRequiresRefresh()) {
     $('refresh').click();
     return;
   }

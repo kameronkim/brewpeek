@@ -2,9 +2,12 @@ const alpha={id:'formula:alpha',name:'alpha',type:'formula',category:'Tools',ver
 const beta={...alpha,id:'formula:beta',name:'beta',availableVersion:null};
 const check={status:'succeeded',complete:true,report:{findings:[]}};
 const data={snapshotID:'refresh-fixture',formulae:[alpha,beta],casks:[],taps:[],environment:{updated:'fixture'},securityCheck:check};
-setInventory({...data,securityCheck:{status:'checking',scope:'formulae'}});
+setRefreshState('refreshing');
+assert($('refresh').disabled,'The page can receive refresh state before its first snapshot');
+const checking = {...data,securityCheck:{status:'checking',scope:'formulae'}};
+setInventory(checking);
 assert(!$('update-all').hidden&&$('update-all').disabled,'Refresh state applies to bulk action');
-setRefreshState('idle');
+setInventory(checking,{refreshState:'idle'});
 assert(!$('update-all').disabled&&!document.querySelector('[data-update]').disabled,'Idle enables updates');
 assert(!$('refresh').classList.contains('refreshing') && $('security-filter').hidden,'Pending scan has no refresh spinner or security link');
 $('library-filter').click();

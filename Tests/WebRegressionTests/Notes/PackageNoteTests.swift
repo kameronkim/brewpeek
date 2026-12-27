@@ -283,7 +283,7 @@ final class PackageNoteTests: XCTestCase {
       const first=pkg('first'), late=pkg('late'), absent=pkg('absent');
       const data={formulae:[first],casks:[],environment:{},taps:[]};
       const drafts=[[first.id,'old'],[late.id,'pending'],[absent.id,'discard']];
-      setInventory(data,{relaunchView:{drafts},cached:true});
+      setInventory(data,{relaunchView:{drafts},refreshState:'refreshing'});
       assert(noteDrafts.size===1 && (await captureRelaunchView()).drafts.length===3,'Keep missing IDs pending');
       const editor=document.querySelector('.note-editor');
       editor.value='new';
