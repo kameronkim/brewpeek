@@ -154,7 +154,9 @@ final class Inventory {
     }
   }
 
-  private func installationPaths() throws -> (prefix: String, cellar: String, caskroom: String, standard: Bool) {
+  private typealias InstallationPaths = (prefix: String, cellar: String, caskroom: String, standard: Bool)
+
+  private func installationPaths() throws -> InstallationPaths {
     let prefix = try run(brew, ["--prefix"])
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
@@ -162,13 +164,31 @@ final class Inventory {
       cellar == prefix + "/Cellar" && caskroom == prefix + "/Caskroom")
   }
 
+  // Live results belong to this locked collection only. Saved results require validated paths.
+  enum MenuUpdates {
+    case live(Updates)
+    case cached(Updates)
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
-    installedInfo: Record? = nil, notesFile: URL? = nil, cachedUpdates: Updates? = nil
+    installedInfo: Record? = nil, notesFile: URL? = nil, menuUpdates: MenuUpdates? = nil
   ) throws -> Record {
-    let validated = cachedUpdates == nil ? nil : try installationPaths()
-    let reusable = validated?.standard == true ? cachedUpdates : nil
-    let updates = reusable ?? checkUpdates(refreshMetadata: refreshMetadata)
+    let updates: Updates
+    let validated: InstallationPaths?
+    switch menuUpdates {
+    case .cached(let cached):
+      let paths = try installationPaths()
+      validated = paths
+      updates = paths.standard ? cached : checkUpdates(refreshMetadata: refreshMetadata)
+    case .live(let current):
+      validated = nil
+      updates = current
+    case nil:
+      validated = nil
+      updates = checkUpdates(refreshMetadata: refreshMetadata)
+    }
+    let reused = validated?.standard == true
     try checkCancellation()
     let installed = try installedPackages(installedInfo)
     let formerNotes = formerNoteIDs(in: installed, notesFile: notesFile)
@@ -212,7 +232,7 @@ final class Inventory {
     try checkCancellation()
 
     var state = updates.state
-    if reusable != nil { state["collectedAt"] = ISO8601DateFormatter().string(from: Date()) }
+    if reused { state["collectedAt"] = ISO8601DateFormatter().string(from: Date()) }
     if state["lastSuccessAt"] == nil {
       state["lastSuccessAt"] = (previous?["updateCheck"] as? Record)?["lastSuccessAt"] as? String
     }
@@ -225,7 +245,7 @@ final class Inventory {
     // A change between outdated and info makes this snapshot unsuitable for reuse.
     if standardPaths, let fingerprint = updates.fingerprint, fingerprint == InventoryFreshness.fingerprint(brew: brew) {
       snapshot["installationFingerprint"] = fingerprint
-    } else if reusable != nil {
+    } else if reused {
       // The installation changed during info. Retry once without the menu's versions.
       return try collect(previous: previous, notesFile: notesFile)
     }
@@ -257,12 +277,17 @@ final class Inventory {
         try checkCancellation()
         return previous
       }
-      let notes = output.deletingLastPathComponent().appendingPathComponent("notes.json")
-      let snapshot = try collect(previous: previous, notesFile: notes, cachedUpdates: cached)
-      try checkCancellation()
-      try InventoryStore.save(snapshot, to: output)
+      let snapshot = try collectAndSave(at: output, previous: previous, menuUpdates: cached.map(MenuUpdates.cached))
       menu.publish(snapshot)
       return snapshot
     }
+  }
+
+  func collectAndSave(at output: URL, previous: Record?, menuUpdates: MenuUpdates?) throws -> Record {
+    let notes = output.deletingLastPathComponent().appendingPathComponent("notes.json")
+    let snapshot = try collect(previous: previous, notesFile: notes, menuUpdates: menuUpdates)
+    try checkCancellation()
+    try InventoryStore.save(snapshot, to: output)
+    return snapshot
   }
 }

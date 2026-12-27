@@ -57,9 +57,20 @@ extension MenuBar {
     notify()
   }
 
-  package func markFailed(now: Date = Date()) {
+  /// A failed sidecar write must not turn a successful inventory refresh into an error.
+  package func record(_ check: PackageCheck) {
+    do { try save(check) }
+    catch {
+      NSLog("Could not save the menu bar count: %@", error.localizedDescription)
+      notify(storageFailure: true)
+    }
+  }
+
+  @discardableResult
+  package func markFailed(now: Date = Date()) -> PackageCheck {
     var check = read()
     check.failedAt = now
-    try? save(check)
+    record(check)
+    return check
   }
 }

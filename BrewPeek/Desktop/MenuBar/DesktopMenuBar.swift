@@ -58,7 +58,10 @@ extension DesktopApp {
     DispatchQueue.global(qos: .utility).async { [output] in
       let check: PackageCheck?
       do {
-        check = try inventory.checkForMenu(at: output, foreground: true)
+        check = try inventory.checkForMenu(at: output, windowIsActive: {
+          // The user may have opened the window while Homebrew was running.
+          DispatchQueue.main.sync { NSApp.isActive || self.openUpdatesOnLoad }
+        })
       } catch is HomebrewOperationLock.Failure {
         check = nil
       } catch {

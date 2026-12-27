@@ -31,9 +31,10 @@ package struct MenuBar {
     notify()
   }
 
-  package func notify() {
+  package func notify(storageFailure: Bool = false) {
     DistributedNotificationCenter.default().postNotificationName(
-      Self.changed, object: directory.path, userInfo: nil, deliverImmediately: true)
+      Self.changed, object: directory.path, userInfo: storageFailure ? ["storageFailure": true] : nil,
+      deliverImmediately: true)
   }
 }
 

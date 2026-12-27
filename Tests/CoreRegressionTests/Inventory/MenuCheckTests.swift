@@ -106,15 +106,15 @@ final class MenuCheckTests: XCTestCase {
     let commands = f.workspace.commands
     try InventoryStore.markSecurityFailed(snapshotID: try XCTUnwrap(first["snapshotID"] as? String), at: output)
     try menu.setEnabled(true)
-    XCTAssertNil(try f.inventory.checkForMenu(at: output, foreground: true))
+    XCTAssertNil(try f.inventory.checkForMenu(at: output, windowIsActive: { true }))
     XCTAssertEqual(menu.read().count, 3)
     XCTAssertEqual(f.workspace.commands, commands)
     _ = try InventoryStore.beginSecurityRecheck(revision: "trust", at: output)
     let before = try Data(contentsOf: output)
-    XCTAssertNil(try f.inventory.checkForMenu(at: output, foreground: true), "Identical availability needs no UI reload")
+    XCTAssertNil(try f.inventory.checkForMenu(at: output, windowIsActive: { true }), "Identical availability needs no UI reload")
     XCTAssertEqual(try Data(contentsOf: output), before)
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
-    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, foreground: true))
+    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, windowIsActive: { true }))
     XCTAssertEqual(check.count, 0)
     XCTAssertEqual(check.snapshotID, first["snapshotID"] as? String)
     let saved = try InventoryStore.load(output)
@@ -152,6 +152,32 @@ final class MenuCheckTests: XCTestCase {
     XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
   }
 
+  func testVisibleCheckUsesUnverifiableResultsOnlyWithinTheCurrentOperation() throws {
+    let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
+    let menu = MenuBar(directory: f.workspace.root)
+    try menu.setEnabled(true)
+    let fm = FileManager.default
+    try fm.createDirectory(at: f.workspace.url("Cellar"), withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: f.workspace.url("Cellar/alias"), withDestinationURL: f.workspace.url("missing"))
+    XCTAssertNil(InventoryFreshness.fingerprint(brew: f.inventory.brew))
+
+    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, windowIsActive: {
+      XCTAssertEqual(f.workspace.commands.last, "outdated --json=v2")
+      return true
+    }))
+    let snapshot = try InventoryStore.load(output)
+    XCTAssertNotNil(check.snapshotID)
+    XCTAssertEqual(snapshot["snapshotID"] as? String, check.snapshotID)
+    XCTAssertEqual(check.count, 3)
+    XCTAssertNil(snapshot["installationFingerprint"])
+    XCTAssertNil(f.inventory.reusableUpdates(menu.read()))
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" || $0 == "outdated --json=v2" },
+      ["update --quiet", "outdated --json=v2"])
+
+    try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
+  }
+
   func testChangedInstallationWaitsForTheWindowToReconcilePackageIdentities() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     let menu = MenuBar(directory: f.workspace.root)
@@ -160,7 +186,7 @@ final class MenuCheckTests: XCTestCase {
     let before = f.workspace.commands.count
     try FileManager.default.createDirectory(at: f.workspace.url("Cellar/alpha/2"), withIntermediateDirectories: true)
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
-    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, foreground: true))
+    let check = try XCTUnwrap(f.inventory.checkForMenu(at: output, windowIsActive: { false }))
     XCTAssertNil(check.snapshotID)
     XCTAssertEqual(check.count, 0)
     XCTAssertEqual(f.workspace.commands.dropFirst(before), ["update --quiet", "outdated --json=v2"])

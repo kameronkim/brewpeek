@@ -4,11 +4,12 @@ import MenuBarKit
 
 extension MenuBar {
   /// Package operations update the count without starting a new metadata lifetime.
-  func publish(_ snapshot: Record, checkedAt newCheck: Date? = nil, keepingScheduleOf previous: PackageCheck? = nil) {
-    guard enabled else { return }
+  @discardableResult
+  func publish(_ snapshot: Record, checkedAt newCheck: Date? = nil,
+    keepingScheduleOf previous: PackageCheck? = nil) -> PackageCheck? {
+    guard enabled else { return nil }
     guard let state = snapshot["updateCheck"] as? Record, state["status"] as? String == "succeeded" else {
-      markFailed()
-      return
+      return markFailed()
     }
     let checkedAt = newCheck ?? previous?.checkedAt ??
       (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
@@ -29,8 +30,8 @@ extension MenuBar {
     var check = PackageCheck(checkedAt: checkedAt, count: formulae.count + casks.count,
       versions: versions, snapshotID: snapshot["snapshotID"] as? String)
     check.failedAt = previous?.failedAt
-    do { try save(check) }
-    catch { NSLog("Could not save the menu bar count: %@", error.localizedDescription) }
+    record(check)
+    return check
   }
 }
 
@@ -51,14 +52,15 @@ extension Inventory {
   }
 
   /// The only background Homebrew commands are update and outdated.
-  func checkForMenu(at output: URL, foreground: Bool = false, canStart: () -> Bool = { true }) throws -> PackageCheck? {
+  func checkForMenu(at output: URL, windowIsActive: (() -> Bool)? = nil,
+    canStart: () -> Bool = { true }) throws -> PackageCheck? {
     let menu = MenuBar(directory: output.deletingLastPathComponent())
     guard menu.enabled else { return nil }
     return try HomebrewOperationLock.withLock(at: output, lockName: ".menu-work.lock") {
       guard canStart(), menu.enabled else { return nil }
       return try HomebrewOperationLock.withLock(at: output) {
         try checkCancellation()
-        if foreground, menu.read() == PackageCheck(), let saved = try? InventoryStore.load(output),
+        if windowIsActive != nil, menu.read() == PackageCheck(), let saved = try? InventoryStore.load(output),
           InventoryFreshness.hasRecentMetadata(saved, brew: brew) {
           // Enabling the menu just after a refresh should not run the same queries again.
           menu.publish(saved)
@@ -70,14 +72,19 @@ extension Inventory {
         let signature = updates.fingerprint
         guard updates.state["status"] as? String == "succeeded",
           signature == InventoryFreshness.fingerprint(brew: brew) else {
-          menu.markFailed()
-          return menu.read()
+          return menu.markFailed()
         }
         // A bare Cask token may refer to more than one tap. Both processes must use
         // the same installed identities when the fingerprint still matches.
         if let applied = try InventoryStore.applyMenuUpdates(updates, to: output) {
-          menu.publish(applied.snapshot, checkedAt: Date())
-          return foreground && !applied.changed ? nil : menu.read()
+          let check = menu.publish(applied.snapshot, checkedAt: Date())
+          return windowIsActive != nil && !applied.changed ? nil : check
+        }
+        if windowIsActive?() == true {
+          // Reconcile now, while the live outdated result still belongs to this operation.
+          let snapshot = try collectAndSave(at: output, previous: try? InventoryStore.load(output),
+            menuUpdates: .live(updates))
+          return menu.publish(snapshot)
         }
         let versions = signature.map {
           PackageCheck.Versions(fingerprint: $0,
@@ -85,7 +92,7 @@ extension Inventory {
             casks: updates.casks)
         }
         let result = PackageCheck(checkedAt: Date(), count: updates.formulae.count + updates.casks.count, versions: versions)
-        try menu.save(result)
+        menu.record(result)
         return result
       }
     }

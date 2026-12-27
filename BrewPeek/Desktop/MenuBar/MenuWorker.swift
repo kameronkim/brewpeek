@@ -50,9 +50,9 @@ enum MenuWorker {
     exit.resume()
     defer { stop.cancel(); exit.cancel() }
     do {
-      let result = try inventory.checkForMenu(at: menu.directory.appendingPathComponent("inventory.json")) {
+      let result = try inventory.checkForMenu(at: menu.directory.appendingPathComponent("inventory.json"), canStart: {
         getppid() == parent && menu.canLaunch && bundle.runningApp == nil
-      }
+      })
       return result == nil ? MenuCommand.deferred : 0
     } catch is HomebrewOperationLock.Failure {
       return MenuCommand.deferred
