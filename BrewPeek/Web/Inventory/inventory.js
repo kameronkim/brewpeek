@@ -101,7 +101,7 @@ function syncVersionColumn() {
   $('sort').querySelector('[value="availableVersion"]').textContent = compactLayout.matches ? 'Version' : 'Available';
   if (!brewData || state.sort !== 'availableVersion') return;
   const view = captureInventoryView(1, { followSelection: true });
-  render();
+  render({ sortOnly: true });
   restoreInventoryView(view);
 }
 compactLayout.addEventListener('change', syncVersionColumn);
@@ -139,21 +139,24 @@ let duplicateNames = new Set();
 function countLabel(count, total) {
   return count === total ? `${count} total` : `${count} of ${total}`;
 }
-function packageTable(items) {
+function packageHeadings() {
   const headings = [
     ['name', 'Package'], ['version', 'Installed'],
     ['availableVersion', '<span class="available-heading">Available</span><span class="current">Version</span>']
   ];
-  const columns = headings.map(([id, label]) => {
+  return headings.map(([id, label]) => {
     const active = state.sort === id;
     const ascending = state.direction === 'asc';
     const order = active ? (ascending ? 'ascending' : 'descending') : 'none';
     const selectAll = isPickingUpdates() && id === 'name'
       ? '<input id="pick-all" type="checkbox" aria-label="Select all visible updates" title="Select all visible updates (⌘A)">' : '';
     return `<th scope="col" aria-sort="${order}">${selectAll}<button data-sort="${id}">${label}${active ? (ascending ? ' ↑' : ' ↓') : ''}</button></th>`;
-  });
+  }).join('') + '<th scope="col">Action</th>';
+}
+
+function packageTable(items) {
   return `<table class="package-table" aria-label="Installed packages">
-    <thead><tr>${columns.join('')}<th scope="col">Action</th></tr></thead>
+    <thead><tr>${packageHeadings()}</tr></thead>
     <tbody>${items.map(row).join('')}</tbody>
   </table>`;
 }
@@ -178,7 +181,9 @@ function applySearch(changedNoteID) {
 }
 searchQueue.port1.onmessage = () => { if (pendingSearch) applySearch(); };
 
-function render() {
+function render({ sortOnly = false } = {}) {
+  // A queued search still needs to update row membership and highlights.
+  const reuseRows = sortOnly && !pendingSearch;
   pendingSearch = false;
   syncScopePicker();
   $('package-type').hidden = state.filter === 'security';
@@ -187,13 +192,28 @@ function render() {
   $('direction').textContent = state.direction === 'asc' ? '↑' : '↓';
   $('manage-notes').hidden = state.filter !== 'notes';
   refreshNoteCount();
-  renderPackageList();
+  renderPackageList({ reuseRows });
   refreshInventoryControls();
 }
 function sameVisiblePackages(items) {
   return items.length === visiblePackages.length && items.every((p, i) => p === visiblePackages[i]);
 }
-function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
+function reorderPackageRows(items) {
+  const table = $('package-list').querySelector('.package-table');
+  if (!table || items.length !== visiblePackages.length) return false;
+  if (!sameVisiblePackages(items)) {
+    const body = table.tBodies[0];
+    const rows = new Map(Array.from(body.children, (row, i) => [visiblePackages[i], row]));
+    const ordered = items.map(p => rows.get(p));
+    if (ordered.includes(undefined)) return false;
+    body.replaceChildren(...ordered);
+    visiblePackages = items;
+  }
+  table.tHead.rows[0].innerHTML = packageHeadings();
+  return true;
+}
+
+function renderPackageList({ searchOnly = false, changedNoteID, reuseRows = false } = {}) {
   const column = state.sort === 'availableVersion' && compactLayout.matches ? 'displayedVersion' : state.sort;
   const order = column + ':' + state.direction;
   if (sortedPackages?.order !== order) {
@@ -213,6 +233,7 @@ function renderPackageList({ searchOnly = false, changedNoteID } = {}) {
     }
     return;
   }
+  if (reuseRows && reorderPackageRows(filtered)) return;
   visiblePackages = filtered;
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
@@ -237,7 +258,7 @@ function sortBy(col, trigger) {
   const view = captureInventoryView(1, { followSelection: true, trigger });
   state.direction = state.sort === col && state.direction === 'asc' ? 'desc' : 'asc';
   state.sort = col;
-  render();
+  render({ sortOnly: true });
   restoreInventoryView(view);
 }
 function refreshNoteCount() {

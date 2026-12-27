@@ -123,7 +123,9 @@ final class InventoryFilterTests: XCTestCase {
       $('library-filter').click();
       window.versionHeader = () => document.querySelector('[data-sort="availableVersion"]');
       window.shown = () => [...document.querySelectorAll('.available')].map(cell=>cell.innerText.trim()).join(',');
+      const firstRow = document.querySelector('.package-row');
       versionHeader().click();
+      assert(firstRow.isConnected && firstRow.nextElementSibling === null, 'Move the existing row with its icon');
       assert(shown()==='2.0,4.0,10.0','Sort the mixed Version column numerically, got '+shown());
       $('direction').click();
       assert(shown()==='10.0,4.0,2.0','Descending mixed versions');
@@ -148,6 +150,24 @@ final class InventoryFilterTests: XCTestCase {
       $('sort').value='version';
       $('sort').dispatchEvent(new Event('change'));
       assert(shown()==='4.0,2.0,10.0','The Installed option still sorts by installed values');
+      return true;
+      """)
+  }
+
+  func testSortAppliesQueuedSearchBeforeReusingRows() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const formulae = Array.from({length:300}, (_,i) => ({
+        id:'formula:p'+i, type:'formula', name:'p'+i, direct:true, version:String(i)
+      }));
+      setInventory({formulae,casks:[],taps:[],environment:{}});
+      $('library-filter').click();
+      $('search').value = 'p29';
+      $('search').dispatchEvent(new Event('input'));
+      document.querySelector('[data-sort="name"]').click();
+      const rows = document.querySelectorAll('.package-row');
+      assert(rows.length === 11 && rows[0].dataset.key === 'formula:p299' &&
+        rows[0].querySelector('.package-name mark'), 'Apply the latest search and sort together');
       return true;
       """)
   }
