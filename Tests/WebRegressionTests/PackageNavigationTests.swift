@@ -41,6 +41,23 @@ final class PackageNavigationTests: XCTestCase {
     const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
     """
 
+  func testOpenUpdatesFromMenuRespectsDialogsAndEmptyLists() throws {
+    let page = try WebTestPage()
+    try page.run(setup + """
+      switchPackageView('all');
+      openPackage('formula:app3');
+      showPackageUpdates();
+      assert(state.filter==='all' && inspector.open, 'Detail remains open');
+      inspector.close();
+      showPackageUpdates();
+      assert(state.filter==='updates', 'Opens the existing Updates view');
+      setInventory({...snapshot,formulae:[]});
+      showPackageUpdates();
+      assert(state.filter==='all', 'No hidden Updates view');
+      return true;
+      """)
+  }
+
   func testFocusedRowOwnsKeyboardActionsAfterRefresh() throws {
     let page = try WebTestPage()
     try page.run("""

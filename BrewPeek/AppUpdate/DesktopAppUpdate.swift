@@ -98,7 +98,15 @@ extension DesktopApp {
     installingAppUpdate = true
     security.pause { [weak self] in
       guard let self, self.installingAppUpdate, !self.terminating else { return }
-      start()
+      self.menuLifetime.suspend { stopped in
+        guard self.installingAppUpdate, !self.terminating else { return }
+        guard stopped else {
+          self.finishAppUpdate(offerAction: .keep)
+          self.showError(self.helperStopError)
+          return
+        }
+        start()
+      }
     }
   }
 
@@ -123,6 +131,8 @@ extension DesktopApp {
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    menuLifetime.resume()
+    startMenuBarIfEnabled()
     preferences.removeObject(forKey: Self.relaunchKey)
     runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }

@@ -1,8 +1,9 @@
 import Foundation
+import MenuBarKit
 import XCTest
 @testable import BrewPeek
 
-private final class UpdateFixture {
+final class UpdateFixture {
   let workspace: CoreWorkspace
   let inventory: Inventory
   init() throws {
@@ -183,19 +184,28 @@ final class UpdateCollectionTests: XCTestCase {
       "casks": [["token": "sample", "tap": "vendor/tools", "installed": "1"],
                 ["token": "sample", "full_token": "other/apps/sample", "installed": "1"]]
     ]
-    func collect() throws -> Record {
-      let snapshot = try f.inventory.collect(refreshMetadata: false, installedInfo: info)
-      return try InventoryStore.decode(JSONSerialization.data(withJSONObject: snapshot))
-    }
-    let snapshot = try collect()
+    let collected = try f.inventory.collect(refreshMetadata: false, installedInfo: info)
+    let snapshot = try InventoryStore.decode(JSONSerialization.data(withJSONObject: collected))
     let formula = try XCTUnwrap((snapshot["formulae"] as? [Record])?.first)
     XCTAssertEqual(formula["id"] as? String, "formula:homebrew/core/alpha")
     XCTAssertEqual(formula["availableVersion"] as? String, "1.0_1")
     let casks = try XCTUnwrap(snapshot["casks"] as? [Record])
     XCTAssertEqual(casks.first?["id"] as? String, "cask:vendor/tools/sample")
     XCTAssertTrue(casks.allSatisfy { $0["availableVersion"] as? String == nil })
+
+    let menu = MenuBar(directory: f.workspace.root)
+    let output = f.workspace.url("inventory.json")
+    try menu.setEnabled(true)
+    try f.workspace.json("info.json", info)
+    try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[{"name":"sample","current_version":"2"}]}"#)
+    let initial = try f.inventory.generate(output: output)
+    XCTAssertEqual(menu.read().count, 0)
+    XCTAssertEqual(try f.inventory.checkForMenu(at: output)?.count, 0, "A bare token cannot select either tap")
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[{"name":"other/apps/sample","current_version":"2"}]}"#)
-    let refreshed = try XCTUnwrap(try collect()["casks"] as? [Record])
+    XCTAssertEqual(try f.inventory.checkForMenu(at: output)?.count, 1)
+    let latest = try f.inventory.generate(output: output, reusingRecent: true)
+    XCTAssertEqual(latest["snapshotID"] as? String, initial["snapshotID"] as? String)
+    let refreshed = try XCTUnwrap(latest["casks"] as? [Record])
     XCTAssertEqual(refreshed.compactMap { $0["availableVersion"] as? String == nil ? nil : $0["id"] as? String },
       ["cask:other/apps/sample"])
   }

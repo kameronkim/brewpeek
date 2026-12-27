@@ -1,4 +1,5 @@
 import Foundation
+import MenuBarKit
 
 typealias Record = [String: Any]
 struct InventoryError: LocalizedError {
@@ -31,11 +32,13 @@ final class Inventory {
 
   func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? null }
 
-  /// Use Homebrew's outdated result, including its default cask and revision rules.
-  func checkUpdates(refreshMetadata: Bool = true) -> (
+  typealias Updates = (
     formulae: [HomebrewPackageName: String], casks: [String: String], state: Record,
     fingerprint: String?
-  ) {
+  )
+
+  /// Use Homebrew's outdated result, including its default cask and revision rules.
+  func checkUpdates(refreshMetadata: Bool = true) -> Updates {
     do {
       if refreshMetadata { _ = try run(brew, ["update", "--quiet"], timeout: 90) }
       let fingerprint = refreshMetadata ? InventoryFreshness.fingerprint(brew: brew) : nil
@@ -151,19 +154,47 @@ final class Inventory {
     }
   }
 
+  private typealias InstallationPaths = (prefix: String, cellar: String, caskroom: String, standard: Bool)
+
+  private func installationPaths() throws -> InstallationPaths {
+    let prefix = try run(brew, ["--prefix"])
+    let cellar = try run(brew, ["--cellar"])
+    let caskroom = try run(brew, ["--caskroom"])
+    return (prefix, cellar, caskroom, brew == prefix + "/bin/brew" &&
+      cellar == prefix + "/Cellar" && caskroom == prefix + "/Caskroom")
+  }
+
+  // Live results belong to this locked collection only. Saved results require validated paths.
+  enum MenuUpdates {
+    case live(Updates)
+    case cached(Updates)
+  }
+
   func collect(
     refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
-    installedInfo: Record? = nil, notesFile: URL? = nil
+    installedInfo: Record? = nil, notesFile: URL? = nil, menuUpdates: MenuUpdates? = nil
   ) throws -> Record {
-    let updates = checkUpdates(refreshMetadata: refreshMetadata)
+    let updates: Updates
+    let validated: InstallationPaths?
+    switch menuUpdates {
+    case .cached(let cached):
+      let paths = try installationPaths()
+      validated = paths
+      updates = paths.standard ? cached : checkUpdates(refreshMetadata: refreshMetadata)
+    case .live(let current):
+      validated = nil
+      updates = current
+    case nil:
+      validated = nil
+      updates = checkUpdates(refreshMetadata: refreshMetadata)
+    }
+    let reused = validated?.standard == true
     try checkCancellation()
     let installed = try installedPackages(installedInfo)
     let formerNotes = formerNoteIDs(in: installed, notesFile: notesFile)
     let leaves = Set(lines(try run(brew, ["leaves"])).map(HomebrewPackageName.formula))
     let taps = lines(try run(brew, ["tap"]))
-    let prefix = try run(brew, ["--prefix"])
-    let cellar = try run(brew, ["--cellar"])
-    let caskroom = try run(brew, ["--caskroom"])
+    let (prefix, cellar, caskroom, standardPaths) = try validated ?? installationPaths()
 
     let invalidated = Set(invalidatingSizes.compactMap { HomebrewPackageName(id: $0) })
     var sizeRequests: [InventorySizeRequest] = []
@@ -179,8 +210,7 @@ final class Inventory {
     let caskNames = Dictionary(grouping: installed.casks, by: \.name)
     var applications = installed.casks.map { item in
       let identity = item.identity
-      let version = updates.casks[identity.qualifiedName]
-        ?? (caskNames[item.name]?.count == 1 ? updates.casks[item.name] : nil)
+      let version = Self.caskVersion(in: updates.casks, for: identity, unique: caskNames[item.name]?.count == 1)
       return caskRecord(item, caskroom: caskroom, availableVersion: version,
         noteIDs: formerNotes[identity.id], invalidateSize: invalidated.contains(identity), sizeRequests: &sizeRequests)
     }
@@ -202,6 +232,7 @@ final class Inventory {
     try checkCancellation()
 
     var state = updates.state
+    if reused { state["collectedAt"] = ISO8601DateFormatter().string(from: Date()) }
     if state["lastSuccessAt"] == nil {
       state["lastSuccessAt"] = (previous?["updateCheck"] as? Record)?["lastSuccessAt"] as? String
     }
@@ -212,17 +243,24 @@ final class Inventory {
       "updateCheck": state, "sizeCache": sizes.cache,
     ]
     // A change between outdated and info makes this snapshot unsuitable for reuse.
-    if let fingerprint = updates.fingerprint, brew == prefix + "/bin/brew",
-      cellar == prefix + "/Cellar", caskroom == prefix + "/Caskroom",
-      fingerprint == InventoryFreshness.fingerprint(brew: brew) {
+    if standardPaths, let fingerprint = updates.fingerprint, fingerprint == InventoryFreshness.fingerprint(brew: brew) {
       snapshot["installationFingerprint"] = fingerprint
+    } else if reused {
+      // The installation changed during info. Retry once without the menu's versions.
+      return try collect(previous: previous, notesFile: notesFile)
     }
     return snapshot
   }
 
+  static func caskVersion(in versions: [String: String], for id: HomebrewPackageName, unique: Bool) -> String? {
+    versions[id.qualifiedName] ?? (unique ? versions[id.token] : nil)
+  }
+
   @discardableResult
   func generate(output: URL, reusingRecent: Bool = false) throws -> Record {
-    try HomebrewOperationLock.withLock(
+    let menu = MenuBar(directory: output.deletingLastPathComponent())
+    if reusingRecent { try waitForMenuCheck(menu) }
+    return try HomebrewOperationLock.withLock(
       at: output,
       openError: NSLocalizedString("Cannot write to the data folder.", comment: ""),
       busyError: NSLocalizedString(
@@ -230,15 +268,26 @@ final class Inventory {
     ) {
       try checkCancellation()
       let previous = try? InventoryStore.load(output)
-      if reusingRecent, let previous, InventoryFreshness.canReuse(previous, brew: brew) {
+      let check = menu.read()
+      let cached = reusingRecent ? reusableUpdates(check) : nil
+      if reusingRecent, check.failedAt == nil, let previous,
+        check.versions == nil || (cached != nil && check.snapshotID == previous["snapshotID"] as? String),
+        InventoryFreshness.canReuse(previous, brew: brew, verifiedMenuFingerprint: cached?.fingerprint) {
+        if menu.enabled && check.checkedAt == nil { menu.publish(previous) }
         try checkCancellation()
         return previous
       }
-      let snapshot = try collect(previous: previous,
-        notesFile: output.deletingLastPathComponent().appendingPathComponent("notes.json"))
-      try checkCancellation()
-      try InventoryStore.save(snapshot, to: output)
+      let snapshot = try collectAndSave(at: output, previous: previous, menuUpdates: cached.map(MenuUpdates.cached))
+      menu.publish(snapshot)
       return snapshot
     }
+  }
+
+  func collectAndSave(at output: URL, previous: Record?, menuUpdates: MenuUpdates?) throws -> Record {
+    let notes = output.deletingLastPathComponent().appendingPathComponent("notes.json")
+    let snapshot = try collect(previous: previous, notesFile: notes, menuUpdates: menuUpdates)
+    try checkCancellation()
+    try InventoryStore.save(snapshot, to: output)
+    return snapshot
   }
 }

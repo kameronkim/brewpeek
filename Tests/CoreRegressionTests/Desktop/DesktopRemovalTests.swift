@@ -15,9 +15,13 @@ final class DesktopRemovalTests: XCTestCase {
     let reports = root.appendingPathComponent("Application Support/BrewPeek")
     let caches = root.appendingPathComponent("Caches/" + id)
     let http = root.appendingPathComponent("HTTPStorages/" + id)
+    let webKit = root.appendingPathComponent("WebKit/" + id)
+    let otherWebKit = root.appendingPathComponent("WebKit/" + id + ".other")
     let other = root.appendingPathComponent("Caches/" + id + ".other")
+    let helper = root.appendingPathComponent("Caches/" + id + ".helper")
     let trash = root.appendingPathComponent("Trash")
-    for url in [app, reports, caches, http, other, trash] {
+    let owned = [app, reports, caches, helper, http, webKit]
+    for url in owned + [other, otherWebKit, trash] {
       try fm.createDirectory(at: url, withIntermediateDirectories: true)
     }
     func move(_ url: URL) throws -> URL {
@@ -27,15 +31,16 @@ final class DesktopRemovalTests: XCTestCase {
     }
     XCTAssertThrowsError(try DesktopRemoval.remove(app: app, reports: reports, library: root,
       bundleID: id, preferences: prefs, trash: {
-        if $0.path == http.path { throw InventoryError(message: "fixture") }
+        if $0.path == helper.path { throw InventoryError(message: "fixture") }
         return try move($0)
       }))
-    XCTAssertTrue([app, reports, caches, http].allSatisfy { fm.fileExists(atPath: $0.path) })
+    XCTAssertTrue(owned.allSatisfy { fm.fileExists(atPath: $0.path) })
     XCTAssertTrue(prefs.bool(forKey: "fixture"))
     try DesktopRemoval.remove(app: app, reports: reports, library: root, bundleID: id,
       preferences: prefs, trash: move)
-    XCTAssertTrue([app, reports, caches, http].allSatisfy { !fm.fileExists(atPath: $0.path) })
+    XCTAssertTrue(owned.allSatisfy { !fm.fileExists(atPath: $0.path) })
     XCTAssertNil(prefs.object(forKey: "fixture"))
     XCTAssertTrue(fm.fileExists(atPath: other.path))
+    XCTAssertTrue(fm.fileExists(atPath: otherWebKit.path))
   }
 }

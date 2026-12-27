@@ -31,6 +31,24 @@ rsync -r --exclude='.*' BrewPeek/Web/ "$app/Contents/Resources/Web/"
 cp -R "$resources"/*.lproj "$app/Contents/Resources/"
 xcrun strip -x "$app/Contents/MacOS/BrewPeek"
 xcrun strip -x "$app/Contents/MacOS/BrewPeekAskpass"
+helper="$app/Contents/Library/LoginItems/BrewPeekHelper.app"
+mkdir -p "$helper/Contents/MacOS" "$helper/Contents/Resources"
+cp "$bin_path/BrewPeekHelper" "$helper/Contents/MacOS/"
+xcrun strip -x "$helper/Contents/MacOS/BrewPeekHelper"
+cp -R "$resources"/*.lproj "$helper/Contents/Resources/"
+/usr/bin/python3 - "$app/Contents/Info.plist" "$helper/Contents/Info.plist" <<'PY'
+import plistlib, sys
+from pathlib import Path
+app = plistlib.loads(Path(sys.argv[1]).read_bytes())
+helper = {key: app[key] for key in (
+    "CFBundleDevelopmentRegion", "CFBundleLocalizations", "CFBundlePackageType",
+    "CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion")}
+helper.update(CFBundleIdentifier=app["CFBundleIdentifier"] + ".helper",
+              CFBundleName="BrewPeekHelper", CFBundleDisplayName="BrewPeek",
+              CFBundleExecutable="BrewPeekHelper", LSUIElement=True, LSMultipleInstancesProhibited=True)
+Path(sys.argv[2]).write_bytes(plistlib.dumps(helper))
+PY
+codesign --force --sign - "$helper"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 

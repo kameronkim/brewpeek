@@ -16,6 +16,7 @@ extension DesktopApp {
   }
 
   private func showRefreshProgress() {
+    menuInventoryChanged = false
     recoveryChecked = false
     syncAppUpdateControls()
     refreshButton.isEnabled = false
@@ -62,7 +63,7 @@ extension DesktopApp {
     guard pageReady else { return }
     web.callAsyncJavaScript(
       "window.setRefreshState(state)",
-      arguments: ["state": inventoryRefresh.state.rawValue], in: nil, in: .page
+      arguments: ["state": refreshState.rawValue], in: nil, in: .page
     ) { _ in }
   }
 
@@ -84,7 +85,7 @@ extension DesktopApp {
           window.setRefreshState(refreshState);
           return true;
           """,
-          arguments: ["snapshot": snapshot, "queue": self.operation.queue.record, "refreshState": self.inventoryRefresh.state.rawValue,
+          arguments: ["snapshot": snapshot, "queue": self.operation.queue.record, "refreshState": self.refreshState.rawValue,
             "relaunchView": self.relaunchView as Any? ?? NSNull()], in: nil,
           in: .page
         ) { [weak self] result in
@@ -104,6 +105,7 @@ extension DesktopApp {
             }
             self.hasDisplayedData = true
             self.restoreWebOperationState()
+            self.showRequestedUpdates()
             self.restorePendingRemoval()
             self.startSecurityRefresh(snapshot)
           }

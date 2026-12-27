@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -55,8 +56,12 @@ struct DesktopRemoval {
         close(lock)
       }
     }
-    let related = ["Caches/" + bundleID, "HTTPStorages/" + bundleID, "Preferences/" + bundleID + ".plist"]
-      .map { library.appendingPathComponent($0) }
+    let ids = [bundleID, bundleID + ".helper"]
+    let paths: [String] = ["WebKit/\(bundleID)"] + ids.flatMap { id -> [String] in
+      ["Caches/\(id)", "HTTPStorages/\(id)", "Preferences/\(id).plist",
+        "Saved Application State/\(id).savedState"]
+    }
+    let related = paths.map { library.appendingPathComponent($0) }
     let targets = [app] + (hasReports ? [reports] : []) + related.filter { fm.fileExists(atPath: $0.path) }
     var moved: [(original: URL, trashed: URL)] = []
     do {
@@ -69,6 +74,61 @@ struct DesktopRemoval {
       }
       throw InventoryError(message: errors.joined(separator: "\n"))
     }
-    preferences.removePersistentDomain(forName: bundleID)
+    for id in ids { preferences.removePersistentDomain(forName: id) }
+  }
+}
+
+extension DesktopApp {
+  @objc func removeApp() {
+    guard canRemoveApp, let bundleID = Bundle.main.bundleIdentifier else { return }
+    auxiliaryBusy = true
+    refreshButton.isEnabled = false
+    let alert = NSAlert()
+    alert.messageText = NSLocalizedString("Remove BrewPeek?", comment: "")
+    alert.informativeText = NSLocalizedString(
+      "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept.", comment: "")
+    alert.alertStyle = .warning
+    alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+    alert.addButton(withTitle: NSLocalizedString("Move to Trash", comment: ""))
+    alert.beginSheetModal(for: window) { response in
+      guard response == .alertSecondButtonReturn else {
+        self.auxiliaryBusy = false
+        self.refreshButton.isEnabled = true
+        self.loadReport()
+        return
+      }
+      self.security.pause {
+        guard !self.terminating else { return }
+        self.menuLifetime.suspend { stopped in
+          guard !self.terminating else { return }
+          guard stopped else { self.removalFailed(self.helperStopError); return }
+          let remove = { self.removeAfterStoppingServices(bundleID) }
+          if let notes = self.notesBridge { notes.afterPendingWrites(remove) }
+          else { remove() }
+        }
+      }
+    }
+  }
+
+  private func removeAfterStoppingServices(_ bundleID: String) {
+    guard !terminating else { return }
+    do {
+      try loginItem.removingApp {
+        try DesktopRemoval.remove(app: Bundle.main.bundleURL, reports: output.deletingLastPathComponent(),
+          bundleID: bundleID, preferences: preferences)
+      }
+      auxiliaryBusy = false
+      terminating = true // Do not recreate preferences after removal.
+      NSApp.terminate(nil)
+    } catch { removalFailed(error.localizedDescription) }
+  }
+
+  private func removalFailed(_ message: String) {
+    auxiliaryBusy = false
+    refreshButton.isEnabled = true
+    menuLifetime.resume()
+    startMenuBarIfEnabled()
+    runPendingSecurityScan()
+    showError(message)
   }
 }

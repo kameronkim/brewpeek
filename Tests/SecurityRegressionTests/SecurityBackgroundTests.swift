@@ -3,6 +3,19 @@ import XCTest
 @testable import BrewPeek
 
 final class SecurityBackgroundTests: XCTestCase {
+  func testLatePageDeliveryWaitsForTheMenuCheckBeforeScanning() throws {
+    let f = try BackgroundSecurityFixture()
+    let check = Inventory(brew: f.brew)
+    f.app.menuCheck = check
+    f.start()
+    XCTAssertNil(f.app.security.inventory)
+    XCTAssertEqual(f.app.refreshState, .refreshing)
+    f.app.finishMenuCheck(check, result: nil)
+    XCTAssertEqual(f.app.refreshState, .idle)
+    try f.wait { f.app.security.latest != nil }
+    XCTAssertEqual(f.scans, 1)
+  }
+
   func testPackageResultsAreDeliveredBeforeSecurityAndReopenWithCompletedReport() throws {
     let f = try BackgroundSecurityFixture()
     var result: Record = ["kind": "result", "operation": "uninstall"]

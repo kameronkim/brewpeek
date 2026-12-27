@@ -1,4 +1,5 @@
 import Foundation
+import MenuBarKit
 
 /// A completed operation keeps its results even when refreshing the inventory fails.
 enum OperationInventory {
@@ -13,7 +14,12 @@ enum OperationInventory {
         installedInfo: result["verified"] as? Bool == true ? installedInfo : nil,
         notesFile: destination.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try InventoryStore.save(snapshot, to: destination)
+      let menu = MenuBar(directory: destination.deletingLastPathComponent())
+      menu.publish(snapshot, keepingScheduleOf: menu.read())
       result["snapshot"] = InventorySnapshot.display(snapshot)
-    } catch { result["refreshError"] = error.localizedDescription }
+    } catch {
+      MenuBar(directory: destination.deletingLastPathComponent()).markFailed()
+      result["refreshError"] = error.localizedDescription
+    }
   }
 }

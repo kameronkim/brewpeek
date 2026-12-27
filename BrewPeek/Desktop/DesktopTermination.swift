@@ -33,6 +33,7 @@ enum TerminationDecision {
 
 extension DesktopApp {
   private func permitClose() -> Bool {
+    guard !menuLifetime.stopping else { return false }
     switch TerminationDecision.resolve(operation: operation) {
     case .allow:
       return true
@@ -54,17 +55,37 @@ extension DesktopApp {
     }
   }
 
-  func windowShouldClose(_ sender: NSWindow) -> Bool { permitClose() }
-
-  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    permitClose() ? .terminateNow : .terminateCancel
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    // Keep the installer owner alive until Sparkle cancels or requests the actual relaunch.
+    !installingAppUpdate && permitClose()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard permitClose() else { return .terminateCancel }
+    if !closingLastWindow { menuBar.clearLoginRecovery() }
+    guard !terminating, !closingLastWindow, menuLifetime.running else { return .terminateNow }
+    menuLifetime.suspend { stopped in
+      DispatchQueue.main.async {
+        if !stopped { self.showError(self.helperStopError) }
+        sender.reply(toApplicationShouldTerminate: stopped)
+      }
+    }
+    return .terminateLater
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    closingLastWindow = true
+    return true
+  }
 
   func applicationWillTerminate(_ notification: Notification) {
     saveWindowFrame()
     terminating = true
+    if let menuCheck {
+      menuCheck.cancel()
+      menuBar.notify()
+    }
+    if !closingLastWindow { menuLifetime.stop() }
     security.reset()
     inventoryRefresh.cancel()
     security.waitForCommands()
