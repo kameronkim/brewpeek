@@ -23,6 +23,7 @@ let package = Package(
       dependencies: ["MenuBarKit", .product(name: "Sparkle", package: "Sparkle")],
       path: "BrewPeek",
       exclude: ["Askpass", "Resources", "Web"],
+      resources: [.embedInCode("Inventory/PackageCategories.json")],
       swiftSettings: [.unsafeFlags(["-Osize"], .when(configuration: .release))],
       linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
     ),

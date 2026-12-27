@@ -42,6 +42,55 @@ final class UpdateFixture {
 }
 
 final class UpdateCollectionTests: XCTestCase {
+  func testEmbeddedCategoryCatalog() throws {
+    let data = Data(PackageResources.PackageCategories_json)
+    let catalog = try JSONDecoder().decode(PackageCategory.Catalog.self, from: data)
+    XCTAssertGreaterThan(catalog.revision, 0)
+    for groups in [catalog.formula, catalog.cask] {
+      let names = groups.values.flatMap { $0 }
+      XCTAssertEqual(names.count, Set(names).count, "Each token has one category per package type")
+    }
+    let terms = catalog.keywords.flatMap { $0.terms }.map { $0.lowercased() }
+    XCTAssertFalse(terms.contains(""))
+    XCTAssertEqual(terms.count, Set(terms).count)
+  }
+
+  func testPackageCategoriesRespectTapTypeAndDescriptionPriority() throws {
+    let cases = [
+      ("formula:homebrew/core/openssl@3", "TLS library", "Security"),
+      ("formula:sevenzip", "File archiver", "Compression"),
+      ("formula:gh", "Command-line tool", "Version Control"),
+      ("formula:python@3.15", "", "Runtime"),
+      ("formula:imagemagick@6", "Tools and libraries", "Media"),
+      ("formula:imagemagick@beta", "", "Other"),
+      ("formula:example/tools/imagemagick@6", "", "Other"),
+      ("formula:tool", "Debugger for the Go programming language", "Development"),
+      ("formula:tool", "Neural network Go engine", "Other"),
+      ("formula:tool", "Build OCI images from packages", "Other"),
+      ("formula:tool", "Music library manager", "Media"),
+      ("cask:tool", "JDK with the OpenJDK class libraries", "Runtime"),
+      ("formula:tool", "Generate compilation database for clang tooling", "Build"),
+      ("formula:tool", "Find files with SQL-like queries", "Utility"),
+      ("formula:tool", "Relational database client", "Database"),
+      ("formula:tool", "Parser generator for the OCaml programming language", "Development"),
+      ("formula:tool", "Vulnerability scanner using the OSV database", "Security"),
+      ("formula:tool", "Web server with optional SSL support", "Network"),
+      ("cask:codex-app", "", "AI"),
+      ("formula:example/tools/gh", "Video codec", "Media"),
+      ("formula:claude", "Audio library", "Library"),
+      ("cask:homebrew/cask/ollama-app", "", "AI"),
+      ("cask:vendor/apps/font-demo", "Email client", "Other"),
+      ("cask:tool", "Local large language model", "AI"),
+      ("formula:tool", "JPEG image compression", "Media"),
+      ("formula:archive", "Data compression utility", "Compression"),
+      ("formula:custom", "Certificate store", "Security"),
+    ]
+    for (id, description, expected) in cases {
+      let identity = try XCTUnwrap(HomebrewPackageName(id: id))
+      XCTAssertEqual(PackageCategory.resolve(identity, description: description), expected, id)
+    }
+  }
+
   func testCaskCategoriesFromInstalledAppBundles() throws {
     let fixture = try UpdateFixture()
     let workspace = fixture.workspace
@@ -61,6 +110,8 @@ final class UpdateCollectionTests: XCTestCase {
     let helper = try app("Helper")
     let cases: [(String, [Record], String)] = [
       ("dev", [helper, dev], "Development"),
+      ("claude", [dev], "AI"),
+      ("font-example", [], "Font"),
       ("utility", [try app("Utility", "public.app-category.utilities")], "Utility"),
       ("office", [try app("Office", "public.app-category.productivity")], "Productivity"),
       ("studio", [video, music], "Media"),
