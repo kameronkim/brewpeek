@@ -10,7 +10,7 @@ final class NotesLibraryTests: XCTestCase {
       "formula:docker": "CLI only", "formula:vendor/tools/old": "Build", "formula:other/tools/old": "Other tap"]
     for (id, text) in notes { _ = try store.save(id: id, text: text) }
 
-    let page = try WebTestPage(notesDirectory: directory)
+    let page = try WebTestPage(width: 480, notesDirectory: directory)
     try page.run("""
       const app={id:'cask:docker-desktop',name:'docker-desktop',displayName:'Docker Desktop',type:'cask',
         version:'1',apps:[],formerNoteIDs:['cask:docker']};
@@ -36,6 +36,9 @@ final class NotesLibraryTests: XCTestCase {
       setInventory(data); assert(notesList.children.length===1,'Reinstall restores the name match without changing the query');
       search('docker-desktop');
       row('cask:docker').querySelector('[data-action="ask"]').click();
+      const [cancel, remove] = [...row('cask:docker').querySelectorAll('button')].map(b => b.getBoundingClientRect());
+      assert(cancel.top === remove.top && notesList.scrollWidth <= notesList.clientWidth,
+        'Both confirmation actions fit together in a narrow window');
       row('cask:docker').querySelector('[data-action="delete"]').click();
       await waitFor(() => !deletingNote);
       return true;
@@ -206,6 +209,10 @@ final class NotesLibraryTests: XCTestCase {
       pressKey('ArrowDown');
       pressKey('Backspace',{metaKey:true});
       assert(confirmNoteID===orphan && document.activeElement===$('notes-title'),'Only the highlighted note enters review');
+      const box = selector => row(orphan).querySelector(selector).getBoundingClientRect();
+      const bounds = row(orphan).getBoundingClientRect();
+      assert(['strong', '.note-value', '.note-confirm span'].every(s => box(s).left > bounds.left + 3)
+        && box('[data-action="delete"]').right < bounds.right, 'Keep note content clear of the selection stripe and edges');
       row(orphan).querySelector('[data-action="cancel"]').click();
       assert(packageNotes.has(orphan) && notesDialog.open,'Cancel keeps the note');
       row(orphan).querySelector('[data-action="ask"]').click();
