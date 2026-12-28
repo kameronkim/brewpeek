@@ -61,14 +61,26 @@ package struct MenuBundle {
     guard self.helper.standardizedFileURL.path == helper.standardizedFileURL.path else { return nil }
   }
 
-  private func running(_ url: URL, id: String) -> NSRunningApplication? {
-    NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+  private func running(_ url: URL, id: String) -> [NSRunningApplication] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: id).filter {
       !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
     }
   }
 
-  package var runningHelper: NSRunningApplication? { running(helper, id: helperID) }
-  package var runningApp: NSRunningApplication? { running(app, id: identifier) }
+  // Copies share one menu item, but only the owning copy can stop its helper.
+  package var hasRunningHelper: Bool {
+    NSRunningApplication.runningApplications(withBundleIdentifier: helperID).contains { process in
+      guard !process.isTerminated, let url = process.bundleURL else { return false }
+      return recognizesHelper(at: url)
+    }
+  }
+
+  package func recognizesHelper(at url: URL) -> Bool {
+    MenuBundle(helper: url.resolvingSymlinksInPath())?.identifier == identifier
+  }
+
+  package var runningHelpers: [NSRunningApplication] { running(helper, id: helperID) }
+  package var runningApp: NSRunningApplication? { running(app, id: identifier).first }
 
   package func open(_ url: URL, activate: Bool, completion: @escaping (Error?) -> Void) {
     let configuration = NSWorkspace.OpenConfiguration()

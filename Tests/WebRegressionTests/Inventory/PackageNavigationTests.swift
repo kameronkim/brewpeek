@@ -313,6 +313,18 @@ final class PackageNavigationTests: XCTestCase {
       assert(document.activeElement===list,'Pointer sort returns focus to list');
       pressKey('Escape');
       assert(!$('pick-all'),'Escape now exits selection');
+
+      const type = $('package-type');
+      for (const value of ['formula', 'cask']) {
+        type.value = value;
+        type.dispatchEvent(new Event('change'));
+        assert(Boolean(selected()) === (value === 'formula'), 'Only Formula has matches');
+        type.focus();
+        type.dispatchEvent(new Event('pointerdown'));
+        assert(getComputedStyle(type).outlineStyle === 'none', 'No mouse focus ring');
+        assert(pressKey('ArrowDown') && document.activeElement === list && type.value === value,
+          'Closing an unchanged picker keeps the next arrow in the list, even without matches');
+      }
       return true;
       """)
     XCTAssertTrue(page.messages.values.isEmpty)

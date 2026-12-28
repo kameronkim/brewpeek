@@ -3,7 +3,6 @@ function focusPackageList() {
 }
 
 function switchPackageView(next) {
-  closeScopeMenu();
   cancelPendingPosition();
   if (next === 'security') {
     if (state.filter === 'security') next = securityReturnTab;
@@ -71,7 +70,11 @@ $('package-list').addEventListener('focusin', event => {
 });
 
 function navigatePackages(event) {
-  const source = event.target;
+  let source = event.target;
+  if (source.matches?.('select.pointer-picker')) {
+    focusPackageList();
+    source = $('packages');
+  }
   const navigating = source === document.body || source === document || source === $('packages') ||
     source.matches?.('.package-button');
   if (event.metaKey) {
@@ -131,6 +134,11 @@ function navigatePackages(event) {
     $('search').focus({ preventScroll: true });
     return;
   }
+  if (state.filter === 'notes' && (event.code === 'KeyM' || event.key.toLowerCase() === 'm')) {
+    event.preventDefault();
+    if (!event.repeat) $('manage-notes').click();
+    return;
+  }
   if (pendingSearch) applySearch();
   if (!isPickingUpdates() && !selectUpdates.hidden && !selectUpdates.disabled &&
       (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
@@ -140,9 +148,9 @@ function navigatePackages(event) {
   }
   const focusedRow = source.closest?.('.package-row');
   if (focusedRow?.isConnected && focusedRow.dataset.key !== selectedPackageID) selectPackageRow(focusedRow);
+  if (moving && (navigating || selectedPackageID)) event.preventDefault();
   if (!selectedPackageID) return;
   if (moving) {
-    event.preventDefault();
     cancelPendingPosition();
     focusPackageList();
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));

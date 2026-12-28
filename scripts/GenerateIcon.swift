@@ -14,6 +14,9 @@ try FileManager.default.createDirectory(atPath: folder, withIntermediateDirector
 func icon(compact: Bool) -> NSImage {
   // At Finder sizes, fill the canvas and simplify the panel and list.
   let bounds = compact ? "7 7 86 86" : "0 0 100 100"
+  // Fill the entire small canvas to prevent Finder from adding a second frame.
+  let origin = compact ? "7" : "7.4"
+  let side = compact ? "86" : "85.2"
   let radius = compact ? "14" : "18.6"
   let dashboard = compact ? """
     <path fill="#eff0ea" d="M18 19H41V24H18Z"/>
@@ -46,7 +49,7 @@ func icon(compact: Bool) -> NSImage {
           <stop offset="1" stop-color="#0a0b0a"/>
         </linearGradient>
       </defs>
-      <rect x="7.4" y="7.4" width="85.2" height="85.2" rx="\(radius)" fill="url(#surface)"
+      <rect x="\(origin)" y="\(origin)" width="\(side)" height="\(side)" rx="\(radius)" fill="url(#surface)"
         stroke="#555951" stroke-width=".8"/>
       \(dashboard)
     </svg>

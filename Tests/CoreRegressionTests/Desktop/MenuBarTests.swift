@@ -5,6 +5,50 @@ import XCTest
 @testable import BrewPeek
 
 final class MenuBarTests: XCTestCase {
+  func testMenuHelperRecognitionAcrossCopies() throws {
+    let workspace = try CoreWorkspace()
+    func copy(_ name: String, id: String) throws -> MenuBundle {
+      let app = workspace.url(name + ".app")
+      for (url, executable, identifier) in [
+        (app, "BrewPeek", id),
+        (app.appendingPathComponent(MenuBar.helperPath), "BrewPeekHelper", id + ".helper")
+      ] {
+        let contents = url.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"),
+          withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": identifier, "CFBundleExecutable": executable]
+        try PropertyListEncoder().encode(info).write(to: contents.appendingPathComponent("Info.plist"))
+        try Data().write(to: contents.appendingPathComponent("MacOS/" + executable))
+      }
+      return try XCTUnwrap(MenuBundle(app: app))
+    }
+    let installed = try copy("Installed", id: "test.brewpeek")
+    let development = try copy("Development", id: installed.identifier)
+    let unrelated = try copy("Other", id: "test.unrelated")
+    XCTAssertTrue(installed.recognizesHelper(at: installed.helper))
+    XCTAssertTrue(installed.recognizesHelper(at: development.helper))
+    XCTAssertFalse(installed.recognizesHelper(at: unrelated.helper))
+    XCTAssertFalse(installed.recognizesHelper(at: development.app))
+  }
+
+  func testHelperOwnershipSurvivesOptInReplacementAndReleasesOnExit() throws {
+    let workspace = try CoreWorkspace()
+    let menu = MenuBar(directory: workspace.root)
+    XCTAssertNil(menu.claimHelper())
+    try menu.setEnabled(true)
+    let owner = try XCTUnwrap(menu.claimHelper())
+    XCTAssertNil(menu.claimHelper())
+    XCTAssertTrue(menu.canLaunch, "The owner must still be able to run package checks")
+    try menu.setEnabled(false)
+    try menu.setEnabled(true)
+    XCTAssertNil(menu.claimHelper())
+    try withExtendedLifetime(MenuPause(files: menu)) {
+      try owner.close()
+      XCTAssertNil(menu.claimHelper())
+    }
+    XCTAssertNotNil(menu.claimHelper())
+  }
+
   func testRemovalRestoresOnlyPreviousLoginRegistrationOnFailure() throws {
     var status = LoginStatus.enabled
     var registrations = 0
@@ -119,7 +163,7 @@ final class MenuBarTests: XCTestCase {
     try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
     let now = Date()
     var schedule = PackageCheckSchedule()
-    schedule.receive(PackageCheck(checkedAt: now.addingTimeInterval(-22000), count: 3))
+    schedule.receive(PackageCheck(checkedAt: now.addingTimeInterval(-PackageCheck.interval), count: 3))
     menu.markFailed(now: now)
     schedule.receive(menu.read(), fallback: .failed, now: now)
     schedule.receive(menu.read()) // a late notification must not discard the in-memory failure
@@ -138,7 +182,7 @@ final class MenuBarTests: XCTestCase {
   func testDeadlinesAndSingleUseForegroundRequests() throws {
     let now = Date()
     var check = PackageCheck(checkedAt: now, count: 1)
-    XCTAssertEqual(check.nextCheck(now: now), now.addingTimeInterval(6 * 3600))
+    XCTAssertEqual(check.nextCheck(now: now), now.addingTimeInterval(12 * 3600))
     let deferred = now.addingTimeInterval(5 * 60)
     XCTAssertEqual(check.nextCheck(now: now, deferredUntil: deferred), deferred)
     let wake = now.addingTimeInterval(20 * 3600)
@@ -160,10 +204,32 @@ final class MenuBarTests: XCTestCase {
     XCTAssertFalse(menu.consumeRequest())
   }
 
-  @MainActor func testMenuBarIsOptInAndWindowCloseIsDistinctFromQuit() throws {
+  func testFirstLaunchEnablesMenuOnceWithoutRegisteringLogin() throws {
+    let workspace = try CoreWorkspace()
+    let menu = MenuBar(directory: workspace.url("new-install"))
+    var status = LoginStatus.off
+    let login = LoginItem(status: { status }, register: { XCTFail("Consent required") },
+      unregister: { XCTFail() }, openSettings: { XCTFail() })
+    XCTAssertTrue(try login.prepareFirstLaunch(menu))
+    XCTAssertTrue(menu.enabled)
+    XCTAssertFalse(try login.prepareFirstLaunch(menu))
+    try menu.setEnabled(false)
+    XCTAssertFalse(try login.prepareFirstLaunch(menu))
+    XCTAssertFalse(menu.enabled)
+
+    for existing in [LoginStatus.unavailable, .enabled, .approval] {
+      status = existing
+      let fresh = MenuBar(directory: workspace.url("install-\(existing.rawValue)"))
+      XCTAssertFalse(try login.prepareFirstLaunch(fresh))
+      XCTAssertTrue(fresh.enabled)
+    }
+  }
+
+  @MainActor func testExistingMenuChoiceAndWindowCloseAreDistinctFromQuit() throws {
     let workspace = try CoreWorkspace()
     let app = DesktopApp(output: workspace.url("inventory.json"))
     let settings = MenuBar(directory: workspace.root)
+    XCTAssertFalse(try app.loginItem.prepareFirstLaunch(settings))
     XCTAssertFalse(app.menuBar.enabled)
     try settings.setEnabled(true)
     XCTAssertTrue(app.menuBar.enabled)

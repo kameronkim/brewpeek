@@ -70,8 +70,9 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     configureMainWindow()
     showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
-    refreshInventory(reusingRecent: true)
     observeMenuBar()
+    configureMenuBarOnFirstLaunch()
+    refreshInventory(reusingRecent: true)
     startMenuBarIfEnabled()
     checkAppVersion(manual: false)
   }

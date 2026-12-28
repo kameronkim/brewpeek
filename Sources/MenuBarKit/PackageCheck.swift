@@ -2,7 +2,7 @@ import Foundation
 
 /// A package check is independent of the report's inventory and security lifetimes.
 package struct PackageCheck: Codable, Equatable {
-  package static let interval: TimeInterval = 6 * 3600
+  package static let interval: TimeInterval = 12 * 3600
   package static let retry: TimeInterval = 30 * 60
   package static let deferBusy: TimeInterval = 5 * 60
 
@@ -32,7 +32,7 @@ package struct PackageCheck: Codable, Equatable {
   }
 
   package func nextCheck(now: Date, deferredUntil: Date? = nil) -> Date {
-    // A deferred manual check can be due well before the regular six-hour interval.
+    // A deferred manual check can be due well before the next scheduled check.
     if let deferredUntil {
       return deferredUntil.timeIntervalSince(now) > Self.deferBusy ? now : max(now, deferredUntil)
     }
