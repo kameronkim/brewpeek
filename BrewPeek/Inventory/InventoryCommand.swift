@@ -49,29 +49,15 @@ extension Inventory {
   /// Ordinary callers still require success through run(_:_:timeout:).
   func runResult(_ executable: String, _ arguments: [String], timeout: Double = 180) throws -> CommandResult {
     try checkCancellation()
-    let fm = FileManager.default
-    let dir = fm.temporaryDirectory.appendingPathComponent("brew-report-" + UUID().uuidString)
-    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(at: dir) }
-    let out = dir.appendingPathComponent("stdout")
-    let err = dir.appendingPathComponent("stderr")
-    fm.createFile(atPath: out.path, contents: nil)
-    fm.createFile(atPath: err.path, contents: nil)
-    let stdout = try FileHandle(forWritingTo: out)
-    let stderr = try FileHandle(forWritingTo: err)
-    defer {
-      try? stdout.close()
-      try? stderr.close()
-    }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: executable)
     task.arguments = arguments
     var env = HomebrewEnvironment.base(brew: brew)
     env["HOMEBREW_NO_UPDATE_CLEANUP"] = "1"
     task.environment = env
-    task.standardOutput = stdout
-    task.standardError = stderr
-    task.standardInput = FileHandle.nullDevice
+    let files = try CommandOutputFiles(for: task)
+    defer { files.close() }
+
     let finished = DispatchSemaphore(value: 0)
     task.terminationHandler = { _ in finished.signal() }
     commandState.lock.lock()
@@ -105,8 +91,8 @@ extension Inventory {
     }
     try checkCancellation()
     return CommandResult(
-      output: try String(contentsOf: out, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-      error: (try? String(contentsOf: err, encoding: .utf8)) ?? "",
+      output: try String(contentsOf: files.output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+      error: (try? String(contentsOf: files.diagnostics, encoding: .utf8)) ?? "",
       status: task.terminationStatus, exited: task.terminationReason == .exit)
   }
   func run(_ executable: String, _ arguments: [String], timeout: Double = 180) throws -> String {

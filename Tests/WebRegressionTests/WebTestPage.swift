@@ -48,6 +48,11 @@ final class WebTestPage {
     try run("""
       if (typeof setInventory !== 'function') throw Error('Inventory page did not load');
       window.assert = (ok, message) => { if (!ok) throw Error(message); };
+      window.pressKey = (key, options = {}, target = document.activeElement) => {
+        const event = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options});
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
       window.waitFor = async condition => {
         const deadline = performance.now() + 5000;
         while (!condition()) {
@@ -95,8 +100,8 @@ final class WebTestPage {
     try wait { result != nil }
     return try XCTUnwrap(result).get()
   }
-  @discardableResult func fixture(_ name: String) throws -> Any {
+  func fixture(_ name: String) throws {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "Fixtures"))
-    return try run(String(contentsOf: url, encoding: .utf8))
+    try run(String(contentsOf: url, encoding: .utf8))
   }
 }

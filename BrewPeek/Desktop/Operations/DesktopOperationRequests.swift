@@ -3,6 +3,10 @@ import Foundation
 extension DesktopApp {
   func handleUpdate(_ body: Any) {
     guard let request = body as? Record, let action = request["action"] as? String else { return }
+    if action == "enqueueUpdate" || action == "dequeueUpdate" {
+      operation.changeQueue(request, adding: action == "enqueueUpdate", canReview: availability.canUseCurrentInventory)
+      return
+    }
     if action == "installAppUpdate" {
       if let offerID = request["offerID"] as? String { installAppUpdate(offerID: offerID) }
       return
@@ -14,28 +18,28 @@ extension DesktopApp {
     }
     if action == "cancel" {
       guard let id = request["requestID"] as? String, !id.isEmpty else { return }
-      operation.cancel(requestID: id, allowDismissal: !busy)
+      operation.cancel(requestID: id, allowDismissal: !availability.busy)
       return
     }
     if action == "scheduleQuit" || action == "cancelScheduledQuit" {
-      setUpdateQuit(action: action, request: request)
+      operation.setUpdateQuit(action: action, request: request, preferences: preferences)
       return
     }
     if action == "reopenUpdatedApp" {
-      guard !busy, !operation.hasPlan, let token = request["token"] as? String,
+      guard !availability.busy, !operation.hasPlan, let token = request["token"] as? String,
         let resultID = request["resultID"] as? String else { return }
       reopenUpdatedApp(token: token, resultID: resultID)
       return
     }
     if action == "quitUpdateApps" {
-      if !busy { requestAppQuit(request, runningApps: matchingRunningApps) }
+      if !availability.busy { requestAppQuit(request, runningApps: matchingRunningApps) }
       return
     }
 
     guard let id = request["requestID"] as? String, !id.isEmpty else { return }
     // A duplicate message must not interrupt the worker that already owns this ID.
     guard operation.requestID != id else { return }
-    guard !busy, operation.control == nil, inventoryRefreshState == "idle",
+    guard availability.canUseCurrentInventory, operation.control == nil,
       acceptRequest(action, request, id: id)
     else {
       var event: Record = ["kind": "rejected", "requestID": id]
@@ -55,6 +59,7 @@ extension DesktopApp {
       return acceptApproval(action, request, plan: plan, id: id)
     }
 
+    guard operation.queue.allows(action, keys: request["keys"] as? [String]) else { return false }
     switch action {
     case "prepare", "prepareUninstall", "prepareVersions":
       guard let keys = request["keys"] as? [String], !keys.isEmpty,

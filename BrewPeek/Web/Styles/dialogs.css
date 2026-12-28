@@ -1,0 +1,361 @@
+dialog {
+  border-radius: 10px;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid #484942;
+  width: min(480px, calc(100vw - 32px));
+  padding: 26px;
+}
+dialog::backdrop {
+  background: #0009;
+}
+dialog h2 {
+  font-size: 23px;
+}
+dialog p {
+  font-size: 13px;
+  color: var(--secondary);
+  line-height: 1.7;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+[data-note-action] kbd { margin-left: 3px; pointer-events: none; }
+dialog .keyboard-row { background: #c9dfa415; box-shadow: inset 3px 0 var(--accent); }
+#operation-panel :is(button, summary).keyboard-row { outline: 1px solid var(--accent); box-shadow: none; }
+#start, #schedule-quit, #notes-list [data-action=delete] { --hint: '⌘ ↵'; }
+#cancel, #notes-done, #notice-ok, #notes-list [data-action=cancel] { --hint: 'esc'; }
+#retry-plan, #package-detail [data-note-action=retry] { --hint: 'R'; }
+#quit-update-apps { --hint: 'Q'; }
+.detail-actions [data-version-cleanup] { --hint: 'V'; }
+.detail-actions [data-uninstall], #notes-list .keyboard-row [data-action=ask] { --hint: '⌘ ⌫'; }
+.detail-actions :is([data-update], [data-enqueue], [data-dequeue]), #notes-retry { --hint: '↵'; }
+#project-link { --hint: 'G'; }
+#available-release { --hint: 'R'; }
+#package-fields .keyboard-row { background: none; box-shadow: none; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+#package-detail [data-note-action=cancel] { --hint: 'esc'; }
+dialog :is(button, .project-links a)::after {
+  content: var(--hint, none);
+  margin-left: 6px;
+  font: 11px var(--mono);
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+#package-detail { width: min(590px, calc(100vw - 32px)); }
+/* Late findings expand the scrollable body without shifting an active note editor. */
+#package-detail[open] {
+  display: flex;
+  flex-direction: column;
+  height: min(730px, calc(100dvh - 42px));
+  max-height: calc(100dvh - 42px);
+}
+.dialog-heading { justify-content: space-between; margin-bottom: 12px; gap: 12px; }
+.dialog-heading h2 { overflow-wrap: anywhere; letter-spacing: -.04em; }
+.close { font-size: 20px; width: 26px; flex: none; color: var(--secondary); }
+#package-fields { flex: 1; overflow: auto; overscroll-behavior: contain; padding-inline: 4px; margin-inline: -4px; }
+#package-fields > p { margin-bottom: 14px; overflow-wrap: anywhere; }
+.detail-field, .env div {
+  display: grid;
+  grid-template-columns: 30% minmax(0,1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font: 12px/1.45 var(--mono);
+}
+dt { color: var(--secondary); }
+dd, #taps-list { overflow-wrap: anywhere; }
+.detail-field { padding-block: 7px; }
+.detail-field dt { font: 10px/1.7 var(--mono); letter-spacing: .06em; }
+.detail-actions { gap: 9px; justify-content: flex-end; flex-wrap: wrap; }
+.detail-actions:not(:empty) { padding-top: 14px; border-top: 1px solid var(--border); }
+.detail-actions .uninstall-btn {
+  margin-right: auto;
+  background: none;
+  border-color: transparent;
+  color: #a6a8a0;
+  font-weight: 400;
+  padding-inline: 0 7px;
+}
+.detail-actions .uninstall-btn::after { color: var(--secondary); font-size: 10px; }
+.detail-actions .uninstall-btn:enabled:hover { color: #f6a79b; }
+.detail-actions .uninstall-btn:enabled:hover::after { color: inherit; }
+#environment h3 { margin: 14px 0 4px; font-size: 14px; }
+.project-links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 18px; }
+.project-links a { color: var(--accent); text-decoration: none; }
+.project-links span { text-decoration: underline; }
+.project-links a::after { color: var(--secondary); }
+#package-title { flex: 1; min-width: 0; }
+.quick-actions { display: flex; gap: 14px; flex: none; }
+.quick-actions button { color: #c0c4ba; font: 500 12px var(--sans); }
+.quick-actions kbd { display: inline-block; margin-left: 3px; }
+.quick-actions button:hover { color: var(--accent); }
+
+#package-fields::-webkit-scrollbar { width: 5px; }
+#package-fields::-webkit-scrollbar-thumb { background: #ffffff25; border-radius: 4px; }
+
+.security-entry { margin-top: 7px; }
+.security-entry strong { color: var(--text); font-weight: 500; }
+
+.security-entry [data-severity] { color: var(--secondary); }
+.security-entry [data-severity="LOW" i] { color: #9dbfe0; }
+.security-entry [data-severity="MEDIUM" i] { color: #e4cd85; }
+.security-entry [data-severity="HIGH" i] { color: #edaa79; }
+.security-entry [data-severity="CRITICAL" i] { color: #f28e95; }
+.finder-link {
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.finder-link:hover { color: var(--accent); }
+
+#confirm-copy:empty, #confirm[data-operation=update][data-state=confirming] .eyebrow { display: none; }
+#confirm[data-operation=update][data-state=confirming] .dialog-actions { margin-top: 0; }
+#confirm {
+  width: min(780px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+#confirm[open] {
+  display: flex;
+  flex-direction: column;
+}
+#confirm-title:focus {
+  outline: none;
+}
+.confirm-heading {
+  padding: 24px 26px 16px;
+  flex: none;
+}
+.confirm-heading p {
+  margin-bottom: 0;
+}
+.confirm-scroll {
+  scrollbar-gutter: stable;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 0 26px;
+}
+.confirm-table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.confirm-table thead {
+  display: table-header-group;
+  position: static;
+}
+.confirm-table tbody {
+  display: table-row-group;
+}
+.confirm-table tr {
+  display: table-row;
+}
+.confirm-table th,
+.confirm-table td {
+  display: table-cell;
+  width: auto;
+  padding: 13px 12px;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: left;
+  font: 11px/1.65 var(--mono);
+}
+.confirm-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.confirm-table td {
+  border-bottom: 1px solid var(--border);
+}
+.confirm-table th:first-child,
+.confirm-table td:first-child {
+  padding-left: 0;
+}
+.confirm-bottom {
+  flex: none;
+  padding: 12px 26px 22px;
+  border-top: 1px solid var(--border);
+}
+.confirm-bottom p {
+  margin: 0;
+  font-size: 11px;
+}
+.confirm-bottom .dialog-actions {
+  margin-top: 16px;
+}
+@media (max-width: 620px) {
+  .confirm-heading {
+    padding: 20px 16px 14px;
+  }
+  .confirm-scroll {
+    padding: 0 16px;
+  }
+  .confirm-bottom {
+    padding: 12px 16px 16px;
+  }
+  .confirm-table td,
+  .confirm-table th {
+    padding: 11px 7px;
+    font-size: 10px;
+  }
+  #confirm h2 {
+    font-size: 20px;
+  }
+}
+
+#notice pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 12px;
+  font: 11px/1.7 var(--mono);
+}
+#notice-reopen-option, #quit-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#notice-reopen-option {
+  margin-top: 20px;
+  font-size: 13px;
+}
+#notice-reopen {
+  margin: 0;
+  accent-color: var(--accent);
+}
+#quit-status {
+  margin-bottom: 12px;
+  color: var(--secondary);
+  font: 11px var(--mono);
+}
+#notice {
+  scrollbar-gutter: stable;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#confirm-error {
+  padding: 0 26px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+#confirm-error pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.7 var(--mono);
+  color: var(--secondary);
+}
+#confirm[data-issue='running-apps'] {
+  width: min(560px, calc(100vw - 32px));
+}
+#confirm[data-issue='running-apps'] .confirm-heading {
+  padding-bottom: 20px;
+}
+#confirm[data-issue='running-apps'] #confirm-error {
+  padding-bottom: 22px;
+  min-height: 0;
+}
+.running-apps {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.running-apps li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 16px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.running-apps strong {
+  font: 500 14px/1.5 var(--sans);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.running-apps li > span {
+  font: 10px/1.5 var(--mono);
+  color: var(--secondary);
+  flex: none;
+}
+#confirm[data-issue='running-apps'] .confirm-bottom {
+  padding-top: 16px;
+}
+#confirm[data-issue='running-apps'] .dialog-actions {
+  margin-top: 0;
+}
+@media (max-width: 620px) {
+  #confirm[data-issue='running-apps'] #confirm-error {
+    padding: 0 16px 18px;
+  }
+  .running-apps li {
+    padding: 13px 14px;
+  }
+}
+#confirm[data-state='checking'] .confirm-heading {
+  padding-bottom: 28px;
+}
+#confirm[data-state='checking'] h2::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: checking-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #confirm[data-state='checking'] h2::before {
+    animation: none;
+  }
+}
+
+#confirm[data-operation='uninstall'] .confirm-table col:first-child { width: 52% !important; }
+#confirm[data-operation='uninstall'] .confirm-table col:nth-child(2) { width: 48% !important; }
+#confirm[data-operation='uninstall'] .confirm-table col:nth-child(3),
+#confirm[data-operation='uninstall'] .confirm-table th:nth-child(3),
+#confirm[data-operation='uninstall'] .confirm-table td:nth-child(3) { display: none; }
+
+/* Cleanup recovery keeps the shared confirmation sheet's status column visible. */
+#confirm[data-operation='cleanup'] .confirm-table col:first-child { width: 45% !important; }
+#confirm[data-operation='cleanup'] .confirm-table col:nth-child(2) { width: 25% !important; }
+#confirm[data-operation='cleanup'] .confirm-table col:nth-child(3) { width: 30% !important; }
+.recovery-actions { justify-content: flex-start; margin: 16px 0; }
+
+.version-choice { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.version-choice input { accent-color: var(--accent); flex: none; }
+.version-choice input:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }

@@ -4,6 +4,9 @@ import WebKit
 extension DesktopApp {
   func sendUpdate(_ event: Record) {
     var event = event
+    if let kind = event["kind"] as? String, kind == "started" || kind == "result" {
+      event["queue"] = operation.queue.record
+    }
     // Recovered results can arrive without a request ID, even for the same saved task.
     if event["kind"] as? String == "result" {
       event["resultID"] = UUID().uuidString
@@ -16,7 +19,7 @@ extension DesktopApp {
         event["executionError"] = previous["executionError"]
       }
     }
-    if let snapshot = event["snapshot"] as? Record { observeSecuritySnapshot(snapshot) }
+    if let snapshot = event["snapshot"] as? Record { security.observe(snapshot) }
     webRecovery.remember(event)
     if webRecovery.isRecovering {
       reloadTerminatedWebContentIfReady()
@@ -94,6 +97,16 @@ extension DesktopApp {
           ], requestID: requestID) else { return }
         }
       }
+    }
+  }
+
+  func finishUpdate(
+    _ result: Record, requestID: String,
+    open: (Record, @escaping (String?) -> Void) -> Void = QuitCaskApp.open,
+    quit: @escaping () -> Void = { NSApp.terminate(nil) }
+  ) {
+    operation.finishUpdate(result, requestID: requestID, open: open) { completed, shouldQuit in
+      if self.finishPackageOperation(completed, requestID: requestID), shouldQuit { quit() }
     }
   }
 
@@ -183,35 +196,5 @@ extension DesktopApp {
     }.map { name, instances in
       instances.count == 1 ? name : "\(name) (\(instances.count))"
     }.sorted()
-  }
-  private func permitClose() -> Bool {
-    if let update = operation.updateQuit, let id = operation.requestID {
-      if update.isReopening {
-        sendUpdate(["kind": "closeBlocked", "message": "Waiting for the updated apps to reopen."])
-      } else {
-        sendUpdate(update.prompt(requestID: id, preferences: preferences))
-      }
-      return false
-    }
-    if operation.phase == .discarding {
-      sendUpdate(["kind": "closeBlocked", "message": "Wait for BrewPeek to finish discarding the saved cleanup task."])
-      return false
-    }
-    guard operation.isExecuting || operation.hasPlan
-    else {
-      return true
-    }
-    sendUpdate([
-      "kind": "closeBlocked",
-      "message": operation.isExecuting
-        ? "Keep BrewPeek open until Homebrew finishes. Closing now could interrupt the package operation."
-        : "Wait for the current operation to finish or cancel the package confirmation before closing BrewPeek."
-        ,
-    ])
-    return false
-  }
-  func windowShouldClose(_ sender: NSWindow) -> Bool { permitClose() }
-  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    permitClose() ? .terminateNow : .terminateCancel
   }
 }

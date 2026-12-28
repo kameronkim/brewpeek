@@ -24,7 +24,7 @@ extension DesktopApp {
           }
           let allowed = self.authorizeMutation {
             guard self.operation.beginTrustWrite(requestID) else { return false }
-            displayed = self.invalidateSecurityForTrustChange(revision: revision)
+            displayed = self.security.invalidateForTrustChange(revision: revision)
             self.sendUpdate(["kind": "trusting", "requestID": requestID])
             return true
           }

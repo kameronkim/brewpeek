@@ -1,4 +1,5 @@
 import Foundation
+import MenuBarKit
 
 typealias Record = [String: Any]
 struct InventoryError: LocalizedError {
@@ -25,23 +26,22 @@ final class Inventory {
     return result
   }
 
-  func lines(_ text: String) -> [String] {
+  private func lines(_ text: String) -> [String] {
     text.split(whereSeparator: \.isNewline).map(String.init)
   }
-  func size(_ path: String) -> Int? {
-    guard FileManager.default.fileExists(atPath: path),
-      let result = try? run("/usr/bin/du", ["-sk", path]),
-      let first = result.split(whereSeparator: \.isWhitespace).first, let kib = Int(first)
-    else { return nil }
-    return kib * 1024
-  }
+
   func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? null }
+
+  typealias Updates = (
+    formulae: [HomebrewPackageName: String], casks: [String: String], state: Record,
+    fingerprint: String?
+  )
+
   /// Use Homebrew's outdated result, including its default cask and revision rules.
-  func checkUpdates(refreshMetadata: Bool = true) -> (
-    formulae: [HomebrewPackageName: String], casks: [String: String], state: Record
-  ) {
+  func checkUpdates(refreshMetadata: Bool = true) -> Updates {
     do {
       if refreshMetadata { _ = try run(brew, ["update", "--quiet"], timeout: 90) }
+      let fingerprint = refreshMetadata ? InventoryFreshness.fingerprint(brew: brew) : nil
       let text = try run(brew, ["outdated", "--json=v2"], timeout: 90)
       guard let result = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
         throw InventoryError(
@@ -68,14 +68,17 @@ final class Inventory {
         }
         return versions
       }
+      var state = ["status": "succeeded"]
+      if refreshMetadata { state["lastSuccessAt"] = ISO8601DateFormatter().string(from: Date()) }
       return (
-        try versions(result["formulae"], key: HomebrewPackageName.formula), try versions(result["casks"], key: { $0 }),
-        ["status": "succeeded"]
+        try versions(result["formulae"], key: HomebrewPackageName.formula),
+        try versions(result["casks"], key: { $0 }), state, fingerprint
       )
     } catch {
-      return ([:], [:], ["status": "failed", "error": error.localizedDescription])
+      return ([:], [:], ["status": "failed", "error": error.localizedDescription], nil)
     }
   }
+
   private typealias MacEnvironment = (architecture: String, version: String, build: String)
   private static var cachedMacEnvironment: MacEnvironment?
   private static let macEnvironmentLock = NSLock()
@@ -94,127 +97,198 @@ final class Inventory {
     return value
   }
 
-  func collect(
-    refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
-    installedInfo: Record? = nil, notesFile: URL? = nil
-  ) throws -> Record {
-    let updates = checkUpdates(refreshMetadata: refreshMetadata)
-    try checkCancellation()
-    let raw: Record
-    if let installedInfo {
-      raw = installedInfo
-    } else {
-      let text = try run(brew, ["info", "--json=v2", "--installed"])
-      guard let value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
-        throw InventoryError(
-          message: NSLocalizedString("The Homebrew data has an invalid format.", comment: ""))
-      }
-      raw = value
+  private func environment(prefix: String, cellarSize: Int?, caskSize: Int?) throws -> Record {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy.MM.dd HH:mm z"
+    let mac = try macEnvironment()
+    return [
+      "updated": formatter.string(from: Date()), "prefix": prefix,
+      "brewVersion": try run(brew, ["--version"]),
+      "architecture": mac.architecture,
+      "macOS": mac.version,
+      "build": mac.build,
+      "cellarSize": nullable(cellarSize),
+      "caskSize": nullable(caskSize),
+    ]
+  }
+
+  private func installedPackages(_ installedInfo: Record?) throws -> InstalledPackageInfo {
+    if let installedInfo { return try Self.validateInstalledInfo(installedInfo) }
+    let text = try run(brew, ["info", "--json=v2", "--installed"])
+    guard let raw = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
+      throw InventoryError(
+        message: NSLocalizedString("The Homebrew data has an invalid format.", comment: ""))
     }
-    let installed = try Self.validateInstalledInfo(raw)
-    let formerNotes = formerNoteIDs(in: installed, notesFile: notesFile)
-    let formulae = installed.formulae
-    let casks = installed.casks
-    let leaves = Set(lines(try run(brew, ["leaves"])).map(HomebrewPackageName.formula))
-    let taps = lines(try run(brew, ["tap"]))
+    return try Self.validateInstalledInfo(raw)
+  }
+
+  private func measureSizes(_ paths: [String]) throws -> [String: Int] {
+    do {
+      return try InventorySizes.measure(paths, checkCancellation: checkCancellation)
+    } catch InventorySizes.ScanError.directoryHardLinks {
+      // Rare directory hard links need du's filesystem-specific accounting.
+      var values: [String: Int] = [:]
+      for path in paths where FileManager.default.fileExists(atPath: path) {
+        guard let result = try? run("/usr/bin/du", ["-sk", path]),
+          let first = result.split(whereSeparator: \.isWhitespace).first, let kib = Int(first)
+        else { continue }
+        values[path] = kib * 1024
+      }
+      return values
+    }
+  }
+
+  private func applySizes(_ sizes: [String: Int], to packages: inout [Record], under root: String) {
+    for index in packages.indices {
+      guard let name = packages[index]["name"] as? String else { continue }
+      packages[index]["size"] = nullable(sizes[root + "/" + name])
+
+      guard let apps = packages[index]["apps"] as? [Record], !apps.isEmpty else { continue }
+      packages[index]["apps"] = apps.map { app in
+        guard let path = app["path"] as? String else { return app }
+        var value = app
+        value["kib"] = nullable(sizes[path].map { $0 / 1024 })
+        return value
+      }
+    }
+  }
+
+  private typealias InstallationPaths = (prefix: String, cellar: String, caskroom: String, standard: Bool)
+
+  private func installationPaths() throws -> InstallationPaths {
     let prefix = try run(brew, ["--prefix"])
     let cellar = try run(brew, ["--cellar"])
     let caskroom = try run(brew, ["--caskroom"])
-    let invalidated = Set(invalidatingSizes.compactMap { HomebrewPackageName(id: $0) })
-    let formulaNames = Dictionary(grouping: formulae, by: \.name)
-    let relationships = formulae.map { (formula: $0, dependencies: dependencies($0.raw)) }
-    var reverse: [HomebrewPackageName: Set<String>] = [:]
-    for (item, installedDependencies) in relationships {
-      let label = (formulaNames[item.name]?.count ?? 0) > 1 ? item.fullName : item.name
-      for dep in installedDependencies {
-        reverse[.formula(dep), default: []].insert(label)
-      }
+    return (prefix, cellar, caskroom, brew == prefix + "/bin/brew" &&
+      cellar == prefix + "/Cellar" && caskroom == prefix + "/Caskroom")
+  }
+
+  // Live results belong to this locked collection only. Saved results require validated paths.
+  enum MenuUpdates {
+    case live(Updates)
+    case cached(Updates)
+  }
+
+  func collect(
+    refreshMetadata: Bool = true, previous: Record? = nil, invalidatingSizes: Set<String> = [],
+    installedInfo: Record? = nil, notesFile: URL? = nil, menuUpdates: MenuUpdates? = nil
+  ) throws -> Record {
+    let updates: Updates
+    let validated: InstallationPaths?
+    switch menuUpdates {
+    case .cached(let cached):
+      let paths = try installationPaths()
+      validated = paths
+      updates = paths.standard ? cached : checkUpdates(refreshMetadata: refreshMetadata)
+    case .live(let current):
+      validated = nil
+      updates = current
+    case nil:
+      validated = nil
+      updates = checkUpdates(refreshMetadata: refreshMetadata)
     }
+    let reused = validated?.standard == true
+    try checkCancellation()
+    let installed = try installedPackages(installedInfo)
+    let formerNotes = formerNoteIDs(in: installed, notesFile: notesFile)
+    let leaves = Set(lines(try run(brew, ["leaves"])).map(HomebrewPackageName.formula))
+    let taps = lines(try run(brew, ["tap"]))
+    let (prefix, cellar, caskroom, standardPaths) = try validated ?? installationPaths()
+
+    let invalidated = Set(invalidatingSizes.compactMap { HomebrewPackageName(id: $0) })
     var sizeRequests: [InventorySizeRequest] = []
-    var formulas = relationships.map { item, installedDependencies in
-      let id = item.identity.id
+    var formulas = installed.formulae.map { item in
       let identity = item.identity
       return formulaRecord(
         item, cellar: cellar, availableVersion: updates.formulae[identity],
-        leaf: leaves.contains(identity), dependencies: installedDependencies,
-        usedBy: reverse[identity] ?? [], noteIDs: formerNotes[id],
-        invalidateSize: invalidated.contains(item.identity), sizeRequests: &sizeRequests)
+        leaf: leaves.contains(identity), noteIDs: formerNotes[identity.id],
+        invalidateSize: invalidated.contains(identity), sizeRequests: &sizeRequests)
     }
+
     // Homebrew reports bare tokens for outdated Casks. Never assign one to two taps.
-    let caskNames = Dictionary(grouping: casks, by: \.name)
-    var applications = casks.map { item in
-      let id = item.identity.id
-      let version = updates.casks[item.identity.qualifiedName]
-        ?? (caskNames[item.name]?.count == 1 ? updates.casks[item.name] : nil)
+    let caskNames = Dictionary(grouping: installed.casks, by: \.name)
+    var applications = installed.casks.map { item in
+      let identity = item.identity
+      let version = Self.caskVersion(in: updates.casks, for: identity, unique: caskNames[item.name]?.count == 1)
       return caskRecord(item, caskroom: caskroom, availableVersion: version,
-        noteIDs: formerNotes[id], invalidateSize: invalidated.contains(item.identity), sizeRequests: &sizeRequests)
+        noteIDs: formerNotes[identity.id], invalidateSize: invalidated.contains(identity), sizeRequests: &sizeRequests)
     }
+
     sizeRequests += [
       InventorySizeRequest(path: cellar, metadata: [:]),
       InventorySizeRequest(path: caskroom, metadata: [:]),
     ]
     try checkCancellation()
     let sizes = try InventorySizes.collect(
-      sizeRequests, previous: previous?["sizeCache"] as? Record
-    ) {
-      paths in
-      do {
-        return try InventorySizes.measure(paths, checkCancellation: self.checkCancellation)
-      } catch InventorySizes.ScanError.directoryHardLinks {
-        // Rare directory hard links need du's filesystem-specific accounting.
-        return Dictionary(
-          uniqueKeysWithValues: paths.compactMap { path in
-            self.size(path).map { (path, $0) }
-          })
-      }
-    }
+      sizeRequests, previous: previous?["sizeCache"] as? Record, measure: measureSizes)
     try checkCancellation()
-    for index in formulas.indices {
-      let path = cellar + "/" + (formulas[index]["name"] as! String)
-      formulas[index]["size"] = nullable(sizes.values[path])
-    }
-    for index in applications.indices {
-      let path = caskroom + "/" + (applications[index]["name"] as! String)
-      applications[index]["size"] = nullable(sizes.values[path])
-      applications[index]["apps"] = (applications[index]["apps"] as! [Record]).map { app in
-        var value = app
-        value["kib"] = nullable(sizes.values[app["path"] as! String].map { $0 / 1024 })
-        return value
-      }
-    }
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy.MM.dd HH:mm z"
-    let mac = try macEnvironment()
-    let environment: Record = [
-      "updated": formatter.string(from: Date()), "prefix": prefix,
-      "brewVersion": try run(brew, ["--version"]),
-      "architecture": mac.architecture,
-      "macOS": mac.version,
-      "build": mac.build,
-      "cellarSize": nullable(sizes.values[cellar]),
-      "caskSize": nullable(sizes.values[caskroom]),
-    ]
+    applySizes(sizes.values, to: &formulas, under: cellar)
+    applySizes(sizes.values, to: &applications, under: caskroom)
+
+    let environment = try environment(
+      prefix: prefix, cellarSize: sizes.values[cellar], caskSize: sizes.values[caskroom])
     let snapshotID = UUID().uuidString
     try checkCancellation()
-    return [
+
+    var state = updates.state
+    if reused { state["collectedAt"] = ISO8601DateFormatter().string(from: Date()) }
+    if state["lastSuccessAt"] == nil {
+      state["lastSuccessAt"] = (previous?["updateCheck"] as? Record)?["lastSuccessAt"] as? String
+    }
+    var snapshot: Record = [
       "snapshotID": snapshotID, "securityRevision": snapshotID,
+      "categoryRevision": PackageCategory.revision,
       "securityCheck": ["scope": "formulae", "status": "checking"],
       "formulae": formulas, "casks": applications, "taps": taps, "environment": environment,
-      "updateCheck": updates.state, "sizeCache": sizes.cache,
+      "updateCheck": state, "sizeCache": sizes.cache,
     ]
+    // A change between outdated and info makes this snapshot unsuitable for reuse.
+    if standardPaths, let fingerprint = updates.fingerprint, fingerprint == InventoryFreshness.fingerprint(brew: brew) {
+      snapshot["installationFingerprint"] = fingerprint
+    } else if reused {
+      // The installation changed during info. Retry once without the menu's versions.
+      return try collect(previous: previous, notesFile: notesFile)
+    }
+    return snapshot
   }
-  func generate(output: URL) throws {
-    try HomebrewOperationLock.withLock(
+
+  static func caskVersion(in versions: [String: String], for id: HomebrewPackageName, unique: Bool) -> String? {
+    versions[id.qualifiedName] ?? (unique ? versions[id.token] : nil)
+  }
+
+  @discardableResult
+  func generate(output: URL, reusingRecent: Bool = false) throws -> Record {
+    let menu = MenuBar(directory: output.deletingLastPathComponent())
+    if reusingRecent { try waitForMenuCheck(menu) }
+    return try HomebrewOperationLock.withLock(
       at: output,
       openError: NSLocalizedString("Cannot write to the data folder.", comment: ""),
       busyError: NSLocalizedString(
         "Another inventory collection is in progress. Please try again shortly.", comment: "")
     ) {
-      let snapshot = try collect(previous: try? InventoryStore.load(output),
-        notesFile: output.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try checkCancellation()
-      try InventoryStore.save(snapshot, to: output)
+      let previous = try? InventoryStore.load(output)
+      let check = menu.read()
+      let cached = reusingRecent ? reusableUpdates(check) : nil
+      if reusingRecent, check.failedAt == nil, let previous,
+        check.versions == nil || (cached != nil && check.snapshotID == previous["snapshotID"] as? String),
+        InventoryFreshness.canReuse(previous, brew: brew, verifiedMenuFingerprint: cached?.fingerprint) {
+        if menu.enabled && check.checkedAt == nil { menu.publish(previous) }
+        try checkCancellation()
+        return previous
+      }
+      let snapshot = try collectAndSave(at: output, previous: previous, menuUpdates: cached.map(MenuUpdates.cached))
+      menu.publish(snapshot)
+      return snapshot
     }
+  }
+
+  func collectAndSave(at output: URL, previous: Record?, menuUpdates: MenuUpdates?) throws -> Record {
+    let notes = output.deletingLastPathComponent().appendingPathComponent("notes.json")
+    let snapshot = try collect(previous: previous, notesFile: notes, menuUpdates: menuUpdates)
+    try checkCancellation()
+    try InventoryStore.save(snapshot, to: output)
+    return snapshot
   }
 }

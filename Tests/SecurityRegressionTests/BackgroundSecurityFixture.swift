@@ -40,19 +40,25 @@ final class BackgroundSecurityFixture {
     try SecurityFixture.saveSnapshot(snapshot,to:w.inventory)
     app = DesktopApp(output:w.inventory)
     app.recoveryChecked = true
-    app.observeSecuritySnapshot(snapshot, brew: brew)
+    app.security.observe(snapshot, brew: brew)
   }
-  deinit { app.cancelSecurityRefresh() }
+  deinit { app.security.reset() }
   var commands:[String] {
     ((try? String(contentsOf:workspace.root.appendingPathComponent("commands"),encoding:.utf8)) ?? "").split(separator:"\n").map(String.init)
   }
   var scans: Int { commands.filter { $0 == "vulns --json" }.count }
+  var scanPID: Int32? {
+    let ready = workspace.root.appendingPathComponent("ready")
+    return (try? String(contentsOf: ready, encoding: .utf8)).flatMap {
+      Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+  }
   func remove(_ name:String) throws {
     let path = workspace.root.appendingPathComponent(name)
     if FileManager.default.fileExists(atPath:path.path) { try FileManager.default.removeItem(at:path) }
   }
   func start() {
-    app.observeSecuritySnapshot(snapshot, brew: brew)
+    app.security.observe(snapshot, brew: brew)
     app.startSecurityRefresh(snapshot)
   }
   func saved() throws -> Record { try InventoryStore.load(workspace.inventory) }

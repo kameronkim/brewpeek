@@ -1,13 +1,53 @@
 import Darwin
 import Foundation
 
+/// File-backed output belongs to one read-only command. Streaming mutations use a pipe.
+final class CommandOutputFiles {
+  private let directory: URL
+  let output: URL
+  let diagnostics: URL
+  private var handles: [FileHandle] = []
+
+  init(for task: Process, combined: Bool = false) throws {
+    let fm = FileManager.default
+    directory = fm.temporaryDirectory.appendingPathComponent("brewpeek-command-" + UUID().uuidString)
+    output = directory.appendingPathComponent("stdout")
+    diagnostics = combined ? output : directory.appendingPathComponent("stderr")
+    try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+
+    func writer(_ url: URL) throws -> FileHandle {
+      guard fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else { throw CocoaError(.fileWriteUnknown) }
+      let handle = try FileHandle(forWritingTo: url)
+      handles.append(handle)
+      return handle
+    }
+
+    do {
+      let stdout = try writer(output)
+      task.standardInput = FileHandle.nullDevice
+      task.standardOutput = stdout
+      task.standardError = combined ? stdout : try writer(diagnostics)
+    } catch {
+      close()
+      throw error
+    }
+  }
+
+  func close() {
+    for handle in handles { try? handle.close() }
+    handles.removeAll()
+    try? FileManager.default.removeItem(at: directory)
+  }
+}
+
 /// Shared only between the UI cancellation action and the read-only preparation worker.
 final class UpgradePreparation {
   private let lock = NSLock()
   private var cancelled = false
   private let stopLock = NSLock()
   private var currentProcess: Process?
-  private var temporaryDirectory: URL?
+  private var files: CommandOutputFiles?
   private let deadline: TimeInterval
   init(timeout: TimeInterval = 180) {
     deadline = ProcessInfo.processInfo.systemUptime + timeout
@@ -20,22 +60,29 @@ final class UpgradePreparation {
   }
 
   /// Launch and register atomically so cancellation cannot miss a just-started query.
-  func start(_ task: Process, temporaryDirectory: URL) throws {
+  func start(_ task: Process, combinedOutput: Bool) throws -> CommandOutputFiles {
     lock.lock()
     defer { lock.unlock() }
     try checkLocked()
-    try task.run()
+    let files = try CommandOutputFiles(for: task, combined: combinedOutput)
+    do {
+      try task.run()
+    } catch {
+      files.close()
+      throw error
+    }
     currentProcess = task
-    self.temporaryDirectory = temporaryDirectory
+    self.files = files
+    return files
   }
 
   func finish(_ task: Process) {
     lock.lock()
     defer { lock.unlock() }
     guard currentProcess === task else { return }
-    if let directory = temporaryDirectory { try? FileManager.default.removeItem(at: directory) }
+    files?.close()
     currentProcess = nil
-    temporaryDirectory = nil
+    files = nil
   }
 
   /// Used only for read-only preparation. Package mutations must never be interrupted here.

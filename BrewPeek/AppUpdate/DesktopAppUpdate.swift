@@ -9,16 +9,10 @@ struct AppUpdateControls: Equatable {
 }
 
 extension DesktopApp {
-  var homebrewBlocksAppUpdate: Bool {
-    auxiliaryBusy || operation.hasRequest ||
-      webRecovery.isRecovering || webRecovery.isRestoring || !openingApps.isEmpty
-  }
-
   var appUpdateControls: AppUpdateControls {
     let release = appUpdates.release
     let offerID = release?.downloadable == true && sparkle.installationConfigured ? appUpdates.offerID : nil
-    let allowed = offerID != nil && !homebrewBlocksAppUpdate &&
-      !appUpdates.checking && !installingAppUpdate && !terminating
+    let allowed = offerID != nil && availability.canInstallAppUpdate
     return AppUpdateControls(release: release, offerID: offerID, canInstall: allowed, installing: installingAppUpdate)
   }
 
@@ -86,7 +80,7 @@ extension DesktopApp {
     guard state.canInstall, let release = state.release, state.offerID == offerID, let key = appUpdates.offerKey else { return }
     prepareForAppUpdate { [weak self] in
       guard let self else { return }
-      guard self.appUpdateControls.offerID == offerID, !self.homebrewBlocksAppUpdate else {
+      guard self.appUpdateControls.offerID == offerID, !self.availability.homebrewBlocksAppUpdate else {
         self.finishAppUpdate(offerAction: .keep)
         return
       }
@@ -96,10 +90,17 @@ extension DesktopApp {
 
   func prepareForAppUpdate(_ start: @escaping () -> Void) {
     installingAppUpdate = true
-    security.pauseForRefresh()
-    securityCommands.notify(queue: .main) { [weak self] in
+    security.pause { [weak self] in
       guard let self, self.installingAppUpdate, !self.terminating else { return }
-      start()
+      self.menuLifetime.suspend { stopped in
+        guard self.installingAppUpdate, !self.terminating else { return }
+        guard stopped else {
+          self.finishAppUpdate(offerAction: .keep)
+          self.showError(self.helperStopError)
+          return
+        }
+        start()
+      }
     }
   }
 
@@ -124,6 +125,8 @@ extension DesktopApp {
     if offerAction != .keep { appUpdates.invalidateOffer() }
     installingAppUpdate = false
     guard !terminating else { return }
+    menuLifetime.resume()
+    startMenuBarIfEnabled()
     preferences.removeObject(forKey: Self.relaunchKey)
     runPendingSecurityScan()
     if offerAction == .recheck { checkAppVersion(manual: false, notifyIfPending: true) }

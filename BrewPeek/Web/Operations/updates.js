@@ -1,0 +1,415 @@
+// Native Homebrew package operations. No package changes are simulated in this bundle.
+const operationConfig = {
+  update: {
+    prepare: 'prepare', start: 'start', button: 'Update',
+    heading: 'PACKAGE UPDATE', list: 'Packages to update',
+    checking: 'Checking packages and dependencies…', error: 'Could not check updates',
+    phase: 'UPDATE IN PROGRESS', progressTitle: 'Updating packages'
+  },
+  uninstall: {
+    prepare: 'prepareUninstall', start: 'startUninstall', button: 'Uninstall',
+    heading: 'PACKAGE UNINSTALL', list: 'Packages to uninstall',
+    checking: 'Checking package and dependencies…', error: 'Could not prepare uninstall',
+    note: 'Settings and support files may remain.',
+    phase: 'UNINSTALL IN PROGRESS', progressCopy: 'Homebrew is removing the selected package and any confirmed unused dependencies.'
+  },
+  'version-cleanup': {
+    prepare: 'prepareVersions', start: 'startVersions', button: 'Remove selected versions',
+    heading: 'VERSION CLEANUP', list: 'Installed versions',
+    checking: 'Checking old versions…', error: 'Could not review versions',
+    note: 'Only selected old versions are removed. Package caches and dependencies are kept.',
+    phase: 'VERSION CLEANUP IN PROGRESS', progressTitle: 'Removing old versions',
+    progressCopy: 'Homebrew is removing only the selected old versions.'
+  },
+  cleanup: {
+    prepare: 'prepareCleanup', start: 'startCleanup', button: 'Remove dependencies',
+    heading: 'DEPENDENCY CLEANUP', list: 'Remaining dependencies',
+    checking: 'Checking remaining dependencies…', error: 'Could not prepare cleanup',
+    note: 'Shared, directly installed, pinned, and changed installations are kept.',
+    phase: 'CLEANUP IN PROGRESS', progressTitle: 'Removing unused dependencies',
+    progressCopy: 'Homebrew is removing the confirmed remaining dependencies.'
+  },
+  'cleanup-discard': {
+    prepare: 'prepareDiscardCleanup', start: 'discardCleanup', button: 'Discard task',
+    heading: 'DEPENDENCY CLEANUP', checking: 'Checking remaining dependencies…', error: 'Could not discard cleanup'
+  },
+  trust: {
+    start: 'startTrust', button: 'Trust packages',
+    heading: 'PACKAGE TRUST', list: 'Packages requiring trust',
+    checking: 'Checking packages and dependencies…', error: 'Could not check updates',
+    note: 'Only the listed packages will be trusted. You will review updates separately.'
+  }
+};
+
+let updateMode = 'ready';
+let currentRequest = { kind: 'update', keys: [] };
+let previousResult = null;
+let recoveringCleanup = false;
+let processedPackages = 0;
+let activity = [],
+  activitySizes = [],
+  activityBytes = 0,
+  activityDirty = false,
+  progressPackages = [],
+  progressStates = {};
+const postUpdate = (message) => window.webkit.messageHandlers.packageUpdate.postMessage(message);
+const bulk = $('update-all');
+
+function syncActionAvailability({ rowsRendered = false } = {}) {
+  syncAppInstallAvailability();
+  $('refresh').disabled = !canRefreshInventory();
+  syncResultActions();
+  syncQueueActions({ rowsRendered });
+}
+
+function syncResultActions() {
+  const unavailable = packageActionsUnavailable();
+  for (const button of document.querySelectorAll('#retry-cleanup, #discard-cleanup')) {
+    button.disabled = packageChangesBlocked();
+  }
+  for (const button of document.querySelectorAll('[data-reopen], #retry-plan')) button.disabled = unavailable;
+}
+
+function setUpdateMode(mode, { sync = true } = {}) {
+  if (updateMode === 'discarding' && mode !== 'discarding' && $('notice').dataset.kind === 'exit') {
+    $('notice').close();
+  }
+  updateMode = mode;
+  if (sync) syncActionAvailability();
+}
+
+function submitOperation(request, message, { kind, keys, recoveryID } = currentRequest) {
+  currentRequest = { id: crypto.randomUUID(), kind, keys, recoveryID };
+  const discard = operationConfig['cleanup-discard'];
+  if (request.action === discard.prepare) setUpdateMode('checking');
+  else showChecking(message);
+  if (request.action === discard.start) {
+    setUpdateMode('discarding');
+    $('confirm-copy').textContent = 'Removing the saved cleanup task. Installed packages stay on this Mac.';
+    $('cancel').disabled = true;
+  }
+  postUpdate({ ...request, requestID: currentRequest.id });
+}
+function finishRequest(options) {
+  currentRequest = { kind: 'update', keys: [] };
+  setUpdateMode(previousResult ? 'result' : 'ready', options);
+}
+function checkChanges(keys, trigger = document.activeElement, operation = 'update') {
+  if (!keys.length || !canPrepareChanges(operation, trigger)) return;
+  if (inspector.open) inspector.close();
+  if ($('operation-panel').open) $('operation-panel').close();
+  submitOperation({ action: operationConfig[operation].prepare, keys }, undefined, { kind: operation, keys: [...keys] });
+}
+function usesSavedCleanup(kind) {
+  return kind === 'cleanup' || kind === 'cleanup-discard';
+}
+function canRetryPlan() {
+  const { kind, keys, recoveryID, retryToken } = currentRequest;
+  if (usesSavedCleanup(kind)) return Boolean(recoveryID);
+  if (kind === 'update' && retryToken) return true;
+  return (kind === 'update' || kind === 'trust') && keys?.length > 0 &&
+    keys.every(id => packagesByID.get(id)?.availableVersion);
+}
+function syncPlanRetry() {
+  if (updateMode !== 'check-failed') return;
+  const retry = $('retry-plan');
+  const focused = document.activeElement === retry;
+  retry.hidden = !canRetryPlan();
+  if (retry.hidden && focused) $('confirm-title').focus({ preventScroll: true });
+}
+$('retry-plan').onclick = ({ currentTarget }) => {
+  if (updateMode !== 'check-failed' || packageActionsUnavailable() || !canRetryPlan()) return;
+  const { kind, keys, recoveryID, retryToken } = currentRequest;
+  if (retryToken) {
+    submitOperation({ action: operationConfig.update.start, token: retryToken }, 'Rechecking the confirmed plan…');
+  } else if (usesSavedCleanup(kind)) reviewCleanup(kind, recoveryID);
+  else checkChanges(keys, currentTarget);
+};
+$('quit-update-apps').onclick = (event) => {
+  // A new confirmation can arrive between the two clicks of a double-click.
+  if (event.detail > 1 || event.currentTarget.disabled) return;
+  const { quitToken } = event.currentTarget.dataset;
+  if (updateMode !== 'check-failed' || !currentRequest.retryToken || !quitToken) return;
+  event.currentTarget.disabled = true;
+  postUpdate({ action: 'quitUpdateApps', token: currentRequest.retryToken, quitToken, requestID: currentRequest.id });
+};
+// IDs remain the execution/state keys; qualify only names shared by distinct targets.
+function operationPackageNotes(packages, { includeReason = true } = {}) {
+  const identities = new Map();
+  for (const p of packages) {
+    if (!identities.has(p.name)) identities.set(p.name, new Set());
+    identities.get(p.name).add(p.id || p.name);
+  }
+  return new Map(packages.map(p => {
+    const reason = includeReason ? p.relationship || p.reason : '';
+    if (identities.get(p.name).size < 2) return [p.id, reason];
+    const [kind, fullName = ''] = (p.id || '').split(':');
+    const type = p.type || kind;
+    const parts = fullName.split('/');
+    const tap = parts.length === 3 ? parts.slice(0, 2).join('/')
+      : type === 'formula' ? 'homebrew/core' : type === 'cask' ? 'homebrew/cask' : '';
+    return [p.id, [type === 'formula' ? 'Formula' : type === 'cask' ? 'Cask' : type, tap, reason].filter(Boolean).join(' · ')];
+  }));
+}
+
+function cancelUpdate() {
+  currentRequest.retryToken = null;
+  if (['discarding', 'trusting'].includes(updateMode)) return false;
+  if (currentRequest.id) postUpdate({ action: 'cancel', requestID: currentRequest.id });
+  if (updateMode === 'checking') {
+    currentRequest.plan = null;
+    setUpdateMode('cancelling');
+  } else finishRequest();
+  return true;
+}
+$('cancel').onclick = () => {
+  if (cancelUpdate()) $('confirm').close();
+};
+$('confirm').addEventListener('cancel', (event) => {
+  if (!cancelUpdate()) event.preventDefault();
+});
+$('start').onclick = () => {
+  const token = currentRequest.plan?.token;
+  if (!token) return;
+  const versions = [...$('confirm-list').querySelectorAll('[data-remove-version]:checked')].map(input => input.dataset.removeVersion);
+  submitOperation({ action: operationConfig[currentRequest.kind].start, token, versions },
+    currentRequest.kind === 'cleanup-discard' ? 'Discarding saved cleanup…' : 'Rechecking the confirmed plan…');
+};
+function reviewUpdates(button, origin = button) {
+  if (button.disabled) return;
+  if (button !== bulk) return checkChanges([button.dataset.update], origin);
+  const keys = isPickingUpdates() ? [...pickedUpdates] : allPackages.map(key).filter(selectableUpdate);
+  if (!keys.length) return;
+  if (!canEnqueue()) return checkChanges(keys, origin);
+  const message = { action: 'enqueueUpdate', keys };
+  if (updateMode === 'running') message.owner = currentRequest.id;
+  postUpdate(message);
+  if (isPickingUpdates()) {
+    // A repeated shortcut must never expand a batch to all remaining updates.
+    pickedUpdates.clear();
+    syncUpdateSelection();
+    focusPackageList();
+  }
+}
+
+$('packages').addEventListener('click', event => {
+  const row = event.target.closest('.package-row');
+  if (row) selectPackageRow(row);
+  if (isPickingUpdates() && row) {
+    event.stopImmediatePropagation();
+    toggleUpdate(row);
+    return;
+  }
+  if (event.target.closest('[data-enqueue], [data-dequeue]')) {
+    event.stopImmediatePropagation();
+    queueAction(event);
+    return;
+  }
+  const button = event.target.closest('[data-update], [data-uninstall], [data-version-cleanup]');
+  if (!button) return;
+  event.stopImmediatePropagation();
+  const { versionCleanup, uninstall } = button.dataset;
+  if (versionCleanup) checkChanges([versionCleanup], button, 'version-cleanup');
+  else if (uninstall) checkChanges([uninstall], button, 'uninstall');
+  else reviewUpdates(button);
+}, true);
+bulk.onclick = () => reviewUpdates(bulk);
+
+function clearSavedCleanup() {
+  if (!previousResult?.recoveryID) return;
+  delete previousResult.recoveryID;
+  delete previousResult.pendingCleanup;
+  delete previousResult.recovered;
+  paintResult(previousResult);
+}
+function receiveCleanupRecovery(event) {
+  recoveringCleanup = event.kind === 'recoveryChecking';
+  if (event.kind === 'recoveryError') showNotice('Could not restore cleanup', event.message);
+  if (event.kind === 'recoveryEmpty') clearSavedCleanup();
+  // An inspection failure says nothing about whether the saved task still exists.
+  if (event.kind !== 'recoveryEmpty' && !event.recovered) return;
+  if (currentRequest.recoveryID &&
+      (currentRequest.recoveryID !== event.recoveryID || (currentRequest.kind === 'cleanup' && !event.pendingCleanup))) {
+    currentRequest.recoveryID = null;
+    syncPlanRetry();
+  }
+}
+
+function showTrustProgress() {
+  setUpdateMode('trusting');
+  setConfirmState('checking');
+  $('confirm-title').textContent = 'Saving approved trust changes…';
+  $('confirm-copy').textContent = 'No package update has started. Keep BrewPeek open until Homebrew finishes.';
+  $('cancel').disabled = true;
+}
+
+function handleCancelledPlan(event) {
+  if (event.plan && event.ownerID) {
+    currentRequest.id = event.ownerID;
+    showPlan(event.plan, true);
+    return;
+  }
+  $('confirm').close();
+  finishRequest();
+}
+
+function handleProgressEvent(event) {
+  if (event.packages) {
+    progressPackages = event.packages;
+    if (updateRunningPackages(progressPackages)) syncQueueActions();
+  }
+  if (event.states) progressStates = event.states;
+  if (event.kind === 'activity') {
+    appendActivity(event.line);
+    paintActivity();
+  }
+  if (event.packages || event.states || event.processed !== undefined)
+    paintProgress(event.processed);
+}
+
+function handleOperationResult(event) {
+  const view = captureInventoryView();
+  // The inventory owns the snapshot. Do not retain a second copy in the results.
+  const { snapshot, ...result } = event;
+  clearProgressData();
+  previousResult = result;
+  if (event.recovered) receiveCleanupRecovery(result);
+  // A new inventory already syncs every row. Only the result controls are mounted later.
+  if (!event.recovered || !currentRequest.id) finishRequest({ sync: false });
+  if (snapshot) window.setInventory(snapshot, { preserveView: false, retainSecurity: false });
+  paintResult(result);
+  if (snapshot) syncResultActions();
+  else syncActionAvailability();
+  restoreInventoryView(view);
+  finishNotice();
+}
+
+function handleReopenResult(event) {
+  if (!previousResult?.reopenApps?.[event.token] || previousResult.requestID !== event.resultID) return;
+  if (event.message) {
+    showNotice('Could not reopen app', event.message);
+  } else {
+    delete previousResult.reopenApps[event.token];
+    document.querySelector(`[data-reopen="${CSS.escape(event.token)}"]`)?.remove();
+  }
+}
+
+function offerUpdateQuit(event) {
+  if ($('notice').open && $('notice').dataset.kind === 'update-quit') return;
+  showNotice('Update in progress', 'BrewPeek can quit after all packages update successfully.', '', 'update-quit');
+  const apps = event.apps;
+  if (apps.length) {
+    $('notice-reopen-label').textContent = `Reopen ${apps.length === 1 ? apps[0] : apps.length + ' apps'} before quitting`;
+    $('notice-reopen-option').hidden = false;
+  }
+  $('notice-reopen').checked = apps.length > 0 && event.reopen;
+  $('notice-title').focus({ preventScroll: true });
+}
+
+window.receiveUpdate = function (event) {
+  if (event.kind === 'queueChanged') {
+    receiveQueue(event.queue);
+    syncActionAvailability();
+    return;
+  }
+  if (['cancelled', 'rejected'].includes(event.kind) && !event.requestID) return;
+  if (event.requestID && event.requestID !== currentRequest.id) return;
+  if (updateMode === 'cancelling' && ['checking', 'plan', 'error'].includes(event.kind)) return;
+  receiveQueue(event.queue);
+  switch (event.kind) {
+    case 'recoveryChecking':
+    case 'recoveryEmpty':
+    case 'recoveryError':
+      receiveCleanupRecovery(event);
+      syncActionAvailability();
+      break;
+    case 'cleanupDiscarded':
+      $('confirm').close();
+      clearSavedCleanup();
+      finishRequest();
+      break;
+    case 'trusting':
+      showTrustProgress();
+      break;
+    case 'checking':
+      if (event.operation) currentRequest.kind = event.operation;
+      showChecking(event.message);
+      break;
+    case 'plan':
+      showPlan(event.plan, event.changed);
+      break;
+    case 'rejected':
+    case 'cancelled':
+      handleCancelledPlan(event);
+      break;
+    case 'started':
+      if (currentRequest.kind === 'update' && pickedUpdates) {
+        if (isPickingUpdates()) setUpdateSelection(false);
+        else pickedUpdates = null;
+      }
+      currentRequest.retryToken = null;
+      $('confirm').close();
+      currentRequest.plan = null;
+      $('operation-panel').close();
+      beginProgress(event.plan);
+      break;
+    case 'progress':
+    case 'activity':
+      handleProgressEvent(event);
+      break;
+    case 'verifying':
+      showVerification();
+      break;
+    case 'refreshingInventory':
+      showInventoryRefresh();
+      break;
+    case 'result':
+      handleOperationResult(event);
+      break;
+    case 'reopenFinished':
+      handleReopenResult(event);
+      break;
+    case 'appQuitRequested':
+      if (updateMode === 'check-failed' || updateMode === 'checking') showCheckError(event);
+      break;
+    case 'error':
+      showCheckError(event);
+      break;
+    case 'closeBlocked':
+      showNotice('Operation in progress', event.message, '', 'exit');
+      break;
+    case 'offerUpdateQuit':
+      offerUpdateQuit(event);
+      break;
+    case 'quitScheduled':
+      quitScheduled = event.scheduled;
+      syncQueueActions();
+      if ($('quit-status')) $('quit-status').hidden = !event.scheduled;
+      break;
+    case 'reopeningForQuit':
+      if ($('notice').open && $('notice').dataset.kind === 'update-quit') $('notice').close();
+      $('operation-heading').textContent = 'UPDATE FINISHED';
+      $('operation-title').textContent = 'Reopening updated apps';
+      $('operation-copy').hidden = true;
+      break;
+  }
+};
+
+function reviewCleanup(kind, recoveryID) {
+  if (!recoveryID || packageActionsUnavailable()) return;
+  $('operation-panel').close();
+  submitOperation({ action: operationConfig[kind].prepare, recoveryID },
+    operationConfig[kind].checking, { kind, keys: [], recoveryID });
+}
+// A terminated web process is restored only after the native worker finishes.
+// Replaying display events never posts a package command back to Swift.
+window.restoreUpdateState = function (events) {
+  for (const event of events) {
+    const { plan } = event;
+    const kind = plan?.operation || event.operation || currentRequest.kind;
+    const keys = plan?.keys || event.retryKeys ||
+      plan?.packages?.filter(p => p.reason === 'Selected').map(p => p.id) || [];
+    currentRequest = { id: event.requestID, kind, keys, recoveryID: plan?.recoveryID || event.recoveryID };
+    window.receiveUpdate(event);
+  }
+};

@@ -11,17 +11,17 @@ final class TrustSecurityIntegrationTests: XCTestCase {
     let snapshot = SecurityFixture.snapshot(id:UUID().uuidString,check:old)
     try SecurityFixture.saveSnapshot(snapshot,to:f.workspace.inventory)
     let id = try XCTUnwrap(snapshot["snapshotID"] as? String)
-    f.app.observeSecuritySnapshot(snapshot)
-    f.app.security.latest = (id,old)
+    let owner = f.app.security.begin(SecuritySnapshotContext(id: id))
+    XCTAssertTrue(f.app.security.complete(old, owner: owner))
     let baseline = f.scans
     f.app.startSecurityRefresh(snapshot)
     XCTAssertEqual(f.scans,baseline); XCTAssertNil(f.app.security.inventory)
     try f.workspace.write("delay-scan","")
     var previous:UUID?
     if delayed {
-      f.app.security.latest = nil
+      f.app.security.reset()
       var pending = snapshot; pending["securityCheck"] = ["scope":"formulae","status":"checking"]
-      f.app.observeSecuritySnapshot(pending, brew: f.brew)
+      f.app.security.observe(pending, brew: f.brew)
       f.app.startSecurityRefresh(pending)
       try f.wait { FileManager.default.fileExists(atPath:f.workspace.root.appendingPathComponent("scan-started").path) }
       previous = f.app.security.generation

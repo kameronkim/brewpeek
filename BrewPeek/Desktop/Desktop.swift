@@ -1,4 +1,5 @@
 import Cocoa
+import MenuBarKit
 import WebKit
 
 final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
@@ -6,32 +7,37 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 {
   var window: NSWindow!
   var web: WKWebView!
-  let refreshButton = NSButton(
+  private(set) lazy var refreshButton = NSButton(
     title: NSLocalizedString("Refresh", comment: ""), target: nil, action: nil)
-  let loading = NSStackView()
-  let loadingSpinner = NSProgressIndicator()
-  let loadingTitle = NSTextField(
+  private(set) lazy var loading = NSStackView()
+  private(set) lazy var loadingSpinner = NSProgressIndicator()
+  private(set) lazy var loadingTitle = NSTextField(
     labelWithString: NSLocalizedString("Loading Homebrew information…", comment: ""))
   var hasDisplayedData = false
-  var inventoryRefreshState = "idle"
-  var collectingInventory: Inventory?
-  var security = SecurityScanState()
-  // Workers wait for cancelled commands before mutating Homebrew. UI delivery never holds this group.
-  let securityCommands = DispatchGroup()
-  var securityDeliverySequence = 0
+  let inventoryRefresh = InventoryRefreshCoordinator()
+  private(set) lazy var security = SecurityScanCoordinator(output: output) { [weak self] report, id, sequence in
+    self?.deliverSecurityReport(report, snapshotID: id, sequence: sequence)
+  }
+
   var terminating = false
-  // Inventory refresh, recovery inspection and app removal have separate lifetimes.
+  var closingLastWindow = false
+  var openUpdatesOnLoad = false
+  var menuInventoryChanged = false
+  var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
+  lazy var loginItem = LoginItem.system(MenuBundle(app: Bundle.main.bundleURL))
+  lazy var menuLifetime = MenuLifetime(files: menuBar)
+  // Recovery inspection and app removal are independent of inventory collection.
   var auxiliaryBusy = false { didSet { syncAppUpdateControls() } }
   private(set) lazy var operation = PackageOperationCoordinator(
     output: output,
     availabilityChanged: { [weak self] in self?.syncAppUpdateControls() },
     sendUpdate: { [weak self] event in
-      if event["kind"] as? String == "checking" { self?.reportLoadID = nil }
+      if event["kind"] as? String == "checking" { self?.inventoryRefresh.invalidateLoad() }
       self?.sendUpdate(event)
     })
   var openingApps = Set<String>() { didSet { syncAppUpdateControls() } }
   var webRecovery = WebRecoveryState() { didSet { syncAppUpdateControls() } }
-  var busy: Bool { installingAppUpdate || auxiliaryBusy || webRecovery.isRestoring || operation.phase != .idle }
+  var availability: DesktopAvailability { DesktopAvailability(self) }
   var recoveryChecked = false
   let output: URL
   let preferences: UserDefaults
@@ -50,23 +56,23 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     cacheKey: { [sparkle] in sparkle.cacheKey }, probe: sparkle.check)
   init(output: URL? = nil, preferences: UserDefaults = .standard) {
     self.preferences = preferences
-    self.output = output ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("BrewPeek", isDirectory: true)
-      .appendingPathComponent("inventory.json")
+    self.output = output ?? MenuBar.directory.appendingPathComponent("inventory.json")
     super.init()
   }
   weak var notesBridge: PackageNotesBridge?
   var relaunchView: Record?
-  var reportLoadID: UUID?
   var pageReady = false
-  var page: URL { Bundle.main.resourceURL!.appendingPathComponent("index.html") }
+  var page: URL { Bundle.main.resourceURL!.appendingPathComponent("Web/index.html") }
   func applicationDidFinishLaunching(_ notification: Notification) {
     relaunchView = takeRelaunchView(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     NSApp.setActivationPolicy(.regular)
     installMenu()
     configureMainWindow()
+    showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
-    refresh()
+    refreshInventory(reusingRecent: true)
+    observeMenuBar()
+    startMenuBarIfEnabled()
     checkAppVersion(manual: false)
   }
   func installMenu() {
@@ -79,6 +85,13 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       withTitle: NSLocalizedString("Check for Updates…", comment: ""),
       action: #selector(checkForAppUpdates), keyEquivalent: "")
     check.target = self
+    appMenu.addItem(.separator())
+    let keep = appMenu.addItem(withTitle: NSLocalizedString("Keep in Menu Bar", comment: ""),
+      action: #selector(toggleMenuBar), keyEquivalent: "")
+    keep.target = self
+    let login = appMenu.addItem(withTitle: NSLocalizedString("Launch at Login", comment: ""),
+      action: #selector(toggleLogin), keyEquivalent: "")
+    login.target = self
     appMenu.addItem(.separator())
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
@@ -98,8 +111,11 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       (NSLocalizedString("Cut", comment: ""), "cut:", "x"),
       (NSLocalizedString("Copy", comment: ""), "copy:", "c"),
       (NSLocalizedString("Paste", comment: ""), "paste:", "v"),
-      (NSLocalizedString("Select All", comment: ""), "selectAll:", "a"),
     ] { edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key) }
+    let selectAll = edit.addItem(withTitle: NSLocalizedString("Select All", comment: ""),
+      action: #selector(selectAllItems), keyEquivalent: "a")
+    selectAll.target = self
+
     let reportItem = NSMenuItem(
       title: NSLocalizedString("Report", comment: ""), action: nil, keyEquivalent: "")
     menu.addItem(reportItem)
@@ -134,6 +150,16 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       refresh()
     }
   }
+  @objc func selectAllItems() {
+    guard let web, web.window?.isKeyWindow == true else {
+      NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+      return
+    }
+    web.evaluateJavaScript("window.selectPackageItems()") { [weak web] handled, _ in
+      if handled as? Bool != true { web?.selectAll(nil) }
+    }
+  }
+
   @objc func focusSearch() {
     guard hasDisplayedData else { return }
     web.evaluateJavaScript("window.focusPackageSearch()", completionHandler: nil)
@@ -152,48 +178,21 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     sendRefreshState()
   }
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(toggleMenuBar) {
+      menuItem.state = menuBar.enabled ? .on : .off
+      return (menuBar.enabled || menuLifetime.bundle != nil) && availability.canChangeMenuSettings
+    }
+    if menuItem.action == #selector(toggleLogin) {
+      let status = loginItem.status()
+      status.display(in: menuItem)
+      return menuBar.enabled && status != .unavailable && availability.canChangeMenuSettings
+    }
     if menuItem.action == #selector(checkForAppUpdates) { return !installingAppUpdate }
     if menuItem.action == #selector(focusSearch) { return hasDisplayedData }
     if menuItem.action == #selector(showPackageNotes) { return canShowPackageNotes }
-    if menuItem.action == #selector(removeApp), appUpdates.checking { return false }
-    if menuItem.action == #selector(removeApp) || menuItem.action == #selector(refresh) {
-      return !busy && !operation.hasRequest
-    }
+    if menuItem.action == #selector(removeApp) { return availability.canRemoveApp }
+    if menuItem.action == #selector(refresh) { return availability.canStartStandaloneTask }
     return true
-  }
-  @objc func removeApp() {
-    guard !appUpdates.checking, let bundleID = Bundle.main.bundleIdentifier, !busy, !operation.hasRequest
-    else { return }
-    auxiliaryBusy = true
-    refreshButton.isEnabled = false
-    let app = Bundle.main.bundleURL
-    let reports = output.deletingLastPathComponent()
-    let alert = NSAlert()
-    alert.messageText = NSLocalizedString("Remove BrewPeek?", comment: "")
-    alert.informativeText = NSLocalizedString(
-      "Move the app and its data to the Trash.\n\nYour Homebrew packages will be kept.", comment: ""
-    )
-    alert.alertStyle = .warning
-    alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-    alert.addButton(withTitle: NSLocalizedString("Move to Trash", comment: ""))
-    alert.beginSheetModal(for: window) { response in
-      guard response == .alertSecondButtonReturn else {
-        self.auxiliaryBusy = false
-        self.refreshButton.isEnabled = true
-        self.loadReport()
-        return
-      }
-      do {
-        try DesktopRemoval.remove(app: app, reports: reports, bundleID: bundleID, preferences: self.preferences)
-        self.auxiliaryBusy = false
-        self.terminating = true // Do not recreate preferences after removal.
-        NSApp.terminate(nil)
-      } catch {
-        self.auxiliaryBusy = false
-        self.refreshButton.isEnabled = true
-        self.showError(error.localizedDescription)
-      }
-    }
   }
   func showError(_ message: String) {
     let alert = NSAlert()
@@ -226,39 +225,31 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
     decisionHandler(.cancel)
   }
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    reportLoadID = nil
+
+  private func handleNavigationFailure(_ error: Error) {
+    inventoryRefresh.invalidateLoad()
     pageReady = false
     hasDisplayedData = false
     showLoadingFailure()
     showError(error.localizedDescription)
   }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    handleNavigationFailure(error)
+  }
+
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
-    if (error as NSError).code != NSURLErrorCancelled {
-      reportLoadID = nil
-      pageReady = false
-      hasDisplayedData = false
-      showLoadingFailure()
-      showError(error.localizedDescription)
-    }
-  }
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) {
-    saveWindowFrame()
-    terminating = true
-    security.reset(context: security.context)
-    reportLoadID = nil
-    collectingInventory?.cancel()
-    securityCommands.wait()
-    operation.control?.cancelAndWait()
+    guard (error as NSError).code != NSURLErrorCancelled else { return }
+    handleNavigationFailure(error)
   }
 }
 @main
 struct DesktopMain {
   static func main() {
+    if CommandLine.arguments.dropFirst().first == MenuCommand.flag { exit(MenuWorker.run()) }
     let app = NSApplication.shared
     let delegate = DesktopApp()
     app.delegate = delegate

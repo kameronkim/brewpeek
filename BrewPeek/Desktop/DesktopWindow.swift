@@ -53,7 +53,6 @@ extension DesktopApp {
       web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       web.trailingAnchor.constraint(equalTo: root.trailingAnchor),
     ])
-    showMainWindow()
   }
 
   func showMainWindow() {
@@ -103,6 +102,6 @@ extension DesktopApp {
   func windowWillClose(_ notification: Notification) {
     saveWindowFrame()
     pageReady = false
-    reportLoadID = nil
+    inventoryRefresh.invalidateLoad()
   }
 }
