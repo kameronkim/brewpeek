@@ -98,17 +98,12 @@
               <option value="cask">Cask</option>
             </select>
             <select id="category" aria-label="Category"><option value="all">All categories</option></select>
-            <div id="scope-picker">
-              <span id="scope-title" class="sr-only">Package scope</span>
-              <button id="scope-toggle" type="button" aria-haspopup="menu" aria-controls="scope-menu"
-                aria-expanded="false" aria-labelledby="scope-title scope-toggle">Direct</button>
-              <div id="scope-menu" role="menu" aria-labelledby="scope-title" hidden>
-                <button type="button" role="menuitemradio" data-scope="all" aria-checked="false" tabindex="-1">All</button>
-                <button type="button" role="menuitemradio" data-scope="direct" aria-checked="true" tabindex="-1">Direct</button>
-                <button type="button" role="menuitemradio" data-scope="leaf" aria-checked="false" tabindex="-1">Leaf</button>
-                <button type="button" role="menuitemradio" data-scope="dependency" aria-checked="false" tabindex="-1">Dependency</button>
-              </div>
-            </div>
+            <select id="scope-picker" aria-label="Package scope">
+              <option value="all">All</option>
+              <option value="direct" selected>Direct</option>
+              <option value="leaf">Leaf</option>
+              <option value="dependency">Dependency</option>
+            </select>
             <select id="sort" aria-label="Sort by">
               <option value="name">Name</option>
               <option value="version">Installed</option>
@@ -116,7 +111,7 @@
               <option value="status">Status</option>
             </select>
             <button id="direction" aria-label="Reverse sort order">↑</button>
-            <button id="manage-notes" hidden>Manage notes</button>
+            <button id="manage-notes" aria-keyshortcuts="M" hidden>Manage notes <kbd>M</kbd></button>
           </div>
           <div id="update-actions" hidden>
             <button id="select-updates" hidden>Select <kbd>S</kbd></button>
@@ -131,7 +126,8 @@
       </div>
       <div id="packages" tabindex="-1" role="region" aria-label="Package list" aria-describedby="list-keys">
         <span id="list-keys" class="sr-only">Tab switches views. Use arrows or Page Up and Page Down to move,
-          Space opens details. Enter runs the row action. N edits a note. In Updates, S starts selection.
+          Space opens details. Enter runs the row action. N edits a note. In Notes, M opens Manage notes.
+          In Updates, S starts selection.
           Space or Enter toggles a package, Command-A selects visible updates, and Escape cancels selection.</span>
         <div id="package-list"></div>
         <dialog id="package-detail" aria-labelledby="package-title">

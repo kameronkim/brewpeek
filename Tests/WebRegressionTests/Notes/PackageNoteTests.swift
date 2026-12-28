@@ -27,8 +27,7 @@ final class PackageNoteTests: XCTestCase {
       };
       const entries = () => [...detail(library.id).querySelectorAll('.used-by-list li')];
       setInventory(data);
-      $('scope-toggle').click();
-      document.querySelector('[data-scope="all"]').click();
+      chooseScope('all');
       row(library.id).querySelector('button').click();
       await waitFor(() => notesReady);
       assert(entries().length === 2 && entries()[0].textContent === 'jqMy note: 배포 <script>', 'Unique short label maps to installed tapped formula');
@@ -231,7 +230,7 @@ final class PackageNoteTests: XCTestCase {
       await loadPackageNotes();
       const pkg = {id:'formula:demo',type:'formula',name:'demo',direct:false,leaf:false,version:'1'};
       setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
-      document.querySelector('[data-scope="dependency"]').click();
+      chooseScope('dependency');
       document.querySelector('.package-button').click();
       document.querySelector('[data-note-action="edit"]').click();
       const editor = document.querySelector('.note-editor');

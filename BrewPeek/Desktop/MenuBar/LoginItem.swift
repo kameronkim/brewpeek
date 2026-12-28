@@ -44,6 +44,14 @@ struct LoginItem {
     }
   }
 
+  // Older installations have no marker when the user disabled the menu bar.
+  // Only initialize a new data directory, before the first inventory refresh.
+  func prepareFirstLaunch(_ files: MenuBar) throws -> Bool {
+    guard !FileManager.default.fileExists(atPath: files.directory.path) else { return false }
+    try files.setEnabled(true)
+    return status() == .off
+  }
+
   func disableMenu(_ files: MenuBar) throws {
     try set(false)
     try files.setEnabled(false)

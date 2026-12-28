@@ -17,12 +17,13 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   init(bundle: MenuBundle) { self.bundle = bundle }
 
   static func main() {
-    guard MenuBar().canLaunch, let bundle = MenuBundle(helper: Bundle.main.bundleURL) else { return }
+    guard let bundle = MenuBundle(helper: Bundle.main.bundleURL),
+      let ownership = MenuBar().claimHelper() else { return }
     let app = NSApplication.shared
     let delegate = MenuBarApp(bundle: bundle)
     app.delegate = delegate
     app.run()
-    withExtendedLifetime(delegate) {}
+    withExtendedLifetime((delegate, ownership)) {}
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

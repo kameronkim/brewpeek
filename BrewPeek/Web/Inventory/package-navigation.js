@@ -3,7 +3,6 @@ function focusPackageList() {
 }
 
 function switchPackageView(next) {
-  closeScopeMenu();
   cancelPendingPosition();
   if (next === 'security') {
     if (state.filter === 'security') next = securityReturnTab;
@@ -71,7 +70,11 @@ $('package-list').addEventListener('focusin', event => {
 });
 
 function navigatePackages(event) {
-  const source = event.target;
+  let source = event.target;
+  if (source.matches?.('select.pointer-picker')) {
+    focusPackageList();
+    source = $('packages');
+  }
   const navigating = source === document.body || source === document || source === $('packages') ||
     source.matches?.('.package-button');
   if (event.metaKey) {
@@ -129,6 +132,11 @@ function navigatePackages(event) {
   if (event.key === 'Escape') {
     // Leave list navigation for the ordinary tab order.
     $('search').focus({ preventScroll: true });
+    return;
+  }
+  if (state.filter === 'notes' && (event.code === 'KeyM' || event.key.toLowerCase() === 'm')) {
+    event.preventDefault();
+    if (!event.repeat) $('manage-notes').click();
     return;
   }
   if (pendingSearch) applySearch();

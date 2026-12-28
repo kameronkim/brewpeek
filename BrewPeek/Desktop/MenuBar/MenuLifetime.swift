@@ -14,20 +14,30 @@ final class MenuLifetime {
     self.bundle = bundle
   }
 
-  var running: Bool { launching || bundle?.runningHelper != nil }
+  var running: Bool { launching || bundle?.runningHelpers.isEmpty == false }
 
   func start(onError: @escaping (Error) -> Void) {
-    guard let bundle, !stopping, !running, files.canLaunch else { return }
+    guard let bundle, !stopping, !launching, files.canLaunch, !bundle.hasRunningHelper else { return }
     launching = true
     bundle.open(bundle.helper, activate: false) { [weak self] error in
       guard let self else { return }
       self.launching = false
       if self.stopping || !self.files.canLaunch { self.stop() }
-      else if let error { onError(error) }
+      else if let error {
+        // Login registration may win the launch race before AppKit lists its helper.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+          guard let self, !self.stopping, !self.launching, self.files.canLaunch,
+            !bundle.hasRunningHelper else { return }
+          onError(error)
+        }
+      }
     }
   }
 
-  func stop() { _ = bundle?.runningHelper?.terminate() }
+  func stop() {
+    // Older builds may have left both a login helper and a manually launched helper.
+    for helper in bundle?.runningHelpers ?? [] { helper.terminate() }
+  }
 
   func suspend(_ completion: @escaping (Bool) -> Void) {
     guard !stopping else { completion(false); return }

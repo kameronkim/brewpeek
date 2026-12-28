@@ -217,7 +217,7 @@ final class AppUpdateUITests: XCTestCase {
       setInventory(data);
       $('package-type').value = 'formula';
       $('package-type').dispatchEvent(new Event('change'));
-      document.querySelector('[data-scope="all"]').click();
+      chooseScope('all');
       $('category').value = 'Tools';
       $('category').dispatchEvent(new Event('change'));
       $('search').value = 'tool';
