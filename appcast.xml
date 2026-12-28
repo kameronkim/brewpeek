@@ -4,17 +4,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>BrewPeek</title>
         <item>
-            <title>0.7.0</title>
-            <pubDate>Mon, 28 Dec 2026 11:11:26 +0900</pubDate>
-            <link>https://github.com/kameronkim/brewpeek/releases/tag/v0.7.0</link>
-            <sparkle:version>16</sparkle:version>
-            <sparkle:shortVersionString>0.7.0</sparkle:shortVersionString>
+            <title>0.7.1</title>
+            <pubDate>Mon, 28 Dec 2026 14:28:43 +0900</pubDate>
+            <link>https://github.com/kameronkim/brewpeek/releases/tag/v0.7.1</link>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>0.7.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/kameronkim/brewpeek/releases/download/v0.7.0/BrewPeek-v0.7.0-macOS-arm64.zip" length="1931852" type="application/octet-stream" sparkle:edSignature="PxglqnD1dOfkT3mpmTWkuv6WffTk9zrW8AGUsTLSsvP0WFAisPZHLDlVAQ7BxhhkKYXxR2VcbcFaxkJqO36JAQ=="></enclosure>
+            <enclosure url="https://github.com/kameronkim/brewpeek/releases/download/v0.7.1/BrewPeek-v0.7.1-macOS-arm64.zip" length="1937305" type="application/octet-stream" sparkle:edSignature="Bc8Pci4uoF1DNRwJrI1Ct3IlyYD2mKsDM2qm5UONk6fUbqAhib5e1QJqQm6/VGyuEaZYhDPJknf6sVJhoD4qAQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 3zMp8f10qpwM3LQY5gfn36As3Q4LIUBGjKfHY/RrUuZt/VUEepFX08tZQDThJVO4LfmgZV/GMLScF0h7m26PAg==
+edSignature: iwUeG+TiWDWg0JCza/t+L564XnS3OG5eqP14TXifPSLal95M2aqFKJXKGSdDVLTkL8O0R1ejNP8CMbJUp7ksBQ==
 length: 1220
 -->
