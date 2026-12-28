@@ -62,11 +62,12 @@ function highlighted(value) {
 function isReviewTab(tab) {
   return tab !== 'all';
 }
+function isScopeAvailable(scope) {
+  return state.type !== 'cask' || (scope !== 'leaf' && scope !== 'dependency');
+}
 function effectiveScope() {
   // Keep the browsing choice while a tab temporarily cannot apply it.
-  if (isReviewTab(state.filter) ||
-      (state.type === 'cask' && (state.scope === 'leaf' || state.scope === 'dependency'))) return 'all';
-  return state.scope;
+  return isReviewTab(state.filter) || !isScopeAvailable(state.scope) ? 'all' : state.scope;
 }
 function matches(p, query, scope) {
   return (

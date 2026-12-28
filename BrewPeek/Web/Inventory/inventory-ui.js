@@ -191,12 +191,12 @@ filtersButton.onclick = event => {
 compactLayout.addEventListener('change', syncCompactLayout);
 
 const scopePicker = $('scope-picker');
-const formulaScopes = [...scopePicker.options].filter(o => ['leaf', 'dependency'].includes(o.value));
+const scopeOptions = [...scopePicker.options];
 
 function syncScopePicker() {
   scopePicker.hidden = isReviewTab(state.filter);
-  for (const option of formulaScopes) {
-    if (state.type === 'cask') option.remove();
+  for (const option of scopeOptions) {
+    if (!isScopeAvailable(option.value)) option.remove();
     else if (!option.parentNode) scopePicker.append(option);
   }
   scopePicker.value = effectiveScope();

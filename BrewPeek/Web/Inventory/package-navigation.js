@@ -148,9 +148,9 @@ function navigatePackages(event) {
   }
   const focusedRow = source.closest?.('.package-row');
   if (focusedRow?.isConnected && focusedRow.dataset.key !== selectedPackageID) selectPackageRow(focusedRow);
+  if (moving && (navigating || selectedPackageID)) event.preventDefault();
   if (!selectedPackageID) return;
   if (moving) {
-    event.preventDefault();
     cancelPendingPosition();
     focusPackageList();
     moveSelection(event.key.endsWith('Down') ? 1 : -1, event.key.startsWith('Page'));
