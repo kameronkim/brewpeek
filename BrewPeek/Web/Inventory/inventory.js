@@ -322,20 +322,25 @@ $('search').addEventListener('input', (event) => {
   }
 });
 // Native select changes have no click count. Preserve focus for keyboard adjustments.
-for (const control of [$('category'), $('package-type'), $('sort')]) {
-  let pointer = false;
-  control.onpointerdown = () => { pointer = true; };
-  control.onkeydown = control.onblur = () => { pointer = false; };
+const filterControls = {
+  type: $('package-type'), category: $('category'), scope: $('scope-picker'), sort: $('sort')
+};
+for (const [field, control] of Object.entries(filterControls)) {
+  // A macOS picker may dismiss without sending click or change for the same value.
+  control.onpointerdown = control.onmousedown = () => control.classList.add('pointer-picker');
+  control.onblur = () => control.classList.remove('pointer-picker');
+  const returnToList = () => {
+    if (control.classList.contains('pointer-picker')) focusPackageList();
+  };
+  control.onclick = returnToList;
   control.onchange = () => {
-    const returnToList = pointer;
-    pointer = false;
-    if (control === $('sort')) sortBy(control.value, control);
+    if (field === 'sort') sortBy(control.value, control);
     else {
-      state[control === $('category') ? 'category' : 'type'] = control.value;
+      state[field] = control.value;
       resetListPosition();
       render();
     }
-    if (returnToList) focusPackageList();
+    returnToList();
   };
 }
 $('direction').onclick = event => {
@@ -355,7 +360,7 @@ $('packages').addEventListener('click', (event) => {
     state.scope = 'all';
     render();
     if (event.detail) focusPackageList();
-    else ($('scope-toggle').offsetWidth ? $('scope-toggle') : $('filters-button')).focus({ preventScroll: true });
+    else ($('scope-picker').offsetWidth ? $('scope-picker') : $('filters-button')).focus({ preventScroll: true });
     return;
   }
   const sorting = event.target.closest('[data-sort]');

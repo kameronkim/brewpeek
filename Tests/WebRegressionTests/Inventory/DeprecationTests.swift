@@ -9,8 +9,7 @@ final class DeprecationTests: XCTestCase {
       const app = {name:'demo',type:'cask',version:'2',deprecated:true,apps:[],deprecationReason:'Moved to <archive>',
         replacementFormula:'vendor/tools/new',replacementCask:'modern'};
       setInventory({formulae:[pkg,old],casks:[app],environment:{},taps:[]});
-      $('scope-toggle').click();
-      document.querySelector('[data-scope="all"]').click();
+      chooseScope('all');
       function fields(id) {
         inspector.close();
         const row = document.querySelector('[data-key="'+id+'"]');

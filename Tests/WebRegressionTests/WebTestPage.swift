@@ -48,6 +48,10 @@ final class WebTestPage {
     try run("""
       if (typeof setInventory !== 'function') throw Error('Inventory page did not load');
       window.assert = (ok, message) => { if (!ok) throw Error(message); };
+      window.chooseScope = value => {
+        $('scope-picker').value = value;
+        $('scope-picker').dispatchEvent(new Event('change'));
+      };
       window.pressKey = (key, options = {}, target = document.activeElement) => {
         const event = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options});
         target.dispatchEvent(event);

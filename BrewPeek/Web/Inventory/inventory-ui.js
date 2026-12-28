@@ -164,7 +164,6 @@ const filtersButton = $('filters-button');
 const filtersPanel = $('package-filters');
 
 function setFiltersExpanded(expanded) {
-  if (!expanded) closeScopeMenu();
   filtersButton.setAttribute('aria-expanded', String(expanded));
   filtersPanel.hidden = !expanded;
 }
@@ -185,85 +184,22 @@ function syncCompactLayout() {
   setFiltersExpanded(!compact || filtersPanel.contains(document.activeElement));
 }
 
-filtersButton.onclick = () => setFiltersExpanded(filtersPanel.hidden);
+filtersButton.onclick = event => {
+  setFiltersExpanded(filtersPanel.hidden);
+  if (event.detail) focusPackageList();
+};
 compactLayout.addEventListener('change', syncCompactLayout);
 
 const scopePicker = $('scope-picker');
-const scopeToggle = $('scope-toggle');
-const scopeMenu = $('scope-menu');
-const scopeOptions = [...scopeMenu.querySelectorAll('[data-scope]')];
+const formulaScopes = [...scopePicker.options].filter(o => ['leaf', 'dependency'].includes(o.value));
 
 function syncScopePicker() {
-  const scope = effectiveScope();
   scopePicker.hidden = isReviewTab(state.filter);
-  for (const option of scopeOptions) {
-    const value = option.dataset.scope;
-    option.hidden = state.type === 'cask' && (value === 'leaf' || value === 'dependency');
-    option.setAttribute('aria-checked', String(value === scope));
-    if (value === scope) scopeToggle.textContent = option.textContent;
+  for (const option of formulaScopes) {
+    if (state.type === 'cask') option.remove();
+    else if (!option.parentNode) scopePicker.append(option);
   }
-  if (scopePicker.hidden) closeScopeMenu();
+  scopePicker.value = effectiveScope();
 }
 
-function openScopeMenu() {
-  scopeMenu.hidden = false;
-  scopeToggle.setAttribute('aria-expanded', 'true');
-  scopeMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
-}
-function closeScopeMenu() {
-  scopeMenu.hidden = true;
-  scopeToggle.setAttribute('aria-expanded', 'false');
-}
 syncCompactLayout();
-
-scopeToggle.addEventListener('click', () => {
-  if (scopeMenu.hidden) openScopeMenu();
-  else closeScopeMenu();
-});
-scopeToggle.addEventListener('keydown', (event) => {
-  if (ignoreKey(event)) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    openScopeMenu();
-  }
-});
-scopeMenu.addEventListener('click', (event) => {
-  const option = event.target.closest('[data-scope]');
-  if (!option || option.hidden) return;
-  resetListPosition();
-  state.scope = option.dataset.scope;
-  closeScopeMenu();
-  render();
-  if (event.detail) focusPackageList();
-  else scopeToggle.focus({ preventScroll: true });
-});
-scopeMenu.addEventListener('keydown', (event) => {
-  if (ignoreKey(event)) return;
-  const options = scopeOptions.filter(option => !option.hidden);
-  const index = options.indexOf(document.activeElement);
-  let next;
-  switch (event.key) {
-    case 'Tab':
-      scopeToggle.focus({ preventScroll: true });
-      closeScopeMenu();
-      return;
-    case 'Escape':
-      event.preventDefault();
-      closeScopeMenu();
-      scopeToggle.focus({ preventScroll: true });
-      return;
-    case 'ArrowDown': next = (index + 1) % options.length; break;
-    case 'ArrowUp': next = (index + options.length - 1) % options.length; break;
-    case 'Home': next = 0; break;
-    case 'End': next = options.length - 1; break;
-    default: return;
-  }
-  event.preventDefault();
-  options[next].focus({ preventScroll: true });
-});
-scopePicker.addEventListener('focusout', (event) => {
-  if (!scopeMenu.hidden && !scopePicker.contains(event.relatedTarget)) closeScopeMenu();
-});
-document.addEventListener('pointerdown', (event) => {
-  if (!scopeMenu.hidden && !scopePicker.contains(event.target)) closeScopeMenu();
-});

@@ -30,7 +30,7 @@ $('updates-filter').click();
 assert(state.filter==='updates','Updates selected before final update is reflected');
 setInventory({...data,formulae:[{...alpha,availableVersion:null},beta]},{preserveView:false});
 assert($('update-all').hidden&&$('updates-filter').hidden,'Snapshot removes obsolete update actions');
-assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-toggle').textContent==='Direct','Last update restores Library with the Direct scope');
+assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-picker').value === 'direct','Last update restores Library with the Direct scope');
 assert($('footer-updated').textContent==='Last updated · fixture','Refresh status rendered');
 search.focus();
 setInventory(data);

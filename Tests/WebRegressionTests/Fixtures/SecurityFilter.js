@@ -9,7 +9,7 @@ const type=value=>{ $('package-type').value=value; $('package-type').dispatchEve
 const select=filter=>document.querySelector(`[data-filter="${filter}"]`).click();
 setInventory(data);
 select('all');
-$('scope-toggle').click();document.querySelector('[data-scope="all"]').click();
+chooseScope('all');
 select('security');
 assert(rows()==='formula:alpha','Only unresolved Formula, even without update');
 assert(!needsSecurityReview({...alpha,id:'formula:other/tools/alpha'}),'An unrelated Tap sharing a short name is excluded');
