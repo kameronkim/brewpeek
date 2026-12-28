@@ -20,9 +20,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6.3</string>
+	<string>0.7.0</string>
 	<key>CFBundleVersion</key>
-	<string>15</string>
+	<string>16</string>
 	<key>SUPublicEDKey</key>
 	<string>fG/eFKf8XjXS5fFnlBBiKnemkLXOFm5j3REN2OI+qKY=</string>
 	<key>SURequireSignedFeed</key>
