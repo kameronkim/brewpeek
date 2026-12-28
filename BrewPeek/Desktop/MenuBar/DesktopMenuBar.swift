@@ -94,6 +94,29 @@ extension DesktopApp {
     }
   }
 
+  func configureMenuBarOnFirstLaunch() {
+    do {
+      guard menuLifetime.bundle != nil, try loginItem.prepareFirstLaunch(menuBar) else { return }
+    } catch {
+      showError(error.localizedDescription)
+      return
+    }
+
+    let alert = NSAlert()
+    alert.messageText = NSLocalizedString("Launch BrewPeek at login?", comment: "")
+    alert.informativeText = NSLocalizedString(
+      "BrewPeek stays in the menu bar when you close the window and checks for package updates every 12 hours. You can change these settings in the BrewPeek menu.",
+      comment: "")
+    alert.addButton(withTitle: NSLocalizedString("Launch at Login", comment: ""))
+    alert.addButton(withTitle: NSLocalizedString("Not Now", comment: "")).keyEquivalent = "\u{1b}"
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard response == .alertFirstButtonReturn, let self, !self.terminating,
+        self.menuBar.enabled, self.availability.canChangeMenuSettings else { return }
+      do { try self.loginItem.set(true) }
+      catch { self.showError(error.localizedDescription) }
+    }
+  }
+
   func startMenuBarIfEnabled() {
     guard menuBar.enabled, !terminating, !installingAppUpdate else { return }
     menuLifetime.start { [weak self] error in

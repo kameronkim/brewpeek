@@ -28,11 +28,11 @@ enum MenuWorker {
   // Unregistering a login item can also terminate its running helper, asynchronously.
   private static func ensureMenuAfterUnregister(_ bundle: MenuBundle) {
     let deadline = Date().addingTimeInterval(1)
-    while bundle.runningHelper != nil && Date() < deadline {
+    while !bundle.runningHelpers.isEmpty && Date() < deadline {
       RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
     let menu = MenuBar()
-    guard menu.clearLoginRecovery(), menu.canLaunch, bundle.runningHelper == nil else { return }
+    guard menu.clearLoginRecovery(), menu.canLaunch, !bundle.hasRunningHelper else { return }
     var finished = false
     bundle.open(bundle.helper, activate: false) { _ in finished = true }
     let timeout = Date().addingTimeInterval(5)

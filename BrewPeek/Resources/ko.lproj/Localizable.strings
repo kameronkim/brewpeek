@@ -75,6 +75,9 @@
 "Update check failed" = "업데이트 확인 실패";
 "Not checked yet" = "아직 확인하지 않음";
 "Last checked %@" = "마지막 확인 %@";
+"Launch BrewPeek at login?" = "로그인 시 BrewPeek를 실행할까요?";
+"BrewPeek stays in the menu bar when you close the window and checks for package updates every 12 hours. You can change these settings in the BrewPeek menu." = "창을 닫아도 BrewPeek가 메뉴 막대에 남아 12시간마다 패키지 업데이트를 확인합니다. 두 설정 모두 BrewPeek 메뉴에서 변경할 수 있습니다.";
+"Not Now" = "나중에";
 "Launch at Login" = "로그인 시 실행";
 "Launch at Login (Approval Required)…" = "로그인 시 실행(승인 필요)…";
 "Requires macOS 13 or later and an available login item." = "macOS 13 이상에서 로그인 항목을 사용할 수 있어야 합니다.";

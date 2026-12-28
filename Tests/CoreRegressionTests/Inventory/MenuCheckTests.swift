@@ -9,7 +9,7 @@ final class MenuCheckTests: XCTestCase {
     let menu = MenuBar(directory: f.workspace.root)
     try menu.setEnabled(true)
     let first = try XCTUnwrap(f.inventory.checkForMenu(at: output))
-    let earlier = Date().addingTimeInterval(-3600)
+    let earlier = Date().addingTimeInterval(-8 * 3600)
     try menu.save(PackageCheck(checkedAt: earlier, count: first.count, versions: first.versions))
     let initial = try f.inventory.generate(output: output, reusingRecent: true)
     let commands = f.workspace.commands
@@ -30,7 +30,7 @@ final class MenuCheckTests: XCTestCase {
     let retained = menu.read()
     XCTAssertEqual(try XCTUnwrap(retained.checkedAt).timeIntervalSince1970, earlier.timeIntervalSince1970, accuracy: 1)
     XCTAssertEqual(retained.versions?.casks["homebrew/cask/sample"], "2.0,42")
-    try menu.save(PackageCheck(checkedAt: earlier.addingTimeInterval(-6 * 3600), count: retained.count,
+    try menu.save(PackageCheck(checkedAt: earlier.addingTimeInterval(-PackageCheck.interval), count: retained.count,
       versions: retained.versions, snapshotID: retained.snapshotID))
     try f.inventory.generate(output: output, reusingRecent: true)
     XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
@@ -52,10 +52,13 @@ final class MenuCheckTests: XCTestCase {
     XCTAssertEqual(rows.first { $0["id"] as? String == "formula:vendor/tools/alpha" }?["availableVersion"] as? String, "3.0")
     XCTAssertEqual((launch["securityCheck"] as? Record)?["status"] as? String, "checking")
     XCTAssertEqual(f.workspace.commands.filter { $0 == "outdated --json=v2" }.count, 1)
+    let now = Date()
+    try menu.save(PackageCheck(checkedAt: now.addingTimeInterval(-3600), count: check.count))
     try f.workspace.write("outdated.json", #"{"formulae":[],"casks":[]}"#)
     try f.inventory.generate(output: output)
     XCTAssertEqual(f.workspace.commands.filter { $0 == "update --quiet" }.count, 2)
     XCTAssertEqual(menu.read().count, 0)
+    XCTAssertGreaterThanOrEqual(menu.read().nextCheck(now: Date()), now.addingTimeInterval(PackageCheck.interval - 1))
   }
 
   func testDeferredCancelledAndFailedChecksPreserveLastKnownCount() throws {
