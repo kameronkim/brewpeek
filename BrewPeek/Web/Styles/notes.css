@@ -46,7 +46,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px 12px;
-  padding: 12px 0;
+  padding: 12px;
   border-bottom: 1px solid var(--border);
 }
 #notes-list strong { font-family: var(--mono); overflow-wrap: anywhere; }
@@ -56,9 +56,11 @@
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
 }
-.note-confirm span { margin-right: auto; overflow-wrap: anywhere; }
+.note-confirm span { flex: 1 0 auto; max-width: 100%; overflow-wrap: anywhere; }
+.note-confirm-actions { display: flex; gap: 8px; }
 #notes-status { margin: 0 auto 0 0; }
 #notes-library .dialog-actions { align-items: center; margin-top: 12px; }

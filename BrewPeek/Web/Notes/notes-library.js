@@ -46,7 +46,10 @@ function renderNotesLibrary() {
     return `<li data-note-id="${esc(id)}"><div><strong>${esc(name)}</strong><small>${label}</small>${status ? `<small>${esc(status)}</small>` : ''}
       <p class="note-value">${esc(text)}</p></div>
       ${confirming ? `<div class="note-confirm"><span>Delete the note for ${esc(name)}?</span>
-        ${button('cancel','Cancel','Cancel deletion')} ${button('delete','Delete note','Confirm deletion of note for ' + label + ' ' + name)}</div>`
+        <div class="note-confirm-actions">
+          ${button('cancel','Cancel','Cancel deletion')}
+          ${button('delete','Delete note','Confirm deletion of note for ' + label + ' ' + name)}
+        </div></div>`
         : button('ask','Delete note','Delete note for ' + label + ' ' + name)}</li>`;
   }).join('');
   let status;
