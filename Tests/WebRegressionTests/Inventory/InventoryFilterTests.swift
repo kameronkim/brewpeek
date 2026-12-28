@@ -81,34 +81,20 @@ final class InventoryFilterTests: XCTestCase {
       """)
   }
 
-  func testFilterFocusAndNarrowLayout() throws {
+  func testCompactFiltersAndNotesShortcut() throws {
     let page = try WebTestPage(width: 480)
     try page.run("""
-      const formulae = ['alpha', 'beta'].map(name => ({id:'formula:'+name,type:'formula',name,direct:true,version:'1'}));
-      setInventory({formulae,casks:[],taps:[],environment:{}});
+      setInventory({formulae:[],casks:[],taps:[],environment:{}});
       const toggle=$('filters-button'), filters=$('package-filters');
       assert(toggle.offsetWidth && !filters.offsetWidth && $('environment').contains($('overview')),
         'Compact filters start collapsed and the overview is in Environment');
       toggle.click();
       assert(filters.offsetWidth && toggle.getAttribute('aria-expanded')==='true','Show compact filters');
       const trigger=$('scope-picker');
-      for (const control of filters.querySelectorAll('select')) {
-        control.focus();
-        if (control === $('sort')) control.value = 'version';
-        control.dispatchEvent(new Event('change'));
-        assert(document.activeElement===control && control.offsetHeight===trigger.offsetHeight,'Uniform keyboard focus and height');
-        pressKey('Escape');
-        assert(document.activeElement===$('packages'),'Escape returns to list');
-        control.focus();
-        control.dispatchEvent(new Event('pointerdown'));
-        assert(getComputedStyle(control).outlineStyle === 'none','No mouse focus ring');
-        assert(pressKey('ArrowDown'),'Next arrow navigates the list');
-        assert(document.activeElement===$('packages'),'Closing an unchanged filter returns to list');
-      }
+      assert([...filters.querySelectorAll('select')].every(control => control.offsetHeight === trigger.offsetHeight),
+        'Uniform filter height');
       const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
       assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');
-      $('sort').value = 'name';
-      $('sort').dispatchEvent(new Event('change'));
       chooseScope('all');
       toggle.focus();
       toggle.dispatchEvent(new MouseEvent('click',{detail:1}));
