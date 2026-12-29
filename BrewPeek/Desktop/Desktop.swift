@@ -22,8 +22,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   var terminating = false
   var closingLastWindow = false
   var openUpdatesOnLoad = false
-  var menuInventoryChanged = false
-  var menuCheck: Inventory? { didSet { syncAppUpdateControls() } }
+  lazy var menuChecks = MenuCheckCoordinator(output: output)
   lazy var loginItem = LoginItem.system(MenuBundle(app: Bundle.main.bundleURL))
   lazy var menuLifetime = MenuLifetime(files: menuBar)
   // Recovery inspection and app removal are independent of inventory collection.
@@ -94,6 +93,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       action: #selector(toggleLogin), keyEquivalent: "")
     login.target = self
     appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: NSLocalizedString("Close Window", comment: ""),
+      action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
       keyEquivalent: "")

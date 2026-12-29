@@ -15,8 +15,8 @@ enum OperationInventory {
         notesFile: destination.deletingLastPathComponent().appendingPathComponent("notes.json"))
       try InventoryStore.save(snapshot, to: destination)
       let menu = MenuBar(directory: destination.deletingLastPathComponent())
-      menu.publish(snapshot, keepingScheduleOf: menu.read())
-      result["snapshot"] = InventorySnapshot.display(snapshot)
+      let check = menu.publish(snapshot, keepingScheduleOf: menu.read())
+      result["snapshot"] = InventorySnapshot.display(snapshot, checkTime: check?.displayTime)
     } catch {
       MenuBar(directory: destination.deletingLastPathComponent()).markFailed()
       result["refreshError"] = error.localizedDescription

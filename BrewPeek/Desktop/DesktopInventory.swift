@@ -16,7 +16,7 @@ extension DesktopApp {
   }
 
   private func showRefreshProgress() {
-    menuInventoryChanged = false
+    menuChecks.inventoryStarted()
     recoveryChecked = false
     syncAppUpdateControls()
     refreshButton.isEnabled = false

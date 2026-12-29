@@ -2,6 +2,13 @@ import Darwin
 import Foundation
 import MenuBarKit
 
+extension PackageCheck {
+  var displayTime: PackageCheckTime? {
+    guard let snapshotID, let checkedAt else { return nil }
+    return PackageCheckTime(snapshotID: snapshotID, date: checkedAt)
+  }
+}
+
 extension MenuBar {
   /// Package operations update the count without starting a new metadata lifetime.
   @discardableResult

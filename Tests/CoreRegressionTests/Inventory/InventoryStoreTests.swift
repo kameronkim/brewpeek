@@ -5,14 +5,16 @@ import XCTest
 /// Preserve saved data even when fresh collection fails.
 final class InventoryStoreTests: XCTestCase {
   private var snapshot: Record {
-    ["formulae": [], "casks": [], "taps": [], "environment": ["updated": "test"]]
+    ["formulae": [], "casks": [], "taps": [], "environment": Record()]
   }
 
   func testCollectionFailurePreservesSavedJSONAndSchema() throws {
     let w = try CoreWorkspace(), output = w.url("inventory.json")
     try InventoryStore.save(snapshot, to: output)
     let before = try Data(contentsOf: output)
-    XCTAssertEqual(try InventoryStore.load(output)["schemaVersion"] as? Int, 1)
+    let saved = try InventoryStore.load(output)
+    XCTAssertEqual(saved["schemaVersion"] as? Int, 1)
+    XCTAssertFalse(try XCTUnwrap((saved["environment"] as? Record)?["updated"] as? String).isEmpty)
     XCTAssertThrowsError(try Inventory(brew: "/usr/bin/false").generate(output: output))
     XCTAssertEqual(try Data(contentsOf: output), before)
   }

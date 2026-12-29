@@ -118,10 +118,7 @@ extension DesktopApp {
       reportRunningUpdateApps(active, plan: plan, requestID: requestID)
       return nil
     }
-    let updatedIDs = Set(plan.packages.map(\.id))
-    let closedApps = Set(operation.quitRequests.compactMap { app, target in
-      app.isTerminated && updatedIDs.contains(target.packageID) ? target : nil
-    })
+    let closedApps = operation.quitPreparation.closedApps(for: plan.packages)
     guard beginPackageExecution(record: plan.record, requestID: requestID,
       update: UpdateQuit(closedApps: closedApps)) else { return nil }
     return closedApps
@@ -147,7 +144,7 @@ extension DesktopApp {
       if app.processIdentifier == ProcessInfo.processInfo.processIdentifier || !app.terminate() {
         manual.append(target)
       } else if let bundleID {
-        operation.recordQuit(app, target: QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID))
+        operation.quitPreparation.record(app, target: QuitCaskApp(packageID: packageID, path: path, bundleID: bundleID))
       }
     }
     // A successful terminate() only confirms that the request was sent.

@@ -63,40 +63,6 @@ final class AppUpdateUITests: XCTestCase {
       """)
   }
 
-  func testAppUpdateStatesKeepTheHeaderInPlace() throws {
-    for width in [480, 768, 1100] {
-      let page = try WebTestPage(width: CGFloat(width))
-      let positions = try XCTUnwrap(try page.run("""
-        const now = new Date();
-        const day = [now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('.');
-        setInventory({formulae:[],casks:[],taps:[],environment:{updated:day+' 10:24 KST'}});
-        const time = $('footer-updated');
-        assert(time.textContent===(innerWidth<=640?'10:24 AM':(innerWidth<=800?'':'Last updated · ')+'Today, 10:24 AM'),
-          'Adapt the timestamp to available space');
-        assert(Boolean($('switch-view').offsetWidth)===(innerWidth>640),'Only hide the Tab hint at narrow widths');
-        brewData.environment.updated='2020.01.02 22:24 KST';
-        refreshInventoryStatus();
-        assert(time.textContent.includes('2020.01.02') && time.title.includes('KST'),'Keep the date for older reports');
-        const tops = () => ['.brand', '#overview', '#search'].map(
-          selector => document.querySelector(selector).getBoundingClientRect().top);
-        const states = [
-          [null], ['0.6.1'], ['0.6.1', '13', true],
-          ['0.6.1', '13', false], ['0.6.1', '13', false, true], [null]
-        ];
-        return states.map(([version, id, enabled, installing]) => {
-          setAppUpdateVersion(version, id, enabled, installing, '0.6.0');
-          const mast = document.querySelector('.mast');
-          assert(mast.scrollWidth <= mast.clientWidth && time.offsetWidth && time.scrollWidth<=time.clientWidth,
-            'Versions and timestamp fit the header');
-          return tops();
-        });
-        """) as? [[Double]])
-      for position in positions.dropFirst() {
-        XCTAssertEqual(position, positions[0], "Header layout at width \(width)")
-      }
-    }
-  }
-
   @MainActor func testAppInstallActionTracksNativeWorkAndRejectsStaleClicks() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let contents = directory.appendingPathComponent("Fixture.app/Contents")

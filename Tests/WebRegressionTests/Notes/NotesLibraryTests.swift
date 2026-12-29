@@ -194,6 +194,8 @@ final class NotesLibraryTests: XCTestCase {
       window.filterNotes = value => { notesSearch.value=value; notesSearch.dispatchEvent(new Event('input')); };
       const id='formula:vendor/tools/demo', orphan='formula:wget';
       assert(document.activeElement===notesSearch && notesList.children.length===3,'Menu opens searchable sheet');
+      assert(pressKey('Escape') && !notesDialog.open,'Escape closes Manage notes from the search field');
+      showPackageNotes();
       assert(row(id).textContent.includes('vendor/tools/demo') && row(id).textContent.includes('Formula')
         && row('cask:demo').textContent.includes('Cask'),'Tap and type distinguish names');
       assert(row(id).textContent.includes('<clips>') && !notesList.querySelector('clips'),'Literal note text');
@@ -213,7 +215,7 @@ final class NotesLibraryTests: XCTestCase {
       const bounds = row(orphan).getBoundingClientRect();
       assert(['strong', '.note-value', '.note-confirm span'].every(s => box(s).left > bounds.left + 3)
         && box('[data-action="delete"]').right < bounds.right, 'Keep note content clear of the selection stripe and edges');
-      row(orphan).querySelector('[data-action="cancel"]').click();
+      assert(pressKey('Escape') && !confirmNoteID,'Escape cancels deletion first');
       assert(packageNotes.has(orphan) && notesDialog.open,'Cancel keeps the note');
       row(orphan).querySelector('[data-action="ask"]').click();
       return true;

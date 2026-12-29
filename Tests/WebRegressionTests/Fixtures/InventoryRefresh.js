@@ -1,7 +1,7 @@
 const alpha={id:'formula:alpha',name:'alpha',type:'formula',category:'Tools',version:'1',availableVersion:'2',description:'fixture',paths:[],dependencies:[],usedBy:[],apps:[],direct:true};
 const beta={...alpha,id:'formula:beta',name:'beta',availableVersion:null};
 const check={status:'succeeded',complete:true,report:{findings:[]}};
-const data={snapshotID:'refresh-fixture',formulae:[alpha,beta],casks:[],taps:[],environment:{updated:'fixture'},securityCheck:check};
+const data={snapshotID:'refresh-fixture',formulae:[alpha,beta],casks:[],taps:[],environment:{updated:'fixture'},updateCheck:{status:'succeeded',lastSuccessAt:new Date(2020,0,1,10,0).toISOString()},securityCheck:check};
 setRefreshState('refreshing');
 assert($('refresh').disabled,'The page can receive refresh state before its first snapshot');
 const checking = {...data,securityCheck:{status:'checking',scope:'formulae'}};
@@ -31,7 +31,12 @@ assert(state.filter==='updates','Updates selected before final update is reflect
 setInventory({...data,formulae:[{...alpha,availableVersion:null},beta]},{preserveView:false});
 assert($('update-all').hidden&&$('updates-filter').hidden,'Snapshot removes obsolete update actions');
 assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-picker').value === 'direct','Last update restores Library with the Direct scope');
-assert($('footer-updated').textContent==='Last updated · fixture','Refresh status rendered');
+const later = new Date(2020,0,1,11,0).toISOString();
+setPackageCheckTime('other',later);
+assert($('footer-updated').textContent.includes('10:00 AM'),'Ignore a different inventory');
+setPackageCheckTime(data.snapshotID,later);
+setPackageCheckTime(data.snapshotID,new Date(2020,0,1,9,0).toISOString());
+assert($('footer-updated').textContent.includes('11:00 AM') && state.query==='alpha','Only advance the matching check time');
 search.focus();
 setInventory(data);
 assert(document.activeElement===search&&state.query==='alpha','Snapshot keeps search focus and query');

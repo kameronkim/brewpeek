@@ -1,6 +1,41 @@
 import XCTest
 
 final class InventoryRefreshTests: XCTestCase {
+  func testHeaderFitsPackageCheckTimeAndAppUpdateStates() throws {
+    for width in [480, 768, 1100] {
+      let page = try WebTestPage(width: CGFloat(width))
+      let positions = try XCTUnwrap(try page.run("""
+        const now = new Date();
+        now.setHours(10,24,0,0);
+        setInventory({formulae:[],casks:[],taps:[],environment:{updated:'2000.01.01 01:01 KST'},
+          updateCheck:{status:'succeeded',lastSuccessAt:now.toISOString()}},{refreshState:'idle'});
+        const time = $('footer-updated');
+        assert(time.textContent===(innerWidth<=640?'10:24 AM':(innerWidth<=800?'':'Last checked · ')+'Today, 10:24 AM'),
+          'Adapt the timestamp to available space');
+        assert(Boolean($('switch-view').offsetWidth)===(innerWidth>640),'Only hide the Tab hint at narrow widths');
+        brewData.updateCheck.lastSuccessAt=new Date(2020,0,2,22,24).toISOString();
+        refreshInventoryStatus();
+        assert(time.textContent.includes('2020.01.02') && time.title===new Date(2020,0,2,22,24).toLocaleString(),'Keep the date for older reports');
+        const tops = () => ['.brand', '#overview', '#search'].map(
+          selector => document.querySelector(selector).getBoundingClientRect().top);
+        const states = [
+          [null], ['0.6.1'], ['0.6.1', '13', true],
+          ['0.6.1', '13', false], ['0.6.1', '13', false, true], [null]
+        ];
+        return states.map(([version, id, enabled, installing]) => {
+          setAppUpdateVersion(version, id, enabled, installing, '0.6.0');
+          const mast = document.querySelector('.mast');
+          assert(mast.scrollWidth <= mast.clientWidth && time.offsetWidth && time.scrollWidth<=time.clientWidth,
+            'Versions and timestamp fit the header');
+          return tops();
+        });
+        """) as? [[Double]])
+      for position in positions.dropFirst() {
+        XCTAssertEqual(position, positions[0], "Header layout at width \(width)")
+      }
+    }
+  }
+
   func testNewPackageActionsRespectBusyStateDuringSearchAndEditing() throws {
     let page = try WebTestPage()
     try page.run("""

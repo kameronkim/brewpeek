@@ -360,22 +360,17 @@ final class UpdateCollectionTests: XCTestCase {
     XCTAssertEqual((refreshed["updateCheck"] as? Record)?["status"] as? String, "succeeded")
   }
 
-  func testCommandFailuresKeepInventoryWithoutUpdateClaims() throws {
-    for marker in ["fail-update", "fail-outdated"] {
+  func testFailedChecksKeepInventoryWithoutUpdateClaims() throws {
+    let malformed = #"{"formulae":[{"name":"alpha"}],"casks":[]}"#
+    for (marker, contents) in [("fail-update", ""), ("fail-outdated", ""), ("outdated.json", malformed)] {
       let f = try UpdateFixture()
-      try f.workspace.write(marker, "")
+      try f.workspace.write(marker, contents)
       let snapshot = try f.inventory.collect()
       XCTAssertEqual((snapshot["updateCheck"] as? Record)?["status"] as? String, "failed", marker)
       let formulas = try XCTUnwrap(snapshot["formulae"] as? [Record])
       XCTAssertEqual(formulas.count, 3)
       XCTAssertTrue(formulas.allSatisfy { $0["availableVersion"] as? String == nil })
     }
-  }
-
-  func testMalformedOutdatedResultDoesNotClaimPackagesAreCurrent() throws {
-    let f = try UpdateFixture()
-    try f.workspace.write("outdated.json", #"{"formulae":[{"name":"alpha"}],"casks":[]}"#)
-    XCTAssertEqual((try f.inventory.collect()["updateCheck"] as? Record)?["status"] as? String, "failed")
   }
 
   func testCancelledInventoryCannotStartCommands() throws {

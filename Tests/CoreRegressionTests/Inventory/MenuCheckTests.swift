@@ -4,6 +4,17 @@ import XCTest
 @testable import BrewPeek
 
 final class MenuCheckTests: XCTestCase {
+  func testDisplayTimeRejectsOlderOrUnrelatedMenuChecks() {
+    let original = "2026-01-01T12:00:00Z"
+    let snapshot: Record = ["snapshotID": "current", "updateCheck": ["lastSuccessAt": original]]
+    for (id, offset) in [("current", -60.0), ("other", 60.0)] {
+      let date = ISO8601DateFormatter().date(from: original)!.addingTimeInterval(offset)
+      let stamp = PackageCheck(checkedAt: date, snapshotID: id).displayTime
+      let display = InventorySnapshot.display(snapshot, checkTime: stamp)
+      XCTAssertEqual((display["updateCheck"] as? Record)?["lastSuccessAt"] as? String, original)
+    }
+  }
+
   func testReopenAcrossInventoryAndMetadataDeadlinesDoesNotSlideEitherLifetime() throws {
     let f = try UpdateFixture(), output = f.workspace.url("inventory.json")
     let menu = MenuBar(directory: f.workspace.root)
@@ -147,6 +158,9 @@ final class MenuCheckTests: XCTestCase {
     OperationInventory.append(to: &result, inventory: f.inventory, destination: output, invalidatingSizes: [])
     XCTAssertEqual(menu.read().count, 0)
     XCTAssertEqual(menu.read().checkedAt, checked)
+    let display = try XCTUnwrap(result["snapshot"] as? Record)
+    XCTAssertEqual((display["updateCheck"] as? Record)?["lastSuccessAt"] as? String,
+      ISO8601DateFormatter().string(from: checked))
 
     menu.markFailed()
     let retry = try XCTUnwrap(menu.read().failedAt)

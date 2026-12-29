@@ -109,32 +109,41 @@ function restoreInventoryFocus(focus) {
 
 const mediumHeader = matchMedia('(max-width: 800px)');
 function renderUpdatedTime() {
-  const updated = brewData?.environment?.updated || '';
-  // Cached snapshots use yyyy.MM.dd HH:mm z. Never present an older day as today's time.
-  const stamp = /^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2}) (.+)$/.exec(updated);
-  let value = updated;
-  if (stamp) {
-    const [, year, month, day, hour, minute] = stamp;
-    const now = new Date();
-    const today = +year === now.getFullYear() && +month === now.getMonth()+1 && +day === now.getDate();
-    const date = today ? 'Today' : `${year}.${month}.${day}`;
-    const time = `${+hour % 12 || 12}:${minute} ${+hour < 12 ? 'AM' : 'PM'}`;
-    value = today && compactLayout.matches ? time : `${date}, ${time}`;
+  const date = new Date(brewData?.updateCheck?.lastSuccessAt || '');
+  const label = $('footer-updated');
+  if (!Number.isFinite(date.getTime())) {
+    label.textContent = '';
+    return;
   }
-  $('footer-updated').textContent = updated && !mediumHeader.matches ? 'Last updated · ' + value : value;
+  const two = n => String(n).padStart(2, '0');
+  const today = date.toDateString() === new Date().toDateString();
+  const day = today ? 'Today' : [date.getFullYear(), two(date.getMonth()+1), two(date.getDate())].join('.');
+  const hour = date.getHours();
+  const time = `${hour % 12 || 12}:${two(date.getMinutes())} ${hour < 12 ? 'AM' : 'PM'}`;
+  const value = today && compactLayout.matches ? time : `${day}, ${time}`;
+  label.textContent = mediumHeader.matches ? value : 'Last checked · ' + value;
+  return date.toLocaleString();
 }
 for (const size of [compactLayout, mediumHeader]) size.addEventListener('change', renderUpdatedTime);
 
+window.setPackageCheckTime = function (id, time) {
+  if (!brewData?.updateCheck || id !== brewData.snapshotID) return;
+  const previous = Date.parse(brewData.updateCheck.lastSuccessAt);
+  if (Date.parse(time) > (Number.isFinite(previous) ? previous : 0)) {
+    brewData.updateCheck.lastSuccessAt = time;
+    refreshInventoryStatus();
+  }
+};
+
 function refreshInventoryStatus() {
-  const updated = brewData?.environment?.updated;
+  const updated = renderUpdatedTime();
   const suffix =
     inventoryRefreshState === 'refreshing'
       ? ' · Refreshing…'
       : inventoryRefreshState === 'failed'
         ? ' · Refresh failed — showing saved data'
         : '';
-  renderUpdatedTime();
-  $('footer-updated').title = (updated || '') + suffix;
+  $('footer-updated').title = updated ? updated + suffix : suffix.slice(3);
   const warning = inventoryRefreshState === 'failed' ? 'Refresh failed — showing saved data'
     : brewData?.updateCheck?.status === 'failed' ? 'Update check unavailable' : '';
   $('inventory-warning').hidden = !warning;

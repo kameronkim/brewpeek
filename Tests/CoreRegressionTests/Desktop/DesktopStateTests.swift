@@ -130,7 +130,7 @@ final class DesktopStateTests: XCTestCase {
     let state = PackageOperationCoordinator(output: FileManager.default.temporaryDirectory,
       availabilityChanged: {}, sendUpdate: { _ in })
     let target = QuitCaskApp(packageID: "cask:fixture", path: "/Applications/Fixture.app", bundleID: "test.fixture")
-    state.recordQuit(.current, target: target)
+    state.quitPreparation.record(.current, target: target)
     _ = state.beginPreparation(requestID: "trust", operation: "trust")
     XCTAssertTrue(state.beginTrustWrite("trust"))
     XCTAssertFalse(state.finishTrustWrite("old"))
@@ -138,13 +138,13 @@ final class DesktopStateTests: XCTestCase {
     XCTAssertTrue(state.finishTrustWrite("trust"))
     XCTAssertTrue(state.hasRequest)
     _ = state.beginPreparation(requestID: "trust", operation: "update")
-    XCTAssertEqual(state.quitRequests[.current], target)
+    XCTAssertEqual(state.quitPreparation.requests[.current], target)
     state.publishPlan(plan, requestID: "trust")
     XCTAssertFalse(state.beginDiscard(requestID: "discard"))
     state.cancel(requestID: "old", allowDismissal: true)
     XCTAssertTrue(state.hasPlan)
     state.cancel(requestID: "trust", allowDismissal: true)
-    XCTAssertTrue(state.quitRequests.isEmpty)
+    XCTAssertTrue(state.quitPreparation.requests.isEmpty)
 
     let inspection = try XCTUnwrap(state.beginRecoveryInspection())
     XCTAssertFalse(state.finishRecoveryInspection(UpgradePreparation()))
@@ -247,7 +247,7 @@ final class DesktopStateTests: XCTestCase {
         apps.map { ($0, "cask:" + $0.name, "/" + $0.name + ".app") }
       }
     }
-    let first = try XCTUnwrap(desktop.operation.quitPrompt?.token)
+    let first = try XCTUnwrap(desktop.operation.quitPreparation.prompt?.token)
     request(first, [a, b])
     let changed = try XCTUnwrap(desktop.webRecovery.pendingEvent?["quitToken"] as? String)
     XCTAssertNotEqual(first, changed)
@@ -263,7 +263,7 @@ final class DesktopStateTests: XCTestCase {
     request(latest, [b, relaunched])
     request(latest, [b, relaunched])
     XCTAssertEqual([a.requests,b.requests,relaunched.requests], [0,1,1])
-    XCTAssertEqual(Set(desktop.operation.quitRequests.keys), [b,relaunched])
+    XCTAssertEqual(Set(desktop.operation.quitPreparation.requests.keys), [b,relaunched])
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "requested")
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], [])
     XCTAssertNil(desktop.webRecovery.pendingEvent?["quitToken"])
@@ -272,7 +272,7 @@ final class DesktopStateTests: XCTestCase {
 
     a.acceptsQuit = false
     _ = desktop.operation.awaitAppQuit(plan, requestID: "check", apps: [a, b])
-    request(try XCTUnwrap(desktop.operation.quitPrompt?.token), [a, b])
+    request(try XCTUnwrap(desktop.operation.quitPreparation.prompt?.token), [a, b])
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["quitStatus"] as? String, "manual")
     XCTAssertEqual(desktop.webRecovery.pendingEvent?["runningApps"] as? [String], ["Example"])
   }
@@ -285,8 +285,8 @@ final class DesktopStateTests: XCTestCase {
     desktop.webRecovery.remember(["kind": "error", "requestID": "check", "runningApps": ["Example"],
       "quitToken": prompt.token, "retryUpdateToken": plan.token])
     desktop.requestAppQuit(["requestID": "check", "token": plan.token, "quitToken": prompt.token]) { _ in [] }
-    XCTAssertNil(desktop.operation.quitPrompt)
-    XCTAssertTrue(desktop.operation.quitRequests.isEmpty)
+    XCTAssertNil(desktop.operation.quitPreparation.prompt)
+    XCTAssertTrue(desktop.operation.quitPreparation.requests.isEmpty)
     for _ in 0..<2 {
       desktop.webRecovery.beginRecovery()
       let events = desktop.webRecovery.replayEvents(plan: desktop.operation.plan, requestID: "check")
@@ -304,10 +304,10 @@ final class DesktopStateTests: XCTestCase {
     let workspace = try CoreWorkspace(), app = DesktopApp(output: workspace.url("inventory.json"))
     _ = app.operation.beginPreparation(requestID: "quit")
     app.operation.publishPlan(plan, requestID: "quit")
-    app.operation.recordQuit(.current, target: QuitCaskApp(
+    app.operation.quitPreparation.record(.current, target: QuitCaskApp(
       packageID: "cask:fixture", path: workspace.url("Fixture.app").path, bundleID: "test.fixture"))
     app.handleUpdate(["action": "cancel", "requestID": "quit"])
-    XCTAssertTrue(app.operation.quitRequests.isEmpty)
+    XCTAssertTrue(app.operation.quitPreparation.requests.isEmpty)
 
     var web = WebRecoveryState()
     web.remember(["kind": "result", "requestID": "latest", "reopenApps": ["one": ["name": "Fixture"]]])

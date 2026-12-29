@@ -48,11 +48,6 @@ enum PackageOperationPlan {
 /// Owns one native request, including the gaps while a user reviews a plan.
 /// Workers return to the main queue before changing state or publishing a result.
 final class PackageOperationCoordinator {
-  struct QuitPrompt {
-    let token = UUID().uuidString
-    let apps: Set<NSRunningApplication>
-  }
-
   private let output: URL
   private let availabilityChanged: () -> Void
   let sendUpdate: (Record) -> Void
@@ -76,8 +71,7 @@ final class PackageOperationCoordinator {
   private var cancelledRequestID: String?
   private(set) var control: UpgradePreparation?
   private(set) var plan: PackageOperationPlan?
-  private(set) var quitPrompt: QuitPrompt?
-  private(set) var quitRequests: [NSRunningApplication: QuitCaskApp] = [:]
+  let quitPreparation = UpdateQuit.Preparation()
   private(set) var updateQuit: UpdateQuit?
 
   var isPreparing: Bool { phase.isPreparing }
@@ -134,7 +128,7 @@ final class PackageOperationCoordinator {
     if isPreparing {
       // Do not admit a new job until the worker acknowledges cancellation.
       cancelledRequestID = requestID
-      quitRequests.removeAll()
+      quitPreparation.reset()
       control?.cancel()
     } else if allowDismissal && phase == .idle && control == nil {
       reset()
@@ -152,8 +146,7 @@ final class PackageOperationCoordinator {
     cancelledRequestID = nil
     plan = nil
     control = nil
-    quitPrompt = nil
-    quitRequests.removeAll()
+    quitPreparation.reset()
     updateQuit = nil
     requestID = nil
   }
@@ -166,7 +159,7 @@ final class PackageOperationCoordinator {
     guard phase == .idle, control == nil else { return nil }
     phase = rechecking ? .rechecking : .preparing
     cancelledRequestID = nil
-    quitPrompt = nil
+    quitPreparation.clearPrompt()
     plan = nil
     let control = UpgradePreparation()
     self.control = control
@@ -317,31 +310,14 @@ final class PackageOperationCoordinator {
     return true
   }
 
-  func clearQuitRequests() { quitRequests.removeAll() }
-
-  func awaitAppQuit(_ plan: UpgradePlan, requestID: String, apps: Set<NSRunningApplication>) -> QuitPrompt {
-    let prompt = QuitPrompt(apps: apps)
+  func awaitAppQuit(_ plan: UpgradePlan, requestID: String, apps: Set<NSRunningApplication>) -> UpdateQuit.Prompt {
     self.plan = .update(plan)
-    quitPrompt = prompt
     self.requestID = requestID
-    return prompt
+    return quitPreparation.offer(apps)
   }
 
-  func takeQuitPrompt(requestID: String, token: String?) -> QuitPrompt? {
-    guard self.requestID == requestID, let prompt = quitPrompt, prompt.token == token else { return nil }
-    quitPrompt = nil
-    return prompt
-  }
-
-  func recordQuit(_ app: NSRunningApplication, target: QuitCaskApp) {
-    quitRequests[app] = target
-  }
-
-  func setReopenBeforeQuit(_ choice: Bool?) {
-    updateQuit?.reopenBeforeQuit = choice
-  }
-
-  func beginReopening() {
-    updateQuit?.isReopening = true
+  func takeQuitPrompt(requestID: String, token: String?) -> UpdateQuit.Prompt? {
+    guard self.requestID == requestID else { return nil }
+    return quitPreparation.take(token)
   }
 }

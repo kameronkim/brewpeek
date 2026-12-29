@@ -122,7 +122,11 @@ function navigateDialog(event) {
   if (event.key === 'Tab' && !event.metaKey) return event.preventDefault();
   const dialog = event.target.closest?.('dialog[open]');
   if (!dialog || dialog !== document.activeElement.closest('dialog[open]')) return;
-  if (event.shiftKey || event.key === 'Escape') return;
+  if (event.shiftKey) return;
+  if (event.key === 'Escape') {
+    if (dialog === notesDialog && !event.metaKey) dismissNotes(event);
+    return;
+  }
   const key = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key;
   if (dialog === notesDialog) return libraryKey(event, key);
   if (event.target.matches('input:not([type=checkbox]), textarea, [contenteditable]')) return;

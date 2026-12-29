@@ -1,11 +1,56 @@
 import Cocoa
 
 /// Lives with one running update. Only the reopen preference survives completion.
-struct UpdateQuit {
+final class UpdateQuit {
+  struct Prompt {
+    let token = UUID().uuidString
+    let apps: Set<NSRunningApplication>
+  }
+
+  /// A new prompt invalidates approval, but retries retain successful quit requests.
+  final class Preparation {
+    private(set) var prompt: Prompt?
+    private(set) var requests: [NSRunningApplication: QuitCaskApp] = [:]
+
+    func reset() {
+      prompt = nil
+      requests.removeAll()
+    }
+
+    func clearPrompt() { prompt = nil }
+
+    func offer(_ apps: Set<NSRunningApplication>) -> Prompt {
+      let next = Prompt(apps: apps)
+      prompt = next
+      return next
+    }
+
+    func take(_ token: String?) -> Prompt? {
+      guard let prompt, prompt.token == token else { return nil }
+      self.prompt = nil
+      return prompt
+    }
+
+    func record(_ app: NSRunningApplication, target: QuitCaskApp) {
+      requests[app] = target
+    }
+
+    func closedApps(for packages: [UpgradePackage]) -> Set<QuitCaskApp> {
+      let ids = Set(packages.map(\.id))
+      return Set(requests.compactMap { app, target in
+        app.isTerminated && ids.contains(target.packageID) ? target : nil
+      })
+    }
+  }
+
   static let preferenceKey = "reopenUpdatedAppsBeforeQuitting"
   let closedApps: Set<QuitCaskApp>
-  var reopenBeforeQuit: Bool?
-  var isReopening = false
+  fileprivate(set) var reopenBeforeQuit: Bool?
+  fileprivate(set) var isReopening = false
+
+  init(closedApps: Set<QuitCaskApp>) {
+    self.closedApps = closedApps
+  }
 
   func prompt(requestID: String, preferences: UserDefaults) -> Record {
     [
@@ -31,10 +76,10 @@ extension PackageOperationCoordinator {
   func setUpdateQuit(action: String, request: Record, preferences: UserDefaults) {
     guard let id = request["requestID"] as? String, id == requestID, let update = updateQuit else { return }
     if action == "cancelScheduledQuit" {
-      setReopenBeforeQuit(nil)
+      update.reopenBeforeQuit = nil
     } else {
       guard !hasQueuedUpdates, !update.isReopening, let reopen = request["reopen"] as? Bool else { return }
-      setReopenBeforeQuit(!update.closedApps.isEmpty && reopen)
+      update.reopenBeforeQuit = !update.closedApps.isEmpty && reopen
       if !update.closedApps.isEmpty { preferences.set(reopen, forKey: UpdateQuit.preferenceKey) }
     }
     sendUpdate(["kind": "quitScheduled", "requestID": id, "scheduled": updateQuit?.reopenBeforeQuit != nil])
@@ -61,7 +106,7 @@ extension PackageOperationCoordinator {
     var messages = targets.count == update.closedApps.count ? [] : ["Some updated apps could not be located."]
     var remaining = Set(targets.keys)
     var retryTargets = targets
-    beginReopening()
+    update.isReopening = true
 
     func finishReopening() {
       var completed = result
@@ -74,7 +119,7 @@ extension PackageOperationCoordinator {
     sendUpdate(["kind": "reopeningForQuit", "requestID": id])
     for (token, target) in targets {
       open(target) { error in
-        guard self.requestID == id, remaining.remove(token) != nil else { return }
+        guard self.requestID == id, self.updateQuit === update, remaining.remove(token) != nil else { return }
         if let error {
           let name = target["name"] as? String ?? "App"
           messages.append("\(name) could not be reopened. \(error)")
