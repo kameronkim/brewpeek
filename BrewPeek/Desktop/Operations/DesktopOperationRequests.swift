@@ -66,7 +66,7 @@ extension DesktopApp {
         !keys.contains(""), action == "prepare" || keys.count == 1 else { return false }
       if action == "prepare" {
         webRecovery.updateKeys = keys
-        operation.clearQuitRequests()
+        operation.quitPreparation.reset()
         prepareUpdate(keys: keys, requestID: id)
       } else if action == "prepareVersions" {
         prepareVersionCleanup(key: keys[0], requestID: id)
