@@ -106,8 +106,6 @@ final class InventoryFilterTests: XCTestCase {
       assert(!pressKey('m') && !$('notes-library').open,'Typing in search keeps the library closed');
       focusPackageList();
       assert(pressKey('m') && $('notes-library').open,'Manage notes works with collapsed filters and no rows');
-      assert(document.activeElement===notesSearch && pressKey('Escape') && !notesDialog.open,
-        'Escape closes Manage notes from the search field');
       return true;
       """)
   }

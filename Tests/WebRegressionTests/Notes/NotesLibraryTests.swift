@@ -194,6 +194,8 @@ final class NotesLibraryTests: XCTestCase {
       window.filterNotes = value => { notesSearch.value=value; notesSearch.dispatchEvent(new Event('input')); };
       const id='formula:vendor/tools/demo', orphan='formula:wget';
       assert(document.activeElement===notesSearch && notesList.children.length===3,'Menu opens searchable sheet');
+      assert(pressKey('Escape') && !notesDialog.open,'Escape closes Manage notes from the search field');
+      showPackageNotes();
       assert(row(id).textContent.includes('vendor/tools/demo') && row(id).textContent.includes('Formula')
         && row('cask:demo').textContent.includes('Cask'),'Tap and type distinguish names');
       assert(row(id).textContent.includes('<clips>') && !notesList.querySelector('clips'),'Literal note text');
