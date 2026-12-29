@@ -6,6 +6,7 @@
 "Refresh" = "Refresh";
 "Loading Homebrew information…" = "Loading Homebrew information…";
 "Remove BrewPeek…" = "Remove BrewPeek…";
+"Close Window" = "Close Window";
 "Quit BrewPeek" = "Quit BrewPeek";
 "Quit and clear queued updates?" = "Quit and clear queued updates?";
 "Queued updates will not run." = "Queued updates will not run.";

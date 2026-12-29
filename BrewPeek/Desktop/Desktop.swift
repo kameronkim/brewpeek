@@ -94,6 +94,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       action: #selector(toggleLogin), keyEquivalent: "")
     login.target = self
     appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: NSLocalizedString("Close Window", comment: ""),
+      action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     let remove = appMenu.addItem(
       withTitle: NSLocalizedString("Remove BrewPeek…", comment: ""), action: #selector(removeApp),
       keyEquivalent: "")
