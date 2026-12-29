@@ -79,7 +79,7 @@ final class InventoryRefreshCoordinator {
       let result = Result<Record?, Error> {
         guard FileManager.default.fileExists(atPath: output.path) else { return nil }
         let menu = MenuBar(directory: output.deletingLastPathComponent())
-        return InventorySnapshot.display(try InventoryStore.load(output), menuCheck: menu.read())
+        return InventorySnapshot.display(try InventoryStore.load(output), checkTime: menu.read().displayTime)
       }
       DispatchQueue.main.async { [weak self] in
         guard self?.loadID == id else { return }

@@ -16,7 +16,7 @@ enum OperationInventory {
       try InventoryStore.save(snapshot, to: destination)
       let menu = MenuBar(directory: destination.deletingLastPathComponent())
       let check = menu.publish(snapshot, keepingScheduleOf: menu.read())
-      result["snapshot"] = InventorySnapshot.display(snapshot, menuCheck: check)
+      result["snapshot"] = InventorySnapshot.display(snapshot, checkTime: check?.displayTime)
     } catch {
       MenuBar(directory: destination.deletingLastPathComponent()).markFailed()
       result["refreshError"] = error.localizedDescription

@@ -1,5 +1,12 @@
 import Foundation
-import MenuBarKit
+
+/// A menu-only check can advance availability without renewing inventory freshness.
+struct PackageCheckTime {
+  let snapshotID: String
+  let date: Date
+
+  var timestamp: String { ISO8601DateFormatter().string(from: date) }
+}
 
 /// Validate persisted data before it can supply package identities to the UI.
 enum InventorySnapshot {
@@ -146,13 +153,15 @@ enum InventorySnapshot {
   }
 
   /// Internal cache metadata stays native; the web view only receives display data.
-  static func display(_ value: Record, menuCheck: PackageCheck? = nil) -> Record {
+  static func display(_ value: Record, checkTime: PackageCheckTime? = nil) -> Record {
     var snapshot = value
-    // A menu-only check can advance availability without renewing inventory freshness.
-    if let check = menuCheck, let id = check.snapshotID, id == value["snapshotID"] as? String,
-      let date = check.checkedAt, var state = value["updateCheck"] as? Record {
-      state["lastSuccessAt"] = ISO8601DateFormatter().string(from: date)
-      snapshot["updateCheck"] = state
+    if let checkTime, checkTime.snapshotID == value["snapshotID"] as? String,
+      var state = value["updateCheck"] as? Record {
+      let previous = (state["lastSuccessAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+      if checkTime.date > (previous ?? .distantPast) {
+        state["lastSuccessAt"] = checkTime.timestamp
+        snapshot["updateCheck"] = state
+      }
     }
     if let formulae = value["formulae"] as? [Record] {
       snapshot["formulae"] = formulaeWithDependents(formulae)

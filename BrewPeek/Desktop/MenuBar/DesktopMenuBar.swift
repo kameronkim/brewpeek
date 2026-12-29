@@ -88,13 +88,10 @@ extension DesktopApp {
       loadReport()
     } else {
       // An unchanged check only needs to advance the displayed time.
-      if result == nil, pageReady {
-        let saved = menuBar.read()
-        if let id = saved.snapshotID, let date = saved.checkedAt {
-          web.callAsyncJavaScript("window.setPackageCheckTime(id, time)",
-            arguments: ["id": id, "time": ISO8601DateFormatter().string(from: date)],
-            in: nil, in: .page, completionHandler: nil)
-        }
+      if result == nil, pageReady, let time = menuBar.read().displayTime {
+        web.callAsyncJavaScript("window.setPackageCheckTime(id, time)",
+          arguments: ["id": time.snapshotID, "time": time.timestamp],
+          in: nil, in: .page, completionHandler: nil)
       }
       showRequestedUpdates()
       if hasDisplayedData { restorePendingRemoval() }
