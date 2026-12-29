@@ -90,13 +90,14 @@ $('notes-retry').onclick = async () => {
   await loadPackageNotes();
   $('notes-retry').disabled = false;
 };
-notesDialog.addEventListener('cancel', event => {
-  if (deletingNote) event.preventDefault();
-  else if (confirmNoteID) {
-    event.preventDefault();
-    notesList.querySelector('[data-action="cancel"]')?.click();
-  }
-});
+function dismissNotes(event) {
+  event.preventDefault();
+  if (deletingNote || event.repeat) return;
+  if (confirmNoteID) notesList.querySelector('[data-action="cancel"]')?.click();
+  else notesDialog.close();
+}
+
+notesDialog.addEventListener('cancel', dismissNotes);
 
 notesList.onclick = async event => {
   const button = event.target.closest('button[data-action]');

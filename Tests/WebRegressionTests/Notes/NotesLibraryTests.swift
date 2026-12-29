@@ -213,7 +213,7 @@ final class NotesLibraryTests: XCTestCase {
       const bounds = row(orphan).getBoundingClientRect();
       assert(['strong', '.note-value', '.note-confirm span'].every(s => box(s).left > bounds.left + 3)
         && box('[data-action="delete"]').right < bounds.right, 'Keep note content clear of the selection stripe and edges');
-      row(orphan).querySelector('[data-action="cancel"]').click();
+      assert(pressKey('Escape') && !confirmNoteID,'Escape cancels deletion first');
       assert(packageNotes.has(orphan) && notesDialog.open,'Cancel keeps the note');
       row(orphan).querySelector('[data-action="ask"]').click();
       return true;
