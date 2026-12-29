@@ -30,7 +30,6 @@ enum InventorySnapshot {
   }
 
   private static func normalizeEnvironment(_ original: Record) throws -> Record {
-    guard let updated = original["updated"] as? String, !updated.isEmpty else { throw invalid() }
     var environment = original
     for field in ["prefix", "brewVersion", "architecture", "macOS", "build"] {
       environment[field] = try text(environment, field)

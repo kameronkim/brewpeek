@@ -91,7 +91,18 @@ enum InventoryStore {
   private static func write(_ value: Record, to url: URL) throws {
     var snapshot = value
     snapshot["schemaVersion"] = 1
-    let normalized = try InventorySnapshot.normalize(snapshot)
+    var normalized = try InventorySnapshot.normalize(snapshot)
+
+    // BrewPeek 0.7.1 requires this field when opening a shared cache.
+    if var environment = normalized["environment"] as? Record,
+      (environment["updated"] as? String)?.isEmpty != false {
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.dateFormat = "yyyy.MM.dd HH:mm z"
+      environment["updated"] = formatter.string(from: Date())
+      normalized["environment"] = environment
+    }
+
     let data = try JSONSerialization.data(withJSONObject: normalized)
     try data.write(to: url, options: .atomic)
   }

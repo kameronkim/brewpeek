@@ -98,12 +98,9 @@ final class Inventory {
   }
 
   private func environment(prefix: String, cellarSize: Int?, caskSize: Int?) throws -> Record {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy.MM.dd HH:mm z"
     let mac = try macEnvironment()
     return [
-      "updated": formatter.string(from: Date()), "prefix": prefix,
+      "prefix": prefix,
       "brewVersion": try run(brew, ["--version"]),
       "architecture": mac.architecture,
       "macOS": mac.version,
