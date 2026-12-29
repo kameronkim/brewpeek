@@ -3,14 +3,16 @@ import XCTest
 @testable import BrewPeek
 
 final class SecurityBackgroundTests: XCTestCase {
-  func testLatePageDeliveryWaitsForTheMenuCheckBeforeScanning() throws {
+  @MainActor func testLatePageDeliveryWaitsForTheMenuCheckBeforeScanning() throws {
     let f = try BackgroundSecurityFixture()
     let check = Inventory(brew: f.brew)
-    f.app.menuCheck = check
+    XCTAssertTrue(f.app.menuChecks.begin(check))
     f.start()
     XCTAssertNil(f.app.security.inventory)
     XCTAssertEqual(f.app.availability.refreshState, .refreshing)
-    f.app.finishMenuCheck(check, result: nil)
+    XCTAssertFalse(f.app.menuChecks.finish(Inventory(brew: f.brew), outcome: .reload))
+    XCTAssertTrue(f.app.menuChecks.finish(check, outcome: .unchanged(nil)))
+    f.app.finishMenuCheck(.unchanged(nil))
     XCTAssertEqual(f.app.availability.refreshState, .idle)
     try f.wait { f.app.security.latest != nil }
     XCTAssertEqual(f.scans, 1)

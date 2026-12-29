@@ -15,7 +15,7 @@ struct DesktopAvailability {
 
   @MainActor init(_ app: DesktopApp) {
     let operation = app.operation
-    refreshState = app.menuCheck == nil ? app.inventoryRefresh.state : .refreshing
+    refreshState = !app.menuChecks.isChecking ? app.inventoryRefresh.state : .refreshing
     let backgroundWork = app.auxiliaryBusy || app.menuLifetime.stopping || refreshState == .refreshing
     workerActive = backgroundWork || operation.phase != .idle
     busy = workerActive || app.installingAppUpdate || app.webRecovery.isRestoring

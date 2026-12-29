@@ -2,7 +2,7 @@ import AppKit
 import MenuBarKit
 
 extension DesktopApp {
-  var menuBar: MenuBar { MenuBar(directory: output.deletingLastPathComponent()) }
+  var menuBar: MenuBar { menuChecks.menu }
 
   func observeMenuBar() {
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(menuBarChanged),
@@ -14,8 +14,7 @@ extension DesktopApp {
   }
 
   @objc func menuBarChanged() {
-    guard let menuCheck, !menuBar.enabled, !menuCheck.isCancelled else { return }
-    menuCheck.cancel(waitForExit: false)
+    menuChecks.cancelIfDisabled()
   }
 
   @objc private func openFromMenu() {
@@ -31,7 +30,7 @@ extension DesktopApp {
 
   // A new local installation needs fresh package identities. Collect them only in the visible app.
   private func refreshChangedInstallation() {
-    guard menuInventoryChanged, availability.canRefreshFromMenu else { return }
+    guard menuChecks.needsInventory, availability.canRefreshFromMenu else { return }
     refreshInventory(reusingRecent: true)
   }
 
@@ -44,51 +43,30 @@ extension DesktopApp {
   }
 
   @objc private func checkFromMenu() {
-    let menu = menuBar
-    guard menu.consumeRequest() else { return }
-    guard availability.canRefreshFromMenu,
-      security.inventory == nil, !webRecovery.isRecovering else {
-      menu.notify()
-      return
-    }
-    guard let brew = try? Inventory.locateBrew() else { menu.markFailed(); return }
-    let inventory = Inventory(brew: brew)
-    menuCheck = inventory
-    sendRefreshState()
-    DispatchQueue.global(qos: .utility).async { [output] in
-      let check: PackageCheck?
-      do {
-        check = try inventory.checkForMenu(at: output, windowIsActive: {
-          // The user may have opened the window while Homebrew was running.
-          DispatchQueue.main.sync { NSApp.isActive || self.openUpdatesOnLoad }
-        })
-      } catch is HomebrewOperationLock.Failure {
-        check = nil
-      } catch {
-        if !inventory.isCancelled { menu.markFailed() }
-        check = nil
-      }
-      DispatchQueue.main.async { self.finishMenuCheck(inventory, result: check) }
-    }
+    let available = availability.canRefreshFromMenu && security.inventory == nil && !webRecovery.isRecovering
+    menuChecks.request(available: available, windowIsActive: { [weak self] in
+      NSApp.isActive || self?.openUpdatesOnLoad == true
+    }, started: { [weak self] in
+      self?.syncAppUpdateControls()
+      self?.sendRefreshState()
+    }, completed: { [weak self] outcome in
+      self?.finishMenuCheck(outcome)
+    })
   }
 
-  func finishMenuCheck(_ inventory: Inventory, result: PackageCheck?) {
-    guard !terminating, menuCheck === inventory else { return }
-    menuCheck = nil
+  func finishMenuCheck(_ outcome: MenuCheckCoordinator.Outcome) {
+    guard !terminating else { return }
+    syncAppUpdateControls()
     sendRefreshState()
-    menuBar.notify()
-
-    let succeeded = result != nil && result?.failedAt == nil
-    if succeeded { menuInventoryChanged = result?.snapshotID == nil }
     if webRecovery.isRecovering {
       reloadTerminatedWebContentIfReady()
-    } else if menuInventoryChanged && (NSApp.isActive || openUpdatesOnLoad) {
+    } else if menuChecks.needsInventory && (NSApp.isActive || openUpdatesOnLoad) {
       refreshChangedInstallation()
-    } else if succeeded && !menuInventoryChanged {
+    } else if case .reload = outcome {
       loadReport()
     } else {
       // An unchanged check only needs to advance the displayed time.
-      if result == nil, pageReady, let time = menuBar.read().displayTime {
+      if case .unchanged(let time?) = outcome, pageReady {
         web.callAsyncJavaScript("window.setPackageCheckTime(id, time)",
           arguments: ["id": time.snapshotID, "time": time.timestamp],
           in: nil, in: .page, completionHandler: nil)
