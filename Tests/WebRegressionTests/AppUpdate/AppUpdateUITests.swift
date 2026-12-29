@@ -68,15 +68,16 @@ final class AppUpdateUITests: XCTestCase {
       let page = try WebTestPage(width: CGFloat(width))
       let positions = try XCTUnwrap(try page.run("""
         const now = new Date();
-        const day = [now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('.');
-        setInventory({formulae:[],casks:[],taps:[],environment:{updated:day+' 10:24 KST'}});
+        now.setHours(10,24,0,0);
+        setInventory({formulae:[],casks:[],taps:[],environment:{updated:'2000.01.01 01:01 KST'},
+          updateCheck:{status:'succeeded',lastSuccessAt:now.toISOString()}},{refreshState:'idle'});
         const time = $('footer-updated');
-        assert(time.textContent===(innerWidth<=640?'10:24 AM':(innerWidth<=800?'':'Last updated · ')+'Today, 10:24 AM'),
+        assert(time.textContent===(innerWidth<=640?'10:24 AM':(innerWidth<=800?'':'Last checked · ')+'Today, 10:24 AM'),
           'Adapt the timestamp to available space');
         assert(Boolean($('switch-view').offsetWidth)===(innerWidth>640),'Only hide the Tab hint at narrow widths');
-        brewData.environment.updated='2020.01.02 22:24 KST';
+        brewData.updateCheck.lastSuccessAt=new Date(2020,0,2,22,24).toISOString();
         refreshInventoryStatus();
-        assert(time.textContent.includes('2020.01.02') && time.title.includes('KST'),'Keep the date for older reports');
+        assert(time.textContent.includes('2020.01.02') && time.title===new Date(2020,0,2,22,24).toLocaleString(),'Keep the date for older reports');
         const tops = () => ['.brand', '#overview', '#search'].map(
           selector => document.querySelector(selector).getBoundingClientRect().top);
         const states = [

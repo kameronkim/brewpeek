@@ -147,6 +147,9 @@ final class MenuCheckTests: XCTestCase {
     OperationInventory.append(to: &result, inventory: f.inventory, destination: output, invalidatingSizes: [])
     XCTAssertEqual(menu.read().count, 0)
     XCTAssertEqual(menu.read().checkedAt, checked)
+    let display = try XCTUnwrap(result["snapshot"] as? Record)
+    XCTAssertEqual((display["updateCheck"] as? Record)?["lastSuccessAt"] as? String,
+      ISO8601DateFormatter().string(from: checked))
 
     menu.markFailed()
     let retry = try XCTUnwrap(menu.read().failedAt)

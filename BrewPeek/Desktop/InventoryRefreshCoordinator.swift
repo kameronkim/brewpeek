@@ -1,4 +1,5 @@
 import Foundation
+import MenuBarKit
 
 /// Main-queue owner of the collection worker and the current display request.
 /// A page reload invalidates display callbacks without cancelling the collection.
@@ -77,7 +78,8 @@ final class InventoryRefreshCoordinator {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let result = Result<Record?, Error> {
         guard FileManager.default.fileExists(atPath: output.path) else { return nil }
-        return InventorySnapshot.display(try InventoryStore.load(output))
+        let menu = MenuBar(directory: output.deletingLastPathComponent())
+        return InventorySnapshot.display(try InventoryStore.load(output), menuCheck: menu.read())
       }
       DispatchQueue.main.async { [weak self] in
         guard self?.loadID == id else { return }
