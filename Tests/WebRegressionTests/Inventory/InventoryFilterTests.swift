@@ -51,7 +51,12 @@ final class InventoryFilterTests: XCTestCase {
       const tab = value => document.querySelector('[data-filter="' + value + '"]').click();
       const options = () => [...$('scope-menu').querySelectorAll('button:not([hidden])')].map(o => o.value).join(',');
       assert(state.filter === 'updates' && rows() === 'formula:library', 'Open Updates when offers exist');
+      const positions = () => ['package-type','category','sort','direction'].map(id => $(id).getBoundingClientRect().left).join(',');
+      const initial = positions();
+      tab('notes');
+      assert(positions()===initial,'Manage notes does not shift common filters');
       tab('all');
+      assert(positions()===initial,'Scope does not shift common filters');
       assert($('library-filter').querySelector('b').textContent==='4','Library keeps the installed total in Direct scope');
       assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
         $('scope-picker').value === 'direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
@@ -78,6 +83,11 @@ final class InventoryFilterTests: XCTestCase {
       assert($('scope-picker').value === 'all' && rows()==='cask:app,cask:legacy','Formula-only scope suspended for Cask');
       type('formula');
       assert($('scope-picker').value === 'dependency' && rows()==='formula:library','Previous scope restored');
+      setInventory({formulae:[],casks:[],taps:[],environment:{}});
+      tab('all');
+      const withoutUpdates = positions();
+      tab('notes');
+      assert($('manage-notes').offsetWidth && positions()===withoutUpdates,'Stable filters without updates');
       return true;
       """)
   }
