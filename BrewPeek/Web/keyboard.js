@@ -19,5 +19,10 @@ document.addEventListener('keydown', event => {
     if (!event.repeat && !appInstallButton.disabled) appInstallButton.click();
     return;
   }
+  if (!scopeMenu.hidden) {
+    event.preventDefault();
+    navigateScopeMenu(event);
+    return;
+  }
   if (brewData) navigatePackages(event);
 });

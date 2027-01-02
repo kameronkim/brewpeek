@@ -49,21 +49,22 @@ final class InventoryFilterTests: XCTestCase {
         $('package-type').dispatchEvent(new Event('change'));
       };
       const tab = value => document.querySelector('[data-filter="' + value + '"]').click();
-      const options = () => [...$('scope-picker').options].map(o => o.value).join(',');
+      const options = () => [...$('scope-menu').querySelectorAll('button:not([hidden])')].map(o => o.value).join(',');
       assert(state.filter === 'updates' && rows() === 'formula:library', 'Open Updates when offers exist');
       tab('all');
+      assert($('library-filter').querySelector('b').textContent==='4','Library keeps the installed total in Direct scope');
       assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
         $('scope-picker').value === 'direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
       assert(options() === 'all,direct,leaf,dependency','All browsing scopes available');
       const report = findings => ({status:'succeeded',report:{findings}});
       setSecurityCheck(report([{formula:'library',vulnerabilities:[{id:'fixture'}]}]),'scope',1);
       tab('security');
-      assert($('scope-picker').hidden && rows()==='formula:library','Security includes findings outside Direct');
+      assert($('scope-menu').hidden && rows()==='formula:library','Security includes findings outside Direct');
       setSecurityCheck(report([]),'scope',2);
       assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-picker').value === 'direct',
         'Last finding removed restores browsing scope');
       tab('updates');
-      assert($('scope-picker').hidden && rows()==='formula:library','Review includes dependency updates');
+      assert($('scope-menu').hidden && rows()==='formula:library','Review includes dependency updates');
       tab('all');type('cask');
       assert(!$('scope-picker').hidden && options()==='all,direct' && rows()==='cask:app','Direct casks only');
       chooseScope('all');
@@ -84,23 +85,38 @@ final class InventoryFilterTests: XCTestCase {
   func testCompactFiltersAndNotesShortcut() throws {
     let page = try WebTestPage(width: 480)
     try page.run("""
-      setInventory({formulae:[],casks:[],taps:[],environment:{}});
+      const pkg = {id:'formula:tool',name:'tool',type:'formula',direct:true,version:'1',availableVersion:'2'};
+      setInventory({formulae:[pkg],casks:[],taps:[],environment:{}});
+      const update = $('update-all').getBoundingClientRect();
       const toggle=$('filters-button'), filters=$('package-filters');
       assert(toggle.offsetWidth && !filters.offsetWidth && $('environment').contains($('overview')),
         'Compact filters start collapsed and the overview is in Environment');
       toggle.click();
       assert(filters.offsetWidth && toggle.getAttribute('aria-expanded')==='true','Show compact filters');
-      const trigger=$('scope-picker');
-      assert([...filters.querySelectorAll('select')].every(control => control.offsetHeight === trigger.offsetHeight),
+      assert([...filters.querySelectorAll('select')].every(control => control.offsetHeight === $('category').offsetHeight),
         'Uniform filter height');
-      const category=$('category').getBoundingClientRect(), scope=trigger.getBoundingClientRect();
-      assert(Math.abs(category.top-scope.top)<1 && category.right<=scope.left && scope.right<=innerWidth,'Both filters fit side by side');
-      chooseScope('all');
+      $('scope-picker').click();
+      assert(document.activeElement.value==='direct' && !$('scope-menu').hidden,'Focus the active Library scope');
+      pressKey('ArrowUp'); pressKey('Enter');
+      assert($('scope-menu').hidden && document.activeElement===$('packages'),'Choosing a scope returns to list');
       toggle.focus();
       toggle.dispatchEvent(new MouseEvent('click',{detail:1}));
       assert(document.activeElement===$('packages'),'Collapsing filters by mouse returns to list');
-      assert(filters.hidden && $('filter-count').textContent==='1' && state.scope==='all',
-        'Collapsing filters keeps the chosen scope and indicates an active filter');
+      assert(filters.hidden && $('filter-count').textContent==='' && state.scope==='all',
+        'Library scope is separate from compact filters');
+      $('notes-filter').click();
+      const notes = $('manage-notes').getBoundingClientRect();
+      const bulkInNotes = bulk.getBoundingClientRect();
+      assert(notes.width && bulkInNotes.width && bulkInNotes.left - notes.right >= 16 &&
+        update.right===bulkInNotes.right && update.top===bulkInNotes.top &&
+        Math.abs(bulkInNotes.top+bulkInNotes.height/2-notes.top-notes.height/2)<1,
+        'Manage notes sits left of Update all without moving it on compact screens');
+      $('scope-picker').click();
+      assert(state.filter==='all' && !$('scope-menu').hidden && bulk.offsetWidth,'Arrow restores Library from Notes');
+      assert([...$('scope-menu').querySelectorAll('small')].map(n=>n.textContent).join() === '1,1,0,1',
+        'Show counts for All, Direct, Leaf and Dependency');
+      pressKey('ArrowDown'); pressKey('Escape');
+      assert(state.scope==='all' && $('scope-menu').hidden,'Escape preserves the selected scope');
       $('notes-filter').click();
       $('search').focus();
       assert(!pressKey('m') && !$('notes-library').open,'Typing in search keeps the library closed');

@@ -87,7 +87,7 @@ header {
   }
 }
 
-.filter-line { gap: 16px; min-height: 57px; justify-content: space-between; }
+.filter-line { gap: 16px; min-height: 57px; justify-content: flex-start; }
 .segments { gap: 16px; }
 #switch-view { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: 11px var(--sans); }
 #switch-view span { display: none; }
@@ -104,6 +104,25 @@ header {
 .segments b { font: 10px var(--mono); padding: 2px 4px; }
 .segments [aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--accent); }
 .segments [aria-pressed=true] b { background: #303925; border-radius: 4px; }
+.library-tab { position: relative; display: flex; align-items: center; color: var(--secondary); }
+.library-tab:has([aria-pressed=true]) { box-shadow: inset 0 -2px var(--accent); color: var(--accent); }
+#library-filter { box-shadow: none; }
+#scope-picker { width: 22px; display: grid; place-items: center; color: inherit; }
+#scope-picker:hover, #scope-picker[aria-expanded=true] { color: var(--accent); }
+#scope-picker[aria-expanded=true] svg { transform: rotate(180deg); }
+#scope-menu {
+  position: absolute; top: calc(100% + 6px); left: -10px; width: 184px; z-index: 1;
+  padding: 5px; background: #1c1e1b; border: 1px solid #3b3e37; border-radius: 9px; box-shadow: 0 8px 24px #0008;
+}
+#scope-menu button {
+  width: 100%; padding: 0 8px; display: flex; gap: 8px; align-items: center;
+  border-radius: 5px; color: var(--text); font-weight: 450;
+}
+#scope-menu button::before { content: ''; width: 12px; color: var(--accent); }
+#scope-menu [aria-checked=true]::before { content: '✓'; }
+#scope-menu [aria-checked=true] { background: #303829; color: var(--accent); }
+#scope-menu button:focus-visible, #scope-menu button:hover { background: #3a3e35; outline: none; }
+#scope-menu small { margin-left: auto; font: 500 11px var(--sans); font-variant-numeric: tabular-nums; color: var(--secondary); }
 .filters { margin-left: auto; gap: 14px; min-width: 0; font-size: 12px; color: #babcaf; }
 .filters > :is(select, button) { height: 29px; }
 .filters > :is(select, button):hover { color: var(--text); }
@@ -117,9 +136,11 @@ header {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%2393968c'/%3E%3C/svg%3E") no-repeat right center;
 }
 #category { max-width: 145px; }
+
 #direction { font: 14px var(--mono); margin-left: -10px; width: 18px; }
-#manage-notes { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-#update-actions { gap: 12px; flex: none; white-space: nowrap; }
+#manage-notes { display: flex; align-items: center; gap: 7px; white-space: nowrap; height: 29px; color: #babcaf; font-size: 12px; }
+#manage-notes:hover { color: var(--accent); }
+#update-actions { justify-content: flex-end; gap: 16px; flex: none; white-space: nowrap; }
 #select-updates { gap: 7px; width: 79px; justify-content: center; color: #c1c4bc; font: 500 12px var(--sans); }
 #select-updates:hover { color: var(--accent); }
 #update-all kbd { color: inherit; border-color: #34452266; opacity: .75; }
@@ -207,9 +228,9 @@ header {
 .row-update { color: var(--accent); border-color: #3c4733; }
 
 @media (max-width: 1080px) {
+  #update-actions, #sort { margin-left: auto; }
   .filter-line { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
-  .filters { order: 3; flex-basis: 100%; }
-  #sort { margin-left: auto; }
+  .filters { order: 3; flex-basis: 100%; margin-left: 0; }
   #overview i { width: 64px; }
 }
 @media (max-width: 770px) {
@@ -232,7 +253,6 @@ header {
   .deprecated-label::before, .security-label::before { content: '◆'; font-size: 9px; }
 }
 @media (max-width: 640px) {
-  #update-actions { gap: 6px; }
   #select-updates { width: 76px; }
   #update-all { min-width: 114px; padding-inline: 7px; }
   #update-all svg { display: none; }
@@ -282,6 +302,10 @@ header {
   .mast { gap: 6px; font-size: 10px; }
   header { gap: 4px; }
   #inventory-warning { font-size: 11px; margin: 8px 0 0; }
+}
+@media (max-width: 570px) {
+  .segments { gap: 14px; }
+  #scope-picker { width: 17px; }
 }
 @media (max-width: 520px) {
   #update-actions kbd { display: none; }
