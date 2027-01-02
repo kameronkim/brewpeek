@@ -31,6 +31,7 @@ function renderNotesLibrary() {
     return [id, pkg && key(pkg), pkg?.displayName, text].some(value => value?.toLowerCase().includes(query));
   }).sort(([a], [b]) => a.split(':')[1].localeCompare(b.split(':')[1]) || a.localeCompare(b));
 
+  if (confirmNoteID && !entries.some(([id]) => id === confirmNoteID)) confirmNoteID = null;
   notesList.innerHTML = entries.map(([id, text]) => {
     const [type, name] = id.split(':');
     const label = type === 'cask' ? 'Cask' : 'Formula';
