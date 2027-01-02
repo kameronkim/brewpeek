@@ -1,7 +1,42 @@
 import AppKit
 
-enum StatusIcon {
-  static func image(updates: Bool) -> NSImage {
+final class StatusIcon {
+  private enum State { case idle, checking, updates }
+
+  private weak var button: NSStatusBarButton?
+  private var state: State?
+  private var timer: Timer?
+  private static let frames = (0..<12).map { image(.checking, angle: Double($0) * .pi / 6) }
+
+  init(button: NSStatusBarButton) { self.button = button }
+
+  deinit { timer?.invalidate() }
+
+  func update(checking: Bool, updates: Bool) {
+    let next: State = checking ? .checking : (updates ? .updates : .idle)
+    guard state != next else { return }
+    state = next
+    timer?.invalidate()
+    timer = nil
+
+    guard next == .checking else {
+      button?.image = Self.image(next)
+      return
+    }
+
+    // Template frames keep the badge legible on both light and dark menu bars.
+    let frames = Self.frames
+    var index = 0
+    button?.image = frames[index]
+    let animation = Timer(timeInterval: 1.0 / Double(frames.count), repeats: true) { [weak button] _ in
+      index = (index + 1) % frames.count
+      button?.image = frames[index]
+    }
+    RunLoop.main.add(animation, forMode: .common)
+    timer = animation
+  }
+
+  private static func image(_ state: State, angle: CGFloat = 0) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
       NSColor.black.setFill()
       let mark = monogram()
@@ -11,12 +46,24 @@ enum StatusIcon {
         context.fillPath(using: .evenOdd)
       }
 
-      if updates {
+      if state != .idle {
+        let badge = NSRect(x: 13, y: 0, width: 5, height: 5)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.cgContext.setBlendMode(.clear)
-        NSBezierPath(ovalIn: NSRect(x: 11.5, y: -1.5, width: 8, height: 8)).fill()
+        NSBezierPath(ovalIn: badge.insetBy(dx: -1.5, dy: -1.5)).fill()
         NSGraphicsContext.restoreGraphicsState()
-        NSBezierPath(ovalIn: NSRect(x: 13, y: 0, width: 5, height: 5)).fill()
+
+        if state == .checking, let context = NSGraphicsContext.current?.cgContext {
+          let lineWidth: CGFloat = 1.3
+          context.setStrokeColor(NSColor.black.cgColor)
+          context.setLineWidth(lineWidth)
+          context.setLineCap(.round)
+          context.addArc(center: CGPoint(x: badge.midX, y: badge.midY), radius: (badge.width - lineWidth) / 2,
+            startAngle: angle, endAngle: angle + 4.2, clockwise: false)
+          context.strokePath()
+        } else {
+          NSBezierPath(ovalIn: badge).fill()
+        }
       }
       return true
     }
@@ -24,7 +71,7 @@ enum StatusIcon {
     return image
   }
 
-  // Use the inventory header’s 28-point grid for both menu bar states.
+  // Use the inventory header’s 28-point grid for all menu bar states.
   private static func monogram() -> CGPath {
     let path = CGMutablePath()
     func curve(_ cx: CGFloat, _ cy: CGFloat, _ x: CGFloat, _ y: CGFloat) {
