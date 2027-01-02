@@ -200,15 +200,88 @@ filtersButton.onclick = event => {
 compactLayout.addEventListener('change', syncCompactLayout);
 
 const scopePicker = $('scope-picker');
-const scopeOptions = [...scopePicker.options];
+const scopeMenu = $('scope-menu');
+const scopeOptions = [...scopeMenu.children];
+
+function closeScopeMenu() {
+  scopeMenu.hidden = true;
+  scopePicker.setAttribute('aria-expanded', 'false');
+}
 
 function syncScopePicker() {
-  scopePicker.hidden = isReviewTab(state.filter);
+  const browsing = state.filter === 'all';
+  const scope = effectiveScope();
+  $('scope-readout').hidden = !browsing;
+  if (!browsing) closeScopeMenu();
+  const query = state.query.trim().toLowerCase();
   for (const option of scopeOptions) {
-    if (!isScopeAvailable(option.value)) option.remove();
-    else if (!option.parentNode) scopePicker.append(option);
+    option.hidden = !isScopeAvailable(option.value);
+    option.setAttribute('aria-checked', String(scope === option.value));
+    if (!scopeMenu.hidden && !option.hidden) {
+      option.querySelector('small').textContent = allPackages.filter(p => matches(p, query, option.value)).length;
+    }
   }
-  scopePicker.value = effectiveScope();
+}
+
+scopePicker.onclick = () => {
+  if (!scopeMenu.hidden) return closeScopeMenu();
+  if (state.filter !== 'all') switchPackageView('all');
+  scopeMenu.hidden = false;
+  scopePicker.setAttribute('aria-expanded', 'true');
+  syncScopePicker();
+  scopeMenu.querySelector('[aria-checked=true]').focus({ preventScroll: true });
+};
+
+function selectScope(value) {
+  closeScopeMenu();
+  if (state.scope !== value) {
+    state.scope = value;
+    resetListPosition({ currentViewOnly: true });
+    render();
+  }
+  focusPackageList();
+}
+
+scopeMenu.onclick = event => {
+  const option = event.target.closest('button');
+  if (option && !option.hidden) selectScope(option.value);
+};
+
+function adjacentScope(current, reverse) {
+  const options = scopeOptions.filter(option => !option.hidden);
+  const index = options.indexOf(current);
+  return options[(index + (reverse ? -1 : 1) + options.length) % options.length];
+}
+
+function cycleScope(reverse = false) {
+  const current = scopeMenu.querySelector('[aria-checked=true]');
+  selectScope(adjacentScope(current, reverse).value);
+}
+
+$('scope-readout').onclick = () => cycleScope();
+
+function dismissOutsideScope(event) {
+  if (!scopeMenu.hidden && !scopePicker.contains(event.target) && !scopeMenu.contains(event.target)) closeScopeMenu();
+}
+document.addEventListener('pointerdown', dismissOutsideScope, true);
+document.addEventListener('focusin', dismissOutsideScope);
+window.addEventListener('blur', closeScopeMenu);
+
+function navigateScopeMenu(event) {
+  const current = document.activeElement;
+  if (event.key === 'Tab') {
+    closeScopeMenu();
+    if (!event.repeat) cyclePackageViews(event.shiftKey);
+    return;
+  }
+  if (event.key === 'Escape') {
+    closeScopeMenu();
+    focusPackageList();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    adjacentScope(current, event.key === 'ArrowUp').focus({ preventScroll: true });
+  } else if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+    if (scopeMenu.contains(current)) current.click();
+  }
 }
 
 syncCompactLayout();

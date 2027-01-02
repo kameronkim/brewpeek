@@ -187,6 +187,9 @@ final class PackageNavigationTests: XCTestCase {
     let page = try WebTestPage(width: 480, height: 490)
     try page.run(setup + """
       $('updates-filter').click();
+      pressKey('PageDown');
+      const updatePosition = packageScroller.scrollTop, updateID = selected();
+      assert(updatePosition > 0, 'Start with Updates scrolled down');
       assert(pressKey('Tab') && state.filter==='all','Updates to Library');
       const description = document.querySelector('.selected .description');
       assert(description.offsetHeight && description.textContent==='Example','Compact rows retain the package description');
@@ -207,6 +210,13 @@ final class PackageNavigationTests: XCTestCase {
       assert(state.filter==='notes','Reverse wrap');
       pressKey('Tab',{shiftKey:true});
       assert(state.filter==='all' && selected()===id && Math.abs(packageScroller.scrollTop-position)<2,'Return to previous position');
+      pressKey('S',{shiftKey:true});
+      assert(state.scope==='all' && packageScroller.scrollTop===0, 'Changing scope resets Library');
+      pressKey('Tab',{shiftKey:true});
+      assert(state.filter==='updates' && selected()===updateID && Math.abs(packageScroller.scrollTop-updatePosition)<2,
+        'Library scope changes preserve the Updates cursor and scroll position');
+      pressKey('Tab');
+      pressKey('PageDown');
       pressKey('PageUp');
       assert(selected()==='formula:app0' && packageScroller.scrollTop===0,'Return to first page');
       pressKey('ArrowDown');

@@ -106,6 +106,7 @@ final class PackageNoteTests: XCTestCase {
       $('packages').focus();
       pressKey('n');
       assert(inspector.open && document.activeElement.matches('.note-editor'), 'N edits the current package');
+      assert(!pressKey('s') && !pressKey('S',{shiftKey:true}) && state.scope==='direct','S stays in the note editor');
       const edit = () => document.querySelector('[data-note-action="edit"]').click();
       const input = document.querySelector('.note-editor');
       assert(input.type==='text' && input.value==='one two' && input.maxLength===300, 'One line edit');

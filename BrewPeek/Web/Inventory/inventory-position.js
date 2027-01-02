@@ -4,9 +4,10 @@ let selectedPackageID = null;
 const packageScroller = $('packages');
 let pendingPosition = null;
 
-function resetListPosition() {
+function resetListPosition({ currentViewOnly = false } = {}) {
   cancelPendingPosition();
-  readingPositions.clear();
+  if (currentViewOnly) readingPositions.delete(state.filter);
+  else readingPositions.clear();
   selectedPackageID = null;
   packageScroller.scrollTop = 0;
 }

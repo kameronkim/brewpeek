@@ -167,7 +167,6 @@ function refreshInventoryControls() {
   const active = [
     state.type !== 'all' && !$('package-type').hidden,
     state.category !== 'all',
-    !$('scope-picker').hidden && effectiveScope() !== 'direct',
     state.sort !== 'name' || state.direction !== 'asc'
   ].filter(Boolean).length;
   $('filter-count').textContent = active || '';
@@ -236,6 +235,9 @@ function renderPackageList({ searchOnly = false, changedNoteID, reuseRows = fals
   }
   if (reuseRows && reorderPackageRows(filtered)) return;
   visiblePackages = filtered;
+  if (state.filter === 'all') {
+    $('scope-label').textContent = scope[0].toUpperCase() + scope.slice(1) + ' ' + filtered.length;
+  }
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
@@ -282,8 +284,8 @@ function renderOverview() {
   $('overview').innerHTML = `<span><b>${allPackages.length}</b> Installed</span>
     <i aria-hidden="true" style="--ratio: ${fraction * 100}%"></i>
     <span><b>${brewData.formulae.length}</b> Formulae</span><span><b>${brewData.casks.length}</b> Casks</span>`;
+  $('library-filter').querySelector('b').textContent = allPackages.length;
   $('overview-note').innerHTML = `<b>${size(env.cellarSize)}</b> Cellar`;
-  $('library-filter').innerHTML = `Library <b>${allPackages.length}</b>`;
   for (const cat of [...new Set(allPackages.map((p) => p.category))].sort()) {
     const option = document.createElement('option');
     option.value = cat;
@@ -324,7 +326,7 @@ $('search').addEventListener('input', (event) => {
 });
 // Native select changes have no click count. Preserve focus for keyboard adjustments.
 const filterControls = {
-  type: $('package-type'), category: $('category'), scope: $('scope-picker'), sort: $('sort')
+  type: $('package-type'), category: $('category'), sort: $('sort')
 };
 for (const [field, control] of Object.entries(filterControls)) {
   // A macOS picker may dismiss without sending click or change for the same value.
@@ -360,8 +362,7 @@ $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();
-    if (event.detail) focusPackageList();
-    else ($('scope-picker').offsetWidth ? $('scope-picker') : $('filters-button')).focus({ preventScroll: true });
+    focusPackageList();
     return;
   }
   const sorting = event.target.closest('[data-sort]');
@@ -412,7 +413,6 @@ window.setInventory = function (data, {
   if (initial && !restoring && updateCount) state.filter = 'updates';
   updates.hidden = updateCount === 0;
   bulk.hidden = updates.hidden;
-  $('update-actions').hidden = updates.hidden;
   updates.innerHTML = `Updates <b>${updateCount}</b>`;
   if (!updateCount) pickedUpdates = null;
   if (!updateCount && securityReturnTab === 'updates') securityReturnTab = 'all';
