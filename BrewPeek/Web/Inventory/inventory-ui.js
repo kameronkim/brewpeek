@@ -213,7 +213,6 @@ function syncScopePicker() {
   const scope = effectiveScope();
   $('scope-readout').hidden = !browsing;
   if (!browsing) closeScopeMenu();
-  scopePicker.value = scope;
   const query = state.query.trim().toLowerCase();
   for (const option of scopeOptions) {
     option.hidden = !isScopeAvailable(option.value);
@@ -248,11 +247,15 @@ scopeMenu.onclick = event => {
   if (option && !option.hidden) selectScope(option.value);
 };
 
-function cycleScope(reverse = false) {
+function adjacentScope(current, reverse) {
   const options = scopeOptions.filter(option => !option.hidden);
-  const index = options.findIndex(option => option.value === effectiveScope());
-  const step = reverse ? -1 : 1;
-  selectScope(options[(index + options.length + step) % options.length].value);
+  const index = options.indexOf(current);
+  return options[(index + (reverse ? -1 : 1) + options.length) % options.length];
+}
+
+function cycleScope(reverse = false) {
+  const current = scopeMenu.querySelector('[aria-checked=true]');
+  selectScope(adjacentScope(current, reverse).value);
 }
 
 $('scope-readout').onclick = () => cycleScope();
@@ -265,8 +268,7 @@ document.addEventListener('focusin', dismissOutsideScope);
 window.addEventListener('blur', closeScopeMenu);
 
 function navigateScopeMenu(event) {
-  const options = scopeOptions.filter(option => !option.hidden);
-  const index = options.indexOf(document.activeElement);
+  const current = document.activeElement;
   if (event.key === 'Tab') {
     closeScopeMenu();
     if (!event.repeat) cyclePackageViews(event.shiftKey);
@@ -276,10 +278,9 @@ function navigateScopeMenu(event) {
     closeScopeMenu();
     focusPackageList();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    options[(index + options.length + step) % options.length].focus({ preventScroll: true });
+    adjacentScope(current, event.key === 'ArrowUp').focus({ preventScroll: true });
   } else if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
-    options[index]?.click();
+    if (scopeMenu.contains(current)) current.click();
   }
 }
 

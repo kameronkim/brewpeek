@@ -60,7 +60,7 @@ final class InventoryFilterTests: XCTestCase {
         'Library shows the active scope without shifting filters');
       assert($('library-filter').querySelector('b').textContent==='4','Library keeps the installed total in Direct scope');
       assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
-        $('scope-picker').value === 'direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
+        checkedScope() === 'direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
       assert(options() === 'all,direct,leaf,dependency','All browsing scopes available');
       $('search').focus();
       assert(!pressKey('s') && !pressKey('S',{shiftKey:true}) && state.scope==='direct','Allow typing in search');
@@ -79,7 +79,7 @@ final class InventoryFilterTests: XCTestCase {
       tab('security');
       assert($('scope-menu').hidden && rows()==='formula:library','Security includes findings outside Direct');
       setSecurityCheck(report([]),'scope',2);
-      assert(state.filter==='all' && !$('scope-picker').hidden && $('scope-picker').value === 'direct',
+      assert(state.filter==='all' && !$('scope-picker').hidden && checkedScope() === 'direct',
         'Last finding removed restores browsing scope');
       tab('updates');
       assert($('scope-menu').hidden && rows()==='formula:library','Review includes dependency updates');
@@ -97,9 +97,9 @@ final class InventoryFilterTests: XCTestCase {
       chooseScope('dependency');
       assert(rows()==='formula:library','Dependency excludes leaves and casks');
       type('cask');
-      assert($('scope-picker').value === 'all' && rows()==='cask:app,cask:legacy','Formula-only scope suspended for Cask');
+      assert(checkedScope() === 'all' && rows()==='cask:app,cask:legacy','Formula-only scope suspended for Cask');
       type('formula');
-      assert($('scope-picker').value === 'dependency' && rows()==='formula:library','Previous scope restored');
+      assert(checkedScope() === 'dependency' && rows()==='formula:library','Previous scope restored');
       setInventory({formulae:[],casks:[],taps:[],environment:{}});
       tab('all');
       const withoutUpdates = positions();

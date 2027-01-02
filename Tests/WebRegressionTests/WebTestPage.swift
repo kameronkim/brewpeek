@@ -48,6 +48,7 @@ final class WebTestPage {
     try run("""
       if (typeof setInventory !== 'function') throw Error('Inventory page did not load');
       window.assert = (ok, message) => { if (!ok) throw Error(message); };
+      window.checkedScope = () => $('scope-menu').querySelector('[aria-checked=true]:not([hidden])')?.value;
       window.chooseScope = value => {
         $('scope-picker').click();
         $('scope-menu').querySelector('button[value="'+value+'"]:not([hidden])').click();
