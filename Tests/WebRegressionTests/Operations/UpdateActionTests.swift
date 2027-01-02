@@ -2,6 +2,30 @@ import XCTest
 @testable import BrewPeek
 
 final class UpdateActionTests: XCTestCase {
+  @MainActor func testDesktopBridgeAcceptsOnlyTheConfiguredPage() throws {
+    let directory = try makeWebTestDirectory()
+    for allowed in [true, false] {
+      let page = try WebTestPage()
+      let app = DesktopApp(output: directory.appendingPathComponent("inventory.json"))
+      let url = try XCTUnwrap(page.web.url)
+      let controller = page.web.configuration.userContentController
+      controller.removeScriptMessageHandler(forName: "packageUpdate")
+      controller.removeScriptMessageHandler(forName: "revealPackage")
+      let bridge = DesktopWebBridge(app: app, page: allowed ? url : directory.appendingPathComponent("other.html"))
+      bridge.register(in: controller)
+      app.webRecovery.lastResult = ["resultID": "example"]
+      let loaded = try page.run("""
+        postUpdate({action:'dismissResults', resultID:'example'});
+        try {
+          await window.webkit.messageHandlers.packageNotes.postMessage({action:'load'});
+          return true;
+        } catch { return false; }
+        """) as? Bool
+      XCTAssertEqual(loaded, allowed)
+      XCTAssertEqual(app.webRecovery.lastResult == nil, allowed)
+    }
+  }
+
   @MainActor func testNativeEventDeliveryOnlyForTheRunningRequest() throws {
     let page = try WebTestPage()
     let app = DesktopApp()

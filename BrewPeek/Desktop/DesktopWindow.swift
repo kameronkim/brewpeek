@@ -17,12 +17,8 @@ extension DesktopApp {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
     config.preferences.tabFocusesLinks = true
-    config.userContentController.add(self, name: "refreshInventory")
-    config.userContentController.add(self, name: "packageUpdate")
-    config.userContentController.add(self, name: "revealPackage")
-    let notes = PackageNotesBridge(page: page, directory: output.deletingLastPathComponent())
-    notesBridge = notes
-    config.userContentController.addScriptMessageHandler(notes, contentWorld: .page, name: "packageNotes")
+    let bridge = DesktopWebBridge(app: self, page: page)
+    bridge.register(in: config.userContentController)
     web = WKWebView(frame: .zero, configuration: config)
     web.navigationDelegate = self
     web.allowsBackForwardNavigationGestures = false

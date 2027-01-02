@@ -3,7 +3,7 @@ import MenuBarKit
 import WebKit
 
 final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
-  NSMenuItemValidation, WKScriptMessageHandler, NSWindowDelegate
+  NSMenuItemValidation, NSWindowDelegate
 {
   var window: NSWindow!
   var web: WKWebView!
@@ -137,20 +137,6 @@ final class DesktopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       keyEquivalent: "")
     notes.target = self
     NSApp.mainMenu = menu
-  }
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) {
-    guard message.frameInfo.isMainFrame,
-      message.frameInfo.request.url?.standardizedFileURL == page.standardizedFileURL
-    else { return }
-    if message.name == "revealPackage" {
-      if let request = FinderRequest(message.body) { revealPackage(request) }
-    } else if message.name == "packageUpdate" {
-      handleUpdate(message.body)
-    } else if message.name == "refreshInventory" {
-      refresh()
-    }
   }
   @objc func selectAllItems() {
     guard let web, web.window?.isKeyWindow == true else {

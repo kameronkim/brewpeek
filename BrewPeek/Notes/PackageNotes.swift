@@ -47,7 +47,7 @@ final class PackageNotesBridge: NSObject, WKScriptMessageHandlerWithReply {
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
     replyHandler: @escaping (Any?, String?) -> Void
   ) {
-    guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.standardizedFileURL == page,
+    guard message.isFromMainPage(page),
       let request = message.body as? Record
     else { replyHandler(nil, "Invalid note request."); return }
     if request["action"] as? String == "relaunchDrafts" {
