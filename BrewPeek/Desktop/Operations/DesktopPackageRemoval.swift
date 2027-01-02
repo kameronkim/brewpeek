@@ -20,11 +20,9 @@ extension DesktopApp {
         try HomebrewOperationLock.withLock(at: destination) {
           try RemovalTaskStore.checkUninstall(plan.package.id, at: destination)
           let fresh = try removal.prepare(key: plan.package.id, control: control)
-          let shouldStart = self.authorizeMutation {
-            guard self.operation.acceptRecheckedPlan(
-              .uninstall(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
-              requestID: requestID
-            ) else { return false }
+          let shouldStart = self.authorizeRecheckedPlan(
+            .uninstall(fresh), unchanged: fresh.fingerprint == plan.fingerprint, requestID: requestID
+          ) {
             let active = self.runningApps(for: [fresh.package])
             guard active.isEmpty else {
               guard self.operation.finishPreparation(requestID) else { return false }
@@ -48,16 +46,11 @@ extension DesktopApp {
           self.refreshInventoryAfterOperation(requestID: requestID,
             to: &result, inventory: removal.engine.inventory, destination: destination,
             invalidatingSizes: Set(fresh.packages.map(\.id)), installedInfo: removal.engine.latestInstalledInfo)
-          let command = [removal.engine.inventory.brew] + fresh.uninstallArguments
-          result["command"] =
-            "HOMEBREW_NO_AUTOREMOVE=1 "
-            + command
-            .map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(
-              separator: " ")
-          if (result["packages"] as? [Record])?.first?["actualVersion"] as? String
-            == "Not installed"
-          {
+          if (result["packages"] as? [Record])?.first?["actualVersion"] as? String == "Not installed" {
             result.removeValue(forKey: "command")
+          } else {
+            let command = [removal.engine.inventory.brew] + fresh.uninstallArguments
+            result["command"] = "HOMEBREW_NO_AUTOREMOVE=1 " + displayCommand(command)
           }
           self.deliverPackageResult(result, requestID: requestID)
         }
@@ -122,11 +115,9 @@ extension DesktopApp {
             throw InventoryError(message: "The saved cleanup task changed. Review it again.")
           }
           let fresh = try removal.prepareCleanup(task, control: control)
-          let shouldStart = self.authorizeMutation {
-            guard self.operation.acceptRecheckedPlan(
-              .cleanup(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
-              requestID: requestID
-            ) else { return false }
+          let shouldStart = self.authorizeRecheckedPlan(
+            .cleanup(fresh), unchanged: fresh.fingerprint == plan.fingerprint, requestID: requestID
+          ) {
             return self.beginPackageExecution(record: fresh.record, requestID: requestID)
           }
           guard shouldStart else { return }

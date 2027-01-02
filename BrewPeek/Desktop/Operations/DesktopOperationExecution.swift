@@ -1,5 +1,10 @@
 import Cocoa
 
+/// Display only. Homebrew execution uses argument arrays directly.
+func displayCommand(_ arguments: [String]) -> String {
+  arguments.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
+}
+
 extension DesktopApp {
   /// Validate on the main queue, then wait only on the worker that will modify Homebrew.
   func authorizeMutation(_ start: () -> Bool) -> Bool {
@@ -7,6 +12,16 @@ extension DesktopApp {
     guard DispatchQueue.main.sync(execute: start) else { return false }
     security.waitForCommands()
     return true
+  }
+
+  /// Recheck ownership and consent in the same main-queue turn as the operation-specific checks.
+  func authorizeRecheckedPlan(
+    _ plan: PackageOperationPlan, unchanged: Bool, requestID: String, start: () -> Bool
+  ) -> Bool {
+    authorizeMutation {
+      guard operation.acceptRecheckedPlan(plan, unchanged: unchanged, requestID: requestID) else { return false }
+      return start()
+    }
   }
 
   /// Call after the operation-specific checks, immediately before mutation.
