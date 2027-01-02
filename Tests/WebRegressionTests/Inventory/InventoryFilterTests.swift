@@ -313,10 +313,9 @@ final class InventoryFilterTests: XCTestCase {
       assert(offer()?.textContent === 'Show 2 matches in all installs' && document.activeElement === offer(), 'Refresh updates count and preserves focus');
       offer().click();
       assert($('package-type').value === 'formula' &&
-        $('scope-picker').value === 'all' && document.activeElement === $('scope-picker'), 'Broadens scope within the same tab and focuses the control');
+        document.activeElement === $('packages'), 'Broadening the search returns focus to the list');
       assert($('scope-label').textContent==='All 2', 'Count follows category, search and scope');
-      $('scope-readout').click();
-      assert($('scope-label').textContent==='Direct 0','Cycle within the current search');
+      assert(pressKey('s') && $('scope-label').textContent==='Direct 0','Cycle immediately within the current search');
       pressKey('S',{shiftKey:true});
       assert($('search').value === ' LiB ' && $('category').value === 'CLI', 'Preserves original search and category');
       assert([...document.querySelectorAll('.package-row')].map(row => row.dataset.key).join(',') === 'formula:lib-one,formula:lib-two', 'Shown rows match the offer');

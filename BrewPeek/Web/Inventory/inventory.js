@@ -362,8 +362,7 @@ $('packages').addEventListener('click', (event) => {
   if (event.target.closest('#show-all-matches')) {
     state.scope = 'all';
     render();
-    if (event.detail) focusPackageList();
-    else scopePicker.focus({ preventScroll: true });
+    focusPackageList();
     return;
   }
   const sorting = event.target.closest('[data-sort]');
