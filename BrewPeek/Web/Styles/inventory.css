@@ -91,7 +91,7 @@ header {
 .segments { gap: 16px; }
 #switch-view { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: 11px var(--sans); }
 #switch-view span { display: none; }
-@media (min-width: 765px) and (max-width: 1080px), (min-width: 1240px) {
+@media (min-width: 800px) and (max-width: 1080px), (min-width: 1240px) {
   #switch-view span { display: inline; }
 }
 .segments button {
@@ -238,7 +238,7 @@ header {
 }
 @media (max-width: 1080px) {
   #update-actions, #sort { margin-left: auto; }
-  .filter-line { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
+  .filter-line { flex-wrap: wrap; row-gap: 4px; padding-block: 8px; }
   .filters { order: 3; flex-basis: 100%; margin-left: 0; }
   #overview i { width: 64px; }
 }
@@ -261,10 +261,13 @@ header {
   .deprecated-label, .security-label { font-size: 0; }
   .deprecated-label::before, .security-label::before { content: '◆'; font-size: 9px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
+  #switch-view { display: none; }
   #select-updates { width: 76px; }
   #update-all { min-width: 114px; padding-inline: 7px; }
   #update-all svg { display: none; }
+}
+@media (max-width: 640px) {
   #update-actions kbd, [data-note-action] kbd { display: inline-block; }
   #overview-note, kbd, .package-table th:nth-child(2), .installed, .dash, .available-heading { display: none; }
   .current { display: inline; }
@@ -306,7 +309,6 @@ header {
   }
   .package-row:not(.selected):not(:hover) .inspect { color: var(--secondary); }
   #footer-updated { font-size: 10px; }
-  #switch-view { display: none; }
   #app-update-install { height: 24px; font-size: 11px; padding: 3px 6px; }
   .mast { gap: 6px; font-size: 10px; }
   header { gap: 4px; }
@@ -316,7 +318,7 @@ header {
   .segments { gap: 14px; }
   #scope-picker { width: 17px; }
 }
-@media (max-width: 520px) {
+@media (max-width: 540px) {
   #update-actions kbd { display: none; }
   #select-updates { width: auto; }
   #update-all { min-width: 0; }

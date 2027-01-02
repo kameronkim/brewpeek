@@ -153,6 +153,25 @@ final class InventoryFilterTests: XCTestCase {
       """)
   }
 
+  func testLibraryActionsStayOnTheTabRowAboveCompactWidth() throws {
+    let page = try WebTestPage(width: 641)
+    try page.run("""
+      const formulae = Array.from({length:120}, (_,i) => ({
+        id:'formula:p'+i, name:'p'+i, type:'formula', version:'1', leaf:false,
+        availableVersion:i<12 ? '2' : undefined
+      }));
+      for (const p of formulae.slice(0,10)) packageNotes.set(p.id,'Note');
+      setInventory({formulae,casks:[],taps:[],environment:{}});
+      const update = bulk.getBoundingClientRect();
+      chooseScope('dependency');
+      const actions = $('update-actions').getBoundingClientRect();
+      const tabs = document.querySelector('.segments').getBoundingClientRect();
+      assert(actions.left - tabs.right >= 16 && bulk.getBoundingClientRect().top === update.top,
+        'Dependency count leaves space between tabs and actions without wrapping Update all');
+      return true;
+      """)
+  }
+
   func testVersionSortUsesTheVisibleColumnAcrossWindowSizes() throws {
     let page = try WebTestPage(width: 510)
     try page.run("""
