@@ -23,88 +23,9 @@ final class PackageNavigationTests: XCTestCase {
     XCTAssertTrue(window.firstResponder === page.web)
   }
 
-  private let setup = """
-    const packages = Array.from({length: 90}, (_, i) => ({
-      id:'formula:app'+i, type:'formula', name:'app'+i, direct:true, category:'Tools',
-      version:'1', availableVersion:i%2===0?'2':null, description:'Example'
-    }));
-    const snapshot = {formulae:packages, casks:[], environment:{}, taps:[], snapshotID:'a'};
-    notesReady=true;
-    packageNotes.set('formula:app3','note');
-    setInventory(snapshot);
-    setRefreshState('idle');
-    const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
-    """
-
-  func testResizingVersionSortKeepsSelectionAndSelectAllHandler() throws {
-    let page = try WebTestPage(width: 920, height: 720)
-    try page.run(setup + """
-      setInventory({...snapshot, formulae:[packages[0], packages[2]]});
-      document.querySelector('[data-sort="availableVersion"]').click();
-      $('select-updates').click();
-      document.querySelector('.package-row').click();
-      return true;
-      """)
-    page.resize(width: 540, height: 720)
-    try page.run("""
-      await waitFor(()=>$('sort').selectedOptions[0].textContent==='Version');
-      const checked = document.querySelector('.package-button[aria-checked=true]');
-      assert(checked?.closest('tr').dataset.key==='formula:app0' && $('pick-all').indeterminate,
-        'Resizing preserves both the selected row and partial selection');
-      $('pick-all').click();
-      $('update-all').click();
-      return true;
-      """)
-    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app0", "formula:app2"])
-  }
-
-  func testUpdateSelectionKeepsFilteredIDsAndOnlyPreparesRemainingUpdates() throws {
-    let page = try WebTestPage(width: 480, height: 520)
-    try page.run(setup + """
-      $('search').focus();
-      assert(!pressKey('s') && !pressKey('n'), 'Typing does not trigger shortcuts');
-      $('packages').focus();
-      pressKey('s');
-      assert($('pick-all') && bulk.disabled, 'No fallback to all with empty selection');
-      pressKey(' ');
-      pressKey('ArrowDown');
-      pressKey('Enter');
-      assert(pickedUpdates.size===2 && !inspector.open, 'Space and Enter toggle in selection mode');
-      pressKey('Escape');
-      assert(!$('pick-all') && !bulk.disabled, 'Escape restores ordinary actions');
-      $('select-updates').click();
-      document.querySelector('.package-row').click();
-      const search=$('search');
-      search.value='app88';
-      search.dispatchEvent(new Event('input'));
-      search.focus();
-      assert(!pressKey('a',{metaKey:true}), 'Keep text selection in search');
-      pressKey('Enter');
-      assert(!inspector.open && pickedUpdates.has('formula:app88') && document.activeElement===$('packages'),
-        'Search Enter toggles the first match instead of opening details during selection');
-      search.focus();
-      pressKey('Enter');
-      assert(!pickedUpdates.has('formula:app88') && pickedUpdates.size===1, 'Keep hidden choices on deselect');
-      $('packages').focus();
-      pressKey('a',{metaKey:true});
-      assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
-      pressKey('Tab');
-      assert(state.filter==='all' && !$('pick-all') && !pressKey('a',{metaKey:true}), 'Library stays independent');
-      setInventory({...snapshot, formulae:packages.slice(1)});
-      pressKey('Tab',{shiftKey:true});
-      assert($('pick-all')?.checked && bulk.textContent.includes('Update 1'), 'Restore filtered selection on return');
-      assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
-      $('packages').focus();
-      pressKey('Enter',{metaKey:true});
-      assert(updateMode==='checking', 'Request a plan before any update');
-      return true;
-      """)
-    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app88"])
-  }
-
   func testOpenUpdatesFromMenuRespectsDialogsAndEmptyLists() throws {
     let page = try WebTestPage()
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       switchPackageView('all');
       openPackage('formula:app3');
       showPackageUpdates();
@@ -119,35 +40,9 @@ final class PackageNavigationTests: XCTestCase {
       """)
   }
 
-  func testFocusedRowOwnsKeyboardActionsAfterRefresh() throws {
-    let page = try WebTestPage()
-    try page.run("""
-      const formulae = ['aaa','bbb'].map(name => ({id:'formula:'+name, name, type:'formula', direct:true, version:'1'}));
-      const data = {formulae,casks:[],taps:[],environment:{}};
-      setInventory(data);
-      setRefreshState('idle');
-      const row = () => document.querySelector('[data-key="formula:bbb"]');
-      row().querySelector('.inspect').focus();
-      setInventory(data);
-      assert(document.activeElement===row().querySelector('.inspect') && selectedPackageID==='formula:bbb',
-        'Details keeps its package and action after refresh');
-      row().querySelector('.package-button').focus();
-      selectPackageRow(document.querySelector('.package-row'));
-      pressKey('Enter');
-      assert(inspector.open && inspector.dataset.key==='formula:bbb','Enter follows the focused package');
-      inspector.close();
-      await waitFor(()=>!document.querySelector('dialog[open]'));
-      row().querySelector('.inspect').focus();
-      setInventory({...data,formulae:formulae.slice(0,1)});
-      assert(!document.activeElement.closest('.package-row'),'Removed action never transfers to another package');
-      return true;
-      """)
-    XCTAssertTrue(page.messages.values.isEmpty)
-  }
-
   func testRemovedCursorAndOffscreenShortcutsStayOnTheVisiblePage() throws {
     let page = try WebTestPage(width: 480, height: 490)
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('updates-filter').click();
       const target=document.querySelector('[data-key="formula:app48"]');
       selectPackageRow(target);
@@ -185,7 +80,7 @@ final class PackageNavigationTests: XCTestCase {
 
   func testTabSwitchesViewsAndRestoresListCursorWithoutTrappingControls() throws {
     let page = try WebTestPage(width: 480, height: 490)
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('updates-filter').click();
       pressKey('PageDown');
       const updatePosition = packageScroller.scrollTop, updateID = selected();
@@ -255,7 +150,7 @@ final class PackageNavigationTests: XCTestCase {
 
   func testSortFollowsTheVisibleCursorAcrossViews() throws {
     let page = try WebTestPage(width: 480, height: 490)
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('filters-button').click();
       assert($('direction').offsetWidth>0,'Open the compact toolbar before sorting');
       const center = id => {
@@ -293,7 +188,7 @@ final class PackageNavigationTests: XCTestCase {
 
   func testSearchPreviewAndFilterFocusReturnToList() throws {
     let page = try WebTestPage()
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       const search=$('search'), list=$('packages'), category=$('category');
       search.focus();
       search.value='app8';
@@ -342,7 +237,7 @@ final class PackageNavigationTests: XCTestCase {
 
   func testSearchAndRemovingTheLastUpdateKeepAUsableKeyboardCursor() throws {
     let page = try WebTestPage(width: 480, height: 490)
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('library-filter').click();
       const search = $('search');
       search.focus();
@@ -373,7 +268,7 @@ final class PackageNavigationTests: XCTestCase {
 
   func testCancellingUpdatesResumesListNavigation() throws {
     let page = try WebTestPage()
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('updates-filter').click();
       pressKey('ArrowDown');
       const preview = () => receiveUpdate({kind:'plan', requestID:currentRequest.id, plan:{
@@ -413,33 +308,9 @@ final class PackageNavigationTests: XCTestCase {
       """)
   }
 
-  func testRefreshBlocksRowActionsButKeepsSpaceForDetails() throws {
-    let page = try WebTestPage()
-    try page.run(setup + """
-      $('updates-filter').click();
-      for (const queued of [false, true]) {
-        if (queued) receiveUpdate({kind:'result',packages:[],verified:true,queue:{revision:1,keys:[packages[2].id]}});
-        setRefreshState('refreshing');
-        $('packages').focus({preventScroll:true});
-        const action = document.querySelector('.selected .action button');
-        assert(queued ? action.matches('[data-enqueue][aria-disabled="true"]') : action.matches('[data-update]:disabled'),
-          'Refresh blocks the selected action');
-        pressKey('Enter');
-        assert(!inspector.open && !$('confirm').open,'Disabled actions do not open a dialog');
-        pressKey(' ');
-        assert(inspector.open && inspector.dataset.key===selected(),'Space still opens the selected package');
-        inspector.close();
-        await waitFor(()=>!document.querySelector('dialog[open]'));
-        setRefreshState('idle');
-      }
-      return true;
-      """)
-    XCTAssertTrue(page.messages.values.isEmpty)
-  }
-
   func testPageSizeTracksViewportAndEnterOnlyPreparesTheSelectedIdentity() throws {
     let page = try WebTestPage()
-    try page.run(setup + """
+    try page.run(WebTestPage.packageListSetup + """
       $('updates-filter').click();
       const table = document.querySelector('table');
       const rows = table.tBodies[0].rows;

@@ -14,6 +14,19 @@ extension XCTestCase {
 
 /// Hidden real WebKit page. Operation messages are captured, never sent to an app or Homebrew.
 final class WebTestPage {
+  static let packageListSetup = """
+    const packages = Array.from({length: 90}, (_, i) => ({
+      id:'formula:app'+i, type:'formula', name:'app'+i, direct:true, category:'Tools',
+      version:'1', availableVersion:i%2===0?'2':null, description:'Example'
+    }));
+    const snapshot = {formulae:packages, casks:[], environment:{}, taps:[], snapshotID:'a'};
+    notesReady=true;
+    packageNotes.set('formula:app3','note');
+    setInventory(snapshot);
+    setRefreshState('idle');
+    const selected=()=>document.querySelector('.package-row.selected')?.dataset.key;
+    """
+
   final class Messages: NSObject, WKScriptMessageHandler {
     var values: [[String: Any]] = []
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

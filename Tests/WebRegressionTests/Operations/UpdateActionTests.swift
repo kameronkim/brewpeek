@@ -44,6 +44,72 @@ final class UpdateActionTests: XCTestCase {
     XCTAssertTrue(page.messages.values.allSatisfy { $0["requestID"] as? String == "active" })
   }
 
+  func testResizingVersionSortKeepsSelectionAndSelectAllHandler() throws {
+    let page = try WebTestPage(width: 920, height: 720)
+    try page.run(WebTestPage.packageListSetup + """
+      setInventory({...snapshot, formulae:[packages[0], packages[2]]});
+      document.querySelector('[data-sort="availableVersion"]').click();
+      $('select-updates').click();
+      document.querySelector('.package-row').click();
+      return true;
+      """)
+    page.resize(width: 540, height: 720)
+    try page.run("""
+      await waitFor(()=>$('sort').selectedOptions[0].textContent==='Version');
+      const checked = document.querySelector('.package-button[aria-checked=true]');
+      assert(checked?.closest('tr').dataset.key==='formula:app0' && $('pick-all').indeterminate,
+        'Resizing preserves both the selected row and partial selection');
+      $('pick-all').click();
+      $('update-all').click();
+      return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app0", "formula:app2"])
+  }
+
+  func testUpdateSelectionKeepsFilteredIDsAndOnlyPreparesRemainingUpdates() throws {
+    let page = try WebTestPage(width: 480, height: 520)
+    try page.run(WebTestPage.packageListSetup + """
+      $('search').focus();
+      assert(!pressKey('s') && !pressKey('n'), 'Typing does not trigger shortcuts');
+      $('packages').focus();
+      pressKey('s');
+      assert($('pick-all') && bulk.disabled, 'No fallback to all with empty selection');
+      pressKey(' ');
+      pressKey('ArrowDown');
+      pressKey('Enter');
+      assert(pickedUpdates.size===2 && !inspector.open, 'Space and Enter toggle in selection mode');
+      pressKey('Escape');
+      assert(!$('pick-all') && !bulk.disabled, 'Escape restores ordinary actions');
+      $('select-updates').click();
+      document.querySelector('.package-row').click();
+      const search=$('search');
+      search.value='app88';
+      search.dispatchEvent(new Event('input'));
+      search.focus();
+      assert(!pressKey('a',{metaKey:true}), 'Keep text selection in search');
+      pressKey('Enter');
+      assert(!inspector.open && pickedUpdates.has('formula:app88') && document.activeElement===$('packages'),
+        'Search Enter toggles the first match instead of opening details during selection');
+      search.focus();
+      pressKey('Enter');
+      assert(!pickedUpdates.has('formula:app88') && pickedUpdates.size===1, 'Keep hidden choices on deselect');
+      $('packages').focus();
+      pressKey('a',{metaKey:true});
+      assert(pickedUpdates.size===2 && $('pick-all').checked, 'Select visible matches and keep hidden choices');
+      pressKey('Tab');
+      assert(state.filter==='all' && !$('pick-all') && !pressKey('a',{metaKey:true}), 'Library stays independent');
+      setInventory({...snapshot, formulae:packages.slice(1)});
+      pressKey('Tab',{shiftKey:true});
+      assert($('pick-all')?.checked && bulk.textContent.includes('Update 1'), 'Restore filtered selection on return');
+      assert(pickedUpdates.size===1 && pickedUpdates.has('formula:app88'), 'Remove obsolete choices');
+      $('packages').focus();
+      pressKey('Enter',{metaKey:true});
+      assert(updateMode==='checking', 'Request a plan before any update');
+      return true;
+      """)
+    XCTAssertEqual(try page.nextMessage("prepare")["keys"] as? [String], ["formula:app88"])
+  }
+
   func testDelayedCancellationCannotDismissTheNextConfirmation() throws {
     let page = try WebTestPage()
     try page.run("""
