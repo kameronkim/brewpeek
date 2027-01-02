@@ -11,7 +11,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let summary = NSMenuItem()
   private let detail = NSMenuItem()
   private var checkItem: NSMenuItem!
-  private var hasUpdates = false
+  private var icon: StatusIcon?
   private var menuOpen = false
 
   init(bundle: MenuBundle) { self.bundle = bundle }
@@ -31,7 +31,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(syncState),
       name: MenuBar.changed, object: files.directory.path)
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.image = StatusIcon.image(updates: false)
+    icon = item.button.map(StatusIcon.init)
     item.button?.setAccessibilityLabel("BrewPeek")
     let menu = NSMenu()
     menu.delegate = self
@@ -69,10 +69,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func updateMenu() {
     let result = monitor.result
     let count = result.count ?? 0
-    if hasUpdates != (count > 0) {
-      hasUpdates = count > 0
-      item.button?.image = StatusIcon.image(updates: hasUpdates)
-    }
+    icon?.update(checking: monitor.checking, updates: count > 0)
     let title: String
     switch count {
     case 0: title = NSLocalizedString("No updates available", comment: "")
