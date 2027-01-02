@@ -236,7 +236,7 @@ function selectScope(value) {
   closeScopeMenu();
   if (state.scope !== value) {
     state.scope = value;
-    resetListPosition();
+    resetListPosition({ currentViewOnly: true });
     render();
   }
   focusPackageList();
