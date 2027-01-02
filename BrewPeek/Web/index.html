@@ -121,6 +121,9 @@
             <button id="direction" aria-label="Reverse sort order">↑</button>
           </div>
           <div id="update-actions">
+            <button id="scope-readout" aria-keyshortcuts="S Shift+S" title="Next scope (S) · Previous scope (Shift S)" hidden>
+              <span id="scope-label"></span><kbd aria-hidden="true">S</kbd>
+            </button>
             <button id="manage-notes" aria-keyshortcuts="M" hidden>Manage notes <kbd>M</kbd></button>
             <button id="select-updates" hidden>Select <kbd>S</kbd></button>
             <button class="update-btn bulk" id="update-all" title="Review all updates (⌘↩)" hidden>
@@ -135,7 +138,7 @@
       <div id="packages" tabindex="-1" role="region" aria-label="Package list" aria-describedby="list-keys">
         <span id="list-keys" class="sr-only">Tab switches views. Use arrows or Page Up and Page Down to move,
           Space opens details. Enter runs the row action. N edits a note. In Notes, M opens Manage notes.
-          In Updates, S starts selection.
+          In Library, S cycles scopes and Shift-S goes back. In Updates, S starts selection.
           Space or Enter toggles a package, Command-A selects visible updates, and Escape cancels selection.</span>
         <div id="package-list"></div>
         <dialog id="package-detail" aria-labelledby="package-title">

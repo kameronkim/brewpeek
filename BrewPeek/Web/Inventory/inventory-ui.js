@@ -211,6 +211,7 @@ function closeScopeMenu() {
 function syncScopePicker() {
   const browsing = state.filter === 'all';
   const scope = effectiveScope();
+  $('scope-readout').hidden = !browsing;
   if (!browsing) closeScopeMenu();
   scopePicker.value = scope;
   const query = state.query.trim().toLowerCase();
@@ -246,6 +247,15 @@ scopeMenu.onclick = event => {
   const option = event.target.closest('button');
   if (option && !option.hidden) selectScope(option.value);
 };
+
+function cycleScope(reverse = false) {
+  const options = scopeOptions.filter(option => !option.hidden);
+  const index = options.findIndex(option => option.value === effectiveScope());
+  const step = reverse ? -1 : 1;
+  selectScope(options[(index + options.length + step) % options.length].value);
+}
+
+$('scope-readout').onclick = () => cycleScope();
 
 function dismissOutsideScope(event) {
   if (!scopeMenu.hidden && !scopePicker.contains(event.target) && !scopeMenu.contains(event.target)) closeScopeMenu();

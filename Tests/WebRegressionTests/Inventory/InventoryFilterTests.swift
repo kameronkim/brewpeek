@@ -54,13 +54,26 @@ final class InventoryFilterTests: XCTestCase {
       const positions = () => ['package-type','category','sort','direction'].map(id => $(id).getBoundingClientRect().left).join(',');
       const initial = positions();
       tab('notes');
-      assert(positions()===initial,'Manage notes does not shift common filters');
+      assert($('scope-readout').hidden && positions()===initial,'Manage notes replaces scope without shifting filters');
       tab('all');
-      assert(positions()===initial,'Scope does not shift common filters');
+      assert(!$('scope-readout').hidden && $('scope-label').textContent==='Direct 2' && positions()===initial,
+        'Library shows the active scope without shifting filters');
       assert($('library-filter').querySelector('b').textContent==='4','Library keeps the installed total in Direct scope');
       assert(document.querySelector('.segments [aria-pressed=true]').dataset.filter === 'all' &&
         $('scope-picker').value === 'direct' && rows() === 'cask:app,formula:tool','Library defaults to direct installs');
       assert(options() === 'all,direct,leaf,dependency','All browsing scopes available');
+      $('search').focus();
+      assert(!pressKey('s') && !pressKey('S',{shiftKey:true}) && state.scope==='direct','Allow typing in search');
+      focusPackageList();
+      for (const next of ['leaf','dependency','all','direct']) {
+        assert(pressKey('s') && state.scope===next && positions()===initial,'Cycle without moving filters: '+next);
+      }
+      pressKey('s',{repeat:true});
+      assert(state.scope==='direct' && !isPickingUpdates(),'Ignore a held S in Library');
+      pressKey('S',{shiftKey:true});
+      pressKey('S',{shiftKey:true});
+      assert(state.scope==='dependency','Reverse wraps from All to Dependency');
+      chooseScope('direct');
       const report = findings => ({status:'succeeded',report:{findings}});
       setSecurityCheck(report([{formula:'library',vulnerabilities:[{id:'fixture'}]}]),'scope',1);
       tab('security');
@@ -72,8 +85,12 @@ final class InventoryFilterTests: XCTestCase {
       assert($('scope-menu').hidden && rows()==='formula:library','Review includes dependency updates');
       tab('all');type('cask');
       assert(!$('scope-picker').hidden && options()==='all,direct' && rows()==='cask:app','Direct casks only');
-      chooseScope('all');
-      assert(rows()==='cask:app,cask:legacy','All casks include unknown install origins');
+      $('scope-readout').click();
+      assert(rows()==='cask:app,cask:legacy' && document.activeElement===$('packages'),'Click cycles to All casks');
+      pressKey('s');
+      assert(state.scope==='direct','Skip Formula scopes for Casks');
+      pressKey('S',{shiftKey:true});
+      assert(state.scope==='all','Cycle Cask scopes in reverse');
       type('all');
       chooseScope('leaf');
       assert(rows()==='formula:tool','Leaf is formula-only');
@@ -261,7 +278,7 @@ final class InventoryFilterTests: XCTestCase {
       search('tool');
       assert(!offer(), 'Existing direct results need no suggestion');
       search('missing');
-      assert(!offer(), 'No matches anywhere');
+      assert(!offer() && $('scope-label').textContent==='Direct 0', 'No matches anywhere');
       search(' LiB ');
       assert(offer()?.textContent === 'Show 2 matches in all installs', 'Counts both package types');
       assert($('packages').querySelectorAll('.empty').length === 1, 'One empty state');
@@ -278,6 +295,10 @@ final class InventoryFilterTests: XCTestCase {
       offer().click();
       assert($('package-type').value === 'formula' &&
         $('scope-picker').value === 'all' && document.activeElement === $('scope-picker'), 'Broadens scope within the same tab and focuses the control');
+      assert($('scope-label').textContent==='All 2', 'Count follows category, search and scope');
+      $('scope-readout').click();
+      assert($('scope-label').textContent==='Direct 0','Cycle within the current search');
+      pressKey('S',{shiftKey:true});
       assert($('search').value === ' LiB ' && $('category').value === 'CLI', 'Preserves original search and category');
       assert([...document.querySelectorAll('.package-row')].map(row => row.dataset.key).join(',') === 'formula:lib-one,formula:lib-two', 'Shown rows match the offer');
       assert(!offer(), 'No further offer in All');

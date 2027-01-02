@@ -128,6 +128,12 @@ function navigatePackages(event) {
     if (!event.repeat) cyclePackageViews(event.shiftKey);
     return;
   }
+  const scopeOrSelect = event.code === 'KeyS' || event.key.toLowerCase() === 's';
+  if (state.filter === 'all' && scopeOrSelect) {
+    event.preventDefault();
+    if (!event.repeat) cycleScope(event.shiftKey);
+    return;
+  }
   if (event.shiftKey) return;
   if (event.key === 'Escape') {
     // Leave list navigation for the ordinary tab order.
@@ -140,8 +146,7 @@ function navigatePackages(event) {
     return;
   }
   if (pendingSearch) applySearch();
-  if (!isPickingUpdates() && !selectUpdates.hidden && !selectUpdates.disabled &&
-      (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
+  if (scopeOrSelect && !isPickingUpdates() && !selectUpdates.hidden && !selectUpdates.disabled) {
     event.preventDefault();
     if (!event.repeat) setUpdateSelection(true);
     return;

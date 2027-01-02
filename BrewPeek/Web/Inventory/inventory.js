@@ -235,6 +235,9 @@ function renderPackageList({ searchOnly = false, changedNoteID, reuseRows = fals
   }
   if (reuseRows && reorderPackageRows(filtered)) return;
   visiblePackages = filtered;
+  if (state.filter === 'all') {
+    $('scope-label').textContent = scope[0].toUpperCase() + scope.slice(1) + ' ' + filtered.length;
+  }
   const allMatchCount = scope === 'direct' && query && !filtered.length
     ? allPackages.filter((p) => matches(p, query, 'all')).length
     : 0;
