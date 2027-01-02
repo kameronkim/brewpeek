@@ -50,6 +50,27 @@ final class NotesLibraryTests: XCTestCase {
       """)
   }
 
+  func testRefreshDropsDeletionConfirmationWhenTheNoteLeavesSearchResults() throws {
+    let page = try WebTestPage()
+    try page.run("""
+      const app = {id:'cask:demo', name:'demo', displayName:'Sample App', type:'cask', version:'1'};
+      const data = {formulae:[], casks:[app], taps:[], environment:{}};
+      notesReady = true;
+      packageNotes.set(app.id, 'My note');
+      setInventory(data);
+      showPackageNotes();
+      notesSearch.value = app.displayName;
+      notesSearch.dispatchEvent(new Event('input'));
+      notesList.querySelector('[data-action=ask]').click();
+      setInventory(data);
+      assert(notesList.querySelector('[data-action=delete]'), 'A matching row keeps its confirmation');
+      setInventory({...data, casks:[]});
+      assert(!notesList.children.length && packageNotes.has(app.id), 'Only the search match disappears');
+      assert(pressKey('Escape') && !notesDialog.open, 'Escape closes the sheet after refresh');
+      return true;
+      """)
+  }
+
   func testDeletingSavedNotePreservesOnlyChangedDrafts() throws {
     let directory = try makeWebTestDirectory()
     let store = PackageNotes(file: directory.appendingPathComponent("notes.json"))

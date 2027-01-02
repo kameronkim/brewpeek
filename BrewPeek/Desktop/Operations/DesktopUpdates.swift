@@ -60,11 +60,9 @@ extension DesktopApp {
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try engine.prepare(keys: plan.selected.map(\.id), control: control)
           var closedApps: Set<QuitCaskApp>?
-          let allowed = self.authorizeMutation {
-            guard self.operation.acceptRecheckedPlan(
-              .update(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
-              requestID: requestID
-            ) else { return false }
+          let allowed = self.authorizeRecheckedPlan(
+            .update(fresh), unchanged: fresh.fingerprint == plan.fingerprint, requestID: requestID
+          ) {
             closedApps = self.beginPreparedUpdate(fresh, requestID: requestID)
             return closedApps != nil
           }
@@ -77,9 +75,7 @@ extension DesktopApp {
             to: &result, inventory: engine.homebrew.inventory, destination: destination,
             invalidatingSizes: Set((result["packages"] as? [Record] ?? []).compactMap { $0["id"] as? String }), installedInfo: engine.homebrew.latestInstalledInfo)
           result["command"] = try UpgradeTrust.commands(fresh.selected, preview: false).map { batch in
-            ([engine.homebrew.inventory.brew] + batch.arguments).map {
-              "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
-            }.joined(separator: " ")
+            displayCommand([engine.homebrew.inventory.brew] + batch.arguments)
           }.joined(separator: " && ")
           let completed = result
           DispatchQueue.main.async {

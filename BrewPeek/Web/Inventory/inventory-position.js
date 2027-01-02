@@ -180,3 +180,61 @@ function restoreInventoryView(view) {
   }
   restoreInventoryFocus(view.focus);
 }
+
+function captureInventoryFocus(element = document.activeElement) {
+  if (!element || element === document.body) return null;
+  const row = element.closest('.package-row, #package-detail');
+  return {
+    element,
+    id: element.id,
+    key: row?.dataset.key,
+    inDetail: row === inspector,
+    update: element.hasAttribute('data-update'),
+    queue: element.matches('[data-enqueue], [data-dequeue]'),
+    details: element.matches('.inspect'),
+    uninstall: element.hasAttribute('data-uninstall'),
+    versions: element.hasAttribute('data-version-cleanup'),
+    reveal: element.dataset.reveal,
+    path: element.dataset.reveal ? element.textContent : null,
+    noteAction: element.dataset.noteAction,
+    selection: element.matches('.note-editor') ? [element.selectionStart, element.selectionEnd] : null,
+    sort: element.dataset.sort
+  };
+}
+function restoreInventoryFocus(focus) {
+  if (!focus) return;
+  let element = focus.element.isConnected ? focus.element : focus.id ? $(focus.id) : null;
+  if (focus.key && (!element || element.disabled)) {
+    const row = [...document.querySelectorAll('.package-row')].find(
+      (r) => r.dataset.key === focus.key
+    );
+    const detail = inspector.open && inspector.dataset.key === focus.key ? inspector : null;
+    const noteControl = focus.noteAction && detail?.querySelector(
+      '[data-note-action="' + CSS.escape(focus.noteAction) + '"]'
+    );
+    if (focus.inDetail && !detail) return;
+    if (focus.reveal) {
+      element = detail && [...detail.querySelectorAll('[data-reveal]')].find(
+        button => button.dataset.reveal === focus.reveal && button.textContent === focus.path
+      );
+    } else if (focus.queue) {
+      element = (focus.inDetail ? detail : row)?.querySelector('[data-enqueue], [data-dequeue]');
+    } else if (focus.details) {
+      element = row?.querySelector('.inspect');
+    } else if (focus.versions) {
+      element = detail?.querySelector('[data-version-cleanup]:not(:disabled)');
+    } else if (focus.uninstall) {
+      element = detail?.querySelector('[data-uninstall]:not(:disabled)');
+    } else {
+      element = noteControl || (focus.inDetail ? detail : row)?.querySelector(
+        focus.update ? '[data-update]:not(:disabled)' : '.package-button'
+      );
+    }
+  }
+  if (!element && focus.sort) {
+    element = $('package-list').querySelector(`[data-sort="${CSS.escape(focus.sort)}"]`);
+  }
+  if (!element || element.disabled || !element.getClientRects().length) return;
+  element.focus({ preventScroll: true });
+  if (focus.selection && element.matches('.note-editor')) element.setSelectionRange(...focus.selection);
+}

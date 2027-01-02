@@ -17,11 +17,9 @@ extension DesktopApp {
         let cleanup = VersionCleanup(brew: try Inventory.locateBrew())
         try HomebrewOperationLock.withLock(at: destination) {
           let fresh = try cleanup.prepare(key: plan.key, control: control)
-          let shouldStart = self.authorizeMutation {
-            guard self.operation.acceptRecheckedPlan(
-              .versions(fresh), unchanged: fresh.fingerprint == plan.fingerprint,
-              requestID: requestID
-            ) else { return false }
+          let shouldStart = self.authorizeRecheckedPlan(
+            .versions(fresh), unchanged: fresh.fingerprint == plan.fingerprint, requestID: requestID
+          ) {
             var record = fresh.record
             record["packages"] = (record["packages"] as? [Record])?.filter {
               selected.contains($0["version"] as? String ?? "")
